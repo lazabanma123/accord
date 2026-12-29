@@ -28,7 +28,7 @@ private def visitOp {m : Type → Type} [Monad m] (v : Nat → m Nat) (op : Op) 
       | .swapLast x i => pure (ElementOp.swapLast x (← v i))
       | .relocate .. => pure e
     return .elements e l
-  | .host .. | .acquire .. | .push .. | .binary .. | .floating .. | .convert .. | .function ..
+  | .host .. | .acquire .. | .push .. | .binary .. | .text .. | .floating .. | .convert .. | .function ..
   | .worker .. | .launch .. | .inactive .. | .apply .. | .port .. | .pack .. | .field ..
   | .drop | .available | .storage .. | .ret | .mem .. | .vacant .. | .fresh ..
   | .duplicate .. => return op

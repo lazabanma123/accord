@@ -13,6 +13,7 @@ def function? (m : Module) (name : String) : Option Func :=
 def atom (n : String) : Ty :=
   if let some k := IntKind.parse n then .integer k
   else if n == "Bool" then .bool
+  else if n == "Str" then .str
   else if n == "f64" then .f64
   else if n == "Buffer" then .storage
   else .named n

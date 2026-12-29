@@ -19,6 +19,7 @@ private def mapping : Op → String × Bool
   | .get .. => ("get",false)
   | .set .. => ("set",false)
   | .binary .. => ("binary",false)
+  | .text .. => ("text",false)
   | .floating .. => ("floating",false)
   | .convert .. => ("convert",false)
   | .pack .. => ("pack",false)
@@ -174,6 +175,10 @@ def main : IO Unit := do
   let fp ← IO.ofExcept (checkSource (← IO.FS.readFile floats) (grants := ["Thread"]))
   let mut tally ← classify floats fp {}
   unless tally.seen.contains "floating" do throw (IO.userError "缺少浮点计算指令")
+  let text := "Tests/fixtures/string83.ac"
+  let strings ← IO.ofExcept (checkSource (← IO.FS.readFile text))
+  tally ← classify text strings tally
+  unless tally.seen.contains "text" do throw (IO.userError "缺少静态字符串指令")
   let mut accepted := 0
   let mut rejected := 0
   let mut probes := 0
@@ -239,5 +244,5 @@ def main : IO Unit := do
         probes := probes + 1
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"checked={accepted} rejected={rejected} procedures={tally.total} direct={tally.direct} returns={tally.returns} loops={tally.loops} replay={tally.replay} probes={probes}"
-  unless accepted == 85 && rejected == 41 && probes == 15 && tally.seen.length == 29 do
+  unless accepted == 85 && rejected == 41 && probes == 15 && tally.seen.length == 30 do
     throw (IO.userError "样例覆盖变化，请与 CheckC11 的清单核对")

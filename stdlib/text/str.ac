@@ -1,0 +1,8 @@
+import std.core.option;
+
+// 只把已验证的下标交给取字节操作，越界沿用标准库 Option。
+pub fn str.get = (text: Str, index: usize) -> Option u8 {
+    if index >= str.len text { return None; }
+    let b = str_byte_at text index;
+    Some b
+}

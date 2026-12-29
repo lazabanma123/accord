@@ -1,0 +1,105 @@
+import std.text.str;
+import std.text.utf8;
+
+// 只允许从有效 UTF-8 构造。长度、下标和区间均按字节计。
+struct String { bytes: Vec u8 }
+
+fn string_ascii_lower = b: u8 -> u8 {
+    if b < 65 { return b; }
+    if b > 90 { return b; }
+    b + 32
+}
+
+fn string_compare = (data: ref Vec u8, start: usize, stop: usize, text: Str, fold: Bool) -> Bool {
+    if start > stop { return false; }
+    if stop > vec.len data { return false; }
+    if stop - start != str.len text { return false; }
+    let i = start;
+    while i < stop {
+        let a = vec.get data i;
+        let b = str.get text (i - start);
+        match a {
+            None => { return false; }
+            Some x => {
+                match b {
+                    None => { return false; }
+                    Some y => {
+                        if x != y {
+                            if fold == false { return false; }
+                            if string_ascii_lower x != string_ascii_lower y { return false; }
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    true
+}
+
+pub fn string.eq_range = (data: ref Vec u8, start: usize, stop: usize, text: Str) -> Bool {
+    string_compare data start stop text false
+}
+
+pub fn string.eq_ascii_ignore_case = (data: ref Vec u8, start: usize, stop: usize, text: Str) -> Bool {
+    string_compare data start stop text true
+}
+
+fn string_append = (out: mut Vec u8, text: Str) -> Result () AllocError {
+    let n = str.len text;
+    let i: usize = 0;
+    while i < n {
+        let next = str.get text i;
+        match next {
+            None => { return Err InvalidLayout; }
+            Some b => { let count = vec.try_push out b |?; }
+        }
+        i = i + 1;
+    }
+    Ok ()
+}
+
+// 扩容失败时删除刚写入的前缀，避免 String 尾部留下半个字符。
+pub fn string.try_append_bytes = (out: mut Vec u8, text: Str) -> Result () AllocError {
+    let start = vec.len out;
+    let wrote = string_append out text;
+    match wrote {
+        Ok _ => { return Ok (); }
+        Err e => {
+            while vec.len out > start { let last = vec.pop out; }
+            return Err e;
+        }
+    }
+}
+
+pub fn string.try_new = capacity: usize -> Result String AllocError {
+    let size = capacity;
+    if size == 0 { size = 1; }
+    let bytes = vec.try_new u8 size |?;
+    let s = String bytes;
+    Ok s
+}
+
+pub fn string.try_from = text: Str -> Result String AllocError {
+    let s = string.try_new (str.len text) |?;
+    let wrote = string.try_append s text |?;
+    Ok s
+}
+
+pub fn string.from_bytes = bytes: Vec u8 -> Option String {
+    if utf8.valid bytes 0 (vec.len bytes) {
+        let s = String bytes;
+        return Some s;
+    }
+    None
+}
+
+pub fn string.len = s: ref String -> usize { vec.len s.bytes }
+
+pub fn string.get = (s: ref String, i: usize) -> Option u8 {
+    vec.get s.bytes i
+}
+
+pub fn string.try_append = (s: mut String, text: Str) -> Result () AllocError {
+    string.try_append_bytes s.bytes text
+}

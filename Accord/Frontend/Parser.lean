@@ -68,7 +68,21 @@ private def lexFile (src file : String) : Except String (Array Token) := do
       if c.isWhitespace then continue
       let pair := String.ofList [c,chars[i]?.getD ' ']
       if pair == "//" then break
-      if pair == "0x" || pair == "0X" then
+      if c == '"' then
+        -- 先保留带引号的完整词元，避免注释、分隔符和宏处理观察到字面量内部。
+        let mut closed := false
+        while i < chars.size do
+          let d := chars[i]!
+          i := i + 1
+          if d == '"' then
+            closed := true
+            break
+          if d == '\\' then
+            unless chars[i]?.any (fun e => ['n','t','r','0','"','\\'].contains e) do
+              throw ((Token.mk "" line i file).error "STRING_ESCAPE: 未知或未完成的转义")
+            i := i + 1
+        unless closed do throw ((Token.mk "" line (start+1) file).error "STRING: 字符串缺少结束引号")
+      else if pair == "0x" || pair == "0X" then
         i := i + 1
         while i < chars.size && chars[i]!.isHexDigit do i := i + 1
         if i == start + 2 || chars[i]?.any ident then
@@ -119,6 +133,7 @@ def Stdlib.stem (path : String) : String := (path.splitOn ".").getLast!
 
 inductive Expr where
   | num (t : Token) (n : Int)
+  | str (t : Token) (text : String)
   | real (t : Token) (bits : UInt64)
   | bool (t : Token) (b : Bool)
   | var (t : Token)
@@ -143,7 +158,7 @@ def Expr.unaryZero : Expr → Bool
 
 inductive Ty where
   | integer (kind : IntKind)
-  | f64
+  | f64 | str
   | fixedArray (kind : IntKind) (length : Nat)
   | overflow (kind : IntKind)
   | bool | cell (payload : Ty) | storage | unit
@@ -188,6 +203,7 @@ def Ty.fixedArray? : Ty → Option (IntKind × Nat)
 
 partial def Ty.showType : Ty → String
   | .integer k => toString k
+  | .str => "Str"
   | .f64 => "f64"
   | .fixedArray k n => s!"Array {k} {n}"
   | .overflow k => s!"Overflow {k}"
@@ -437,7 +453,7 @@ def expect (s : String) : Parser Unit := do
 
 def isName (s : String) :=
   s.toList.head?.any first && (IntKind.parse s).isNone && s != "f64" &&
-    !["Type","Module","ref","mut","let","return","if","else","while","break","continue","fn","true","false","clone","heap","pub","struct","enum","match","Bool",Stdlib.cellName,"Buffer","Heap","interface","impl","for","extern","with","mock","repr"].contains s
+    !["Type","Module","ref","mut","let","return","if","else","while","break","continue","fn","true","false","clone","heap","pub","struct","enum","match","Bool","Str",Stdlib.cellName,"Buffer","Heap","interface","impl","for","extern","with","mock","repr"].contains s
 
 def name : Parser Token := do
   let t ← next
@@ -473,6 +489,7 @@ partial def typeExpr (allowArgs : Bool) : Parser Ty := do
     unless n > 0 && (target.range .usize).fits (n * width : Nat) do
       throw (size.error "ARRAY_LENGTH: 数组大小必须为正且不超出 usize")
     return .fixedArray k n
+  | "Str" => return .str
   | "Bool" => return .bool
   | "f64" => return .f64
   | "Buffer" => return .storage
@@ -490,7 +507,7 @@ partial def typeExpr (allowArgs : Bool) : Parser Ty := do
       repeat
         let a := (← peek).text
         if (← get).externalResult && ["depends","sync"].contains a then break
-        unless (IntKind.parse a).isSome || ["Bool","f64",Stdlib.cellName,"Buffer","Heap","("].contains a || isName a do break
+        unless (IntKind.parse a).isSome || ["Bool","Str","f64",Stdlib.cellName,"Buffer","Heap","("].contains a || isName a do break
         args := args.push (← typeExpr false)
       return if args.isEmpty then .named t.text else .applied t.text args.toList
     throw (t.error "需要类型")
@@ -509,7 +526,7 @@ def prec : String → Nat
   | _ => 0
 
 def argStart (s : String) :=
-  isName s || s == "(" || s == "true" || s == "false" || s.toList.head?.any Char.isDigit
+  s.startsWith "\"" || isName s || s == "(" || s == "true" || s == "false" || s.toList.head?.any Char.isDigit
 
 -- 源码标识符不含点，路径保留起点位置。最后一段 read () 和 write 是访问操作。
 def path (x : Token) : Parser Token := do
@@ -521,6 +538,21 @@ def path (x : Token) : Parser Token := do
     let k ← name
     t := {t with text := t.text ++ "." ++ k.text}
   return t
+
+-- 词法已检查转义和引号。解码时不替换二次转义中的反斜线。
+private def literalString (t : Token) : Parser Expr := do
+  let mut s := ""
+  let mut escaped := false
+  for c in (t.text.drop 1).dropEnd 1 do
+    if escaped then
+      s := s.push (match c with
+        | 'n' => '\n' | 'r' => '\r' | 't' => '\t' | '0' => Char.ofNat 0 | d => d)
+      escaped := false
+    else if c == '\\' then escaped := true
+    else s := s.push c
+  unless ((← get).target.range .usize).fits s.utf8ByteSize do
+    throw (t.error "STRING_SIZE: 字节长度超出目标 usize")
+  return .str t s
 
 mutual
   partial def expr (minPrec : Nat := 1) : Parser Expr := do
@@ -552,7 +584,8 @@ mutual
     if t.text == Stdlib.cellName then
       let _ ← next
       return .call {t with text := "#ownedType"} #[← atom false]
-    if t.text == "Bool" || t.text == "f64" || t.text == "Buffer" || (IntKind.parse t.text).isSome then
+    if t.text.startsWith "\"" then return ← literalString (← next)
+    if t.text == "Str" || t.text == "Bool" || t.text == "f64" || t.text == "Buffer" || (IntKind.parse t.text).isSome then
       return .var (← next)
     let heapCall := t.text == "heap" && (← peek 1).text == "." && (← peek 2).text == "try_new"
     if t.text == "heap" && !heapCall then
@@ -592,7 +625,7 @@ mutual
     -- 标量类型名只能在转换、布局或类型形参的位置消去。
     repeat
       let arg := (← peek).text
-      if arg == "Bool" || arg == "f64" || arg == "Buffer" || (IntKind.parse arg).isSome then args := args.push (.var (← next))
+      if arg == "Str" || arg == "Bool" || arg == "f64" || arg == "Buffer" || (IntKind.parse arg).isSome then args := args.push (.var (← next))
       else if argStart arg then args := args.push (← atom false)
       else break
     return if args.isEmpty then plain else .call x args
@@ -933,9 +966,7 @@ private def alignment : Parser Nat := do
 private def externalDecl (m : Module) : Parser Module := do
   let external ← accept "extern"
   if external then
-    expect "\""
-    expect "C"
-    expect "\""
+    expect "\"C\""
     if ← accept "fn" then
       return {m with funcs := m.funcs.push (← externalFn)}
   else

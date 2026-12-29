@@ -1,0 +1,113 @@
+import std.core.option;
+import std.text.string;
+import std.text.utf8;
+
+fn check_utf8 = () -> Result Bool AllocError {
+    let data = vec.try_new u8 4 |?;
+    let a = vec.try_push data 0xf4 |?;
+    let b = vec.try_push data 0x8f |?;
+    let c = vec.try_push data 0xbf |?;
+    let d = vec.try_push data 0xbf |?;
+    if utf8.valid data 0 4 == false { return Ok false; }
+    if utf8.valid data 0 3 { return Ok false; }
+    if utf8.valid data 1 4 { return Ok false; }
+    if utf8.valid data 4 3 { return Ok false; }
+    if utf8.valid data 5 5 { return Ok false; }
+    if utf8.valid data 4 4 == false { return Ok false; }
+    vec.set data 0 0xf5;
+    if utf8.valid data 0 4 { return Ok false; }
+    vec.set data 0 0xf4;
+    vec.set data 1 0x90;
+    if utf8.valid data 0 4 { return Ok false; }
+    vec.set data 0 0xf0;
+    if utf8.valid data 0 4 == false { return Ok false; }
+    vec.set data 1 0x8f;
+    if utf8.valid data 0 4 { return Ok false; }
+    vec.set data 0 0xe0;
+    if utf8.valid data 0 3 { return Ok false; }
+    vec.set data 1 0xa0;
+    if utf8.valid data 0 3 == false { return Ok false; }
+    vec.set data 0 0xed;
+    if utf8.valid data 0 3 { return Ok false; }
+    vec.set data 1 0x9f;
+    if utf8.valid data 0 3 == false { return Ok false; }
+    vec.set data 0 0xc0;
+    if utf8.valid data 0 2 { return Ok false; }
+    vec.set data 0 0xc2;
+    if utf8.valid data 0 2 == false { return Ok false; }
+    vec.set data 1 0;
+    if utf8.valid data 1 2 == false { return Ok false; }
+    if utf8.valid data 0 2 { return Ok false; }
+    let bad = string.from_bytes data;
+    match bad { None => { return Ok true; } Some _ => { return Ok false; } }
+}
+
+// --heap-limit 1 让“猫”的首个字节写入成功，第二个字节扩容失败。
+fn probe = () -> Result i32 AllocError {
+    let s = string.try_new 2 |?;
+    let first = string.try_append s "a" |?;
+    let more = string.try_append s "猫";
+    match more {
+        Ok _ => {
+            if string.len s != 4 { return Ok 17; }
+            return Ok 0;
+        }
+        Err e => {
+            match e { InvalidLayout => { return Ok 21; } OutOfMemory => {} }
+            if string.len s != 1 { return Ok 18; }
+            let old = string.get s 0;
+            match old {
+                None => { return Ok 19; }
+                Some b => {
+                    if b != 97 { return Ok 20; }
+                    return Ok 43;
+                }
+            }
+        }
+    }
+}
+
+fn run = () -> Result i32 AllocError {
+    let status = probe () |?;
+    if status != 0 { return Ok status; }
+    let ok = check_utf8 () |?;
+    if ok == false { return Ok 1; }
+    let data = vec.try_new u8 1 |?;
+    let wrote = string.try_append_bytes data "GET /猫" |?;
+    if string.eq_range data 0 4 "GET " == false { return Ok 2; }
+    if string.eq_range data 0 4 "Get " { return Ok 3; }
+    if string.eq_ascii_ignore_case data 0 4 "gEt " == false { return Ok 4; }
+    if string.eq_ascii_ignore_case data 0 4 "POST" { return Ok 22; }
+    if string.eq_range data 4 8 "/猫" == false { return Ok 5; }
+    if string.eq_range data 4 7 "/猫" { return Ok 6; }
+    if string.eq_range data 7 4 "" { return Ok 7; }
+    if string.eq_range data 9 9 "" { return Ok 8; }
+    if string.eq_range data 8 8 "" == false { return Ok 9; }
+    let valid = string.from_bytes data;
+    match valid {
+        None => { return Ok 10; }
+        Some text => {
+            let more = string.try_append text "🙂" |?;
+            if string.len text != 12 { return Ok 11; }
+            let tail = string.get text 11;
+            match tail { None => { return Ok 12; } Some b => { if b != 0x82 { return Ok 13; } } }
+            let past = string.get text 12;
+            match past { None => {} Some _ => { return Ok 14; } }
+        }
+    }
+    let empty = string.try_from "" |?;
+    if string.len empty != 0 { return Ok 15; }
+    let original = "é";
+    let alias = original;
+    if str.len original != 2 { return Ok 23; }
+    let missing = str.get alias 2;
+    match missing { Some _ => { return Ok 24; } None => {} }
+    let s = string.try_from alias |?;
+    if string.len s != 2 { return Ok 16; }
+    Ok 42
+}
+
+fn main = () -> i32 {
+    let r = run ();
+    match r { Ok n => { return n; } Err _ => { return 90; } }
+}

@@ -85,7 +85,7 @@ theorem interpret_safe {code : CheckedProcedures} {traceEvents fuel heapLimit gr
     obtain ⟨f,executed,tail⟩ := bindOk rest
     obtain ⟨v,pass,last⟩ := bindOk tail
     cases v with
-    | closure | record | fixedArray => contradiction
+    | bytes | closure | record | fixedArray => contradiction
     | scalar value =>
       dsimp only at last
       split at last

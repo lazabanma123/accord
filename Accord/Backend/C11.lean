@@ -266,6 +266,15 @@ private def resolve (ps : Array Procedure) (name : String) (variant := Access.or
     modify fun st => {st with refs := st.refs.push (i, variant)}
   return i
 
+-- 每字节两个十六进制数字，确保嵌入 NUL、引号、换行及非 ASCII 不经过 C 源文件编码。
+private def textLiteral (s : String) : String := Id.run do
+  let hex := "0123456789abcdef".toList.toArray
+  let mut out := "ac_text(\""
+  for byte in s.toUTF8.data do
+    let n := byte.toNat
+    out := (((out ++ "\\x").push hex[n/16]!).push hex[n%16]!)
+  return out ++ s!"\", UINT64_C({s.utf8ByteSize}))"
+
 private def literal (n : Int) := s!"({n}LL)"
 
 private def intWidth (r : IntRange) : Emit Nat := do
@@ -597,6 +606,14 @@ private def ops (ps : Array Procedure) (p : Procedure) (xs : List Op) (exiting :
         | _ => asValue item
       line (if managed then s!"ac_drop({x});" else s!"(void){x};")
     | .binary _ k r => binary (marks[pos]?.getD false) k r
+    | .text op =>
+      requireGeneral
+      match op with
+      | .literal s => snapshot (textLiteral s)
+      | .length => snapshot s!"ac_num({← value}.bits, 0)" true
+      | .byteAt =>
+        let i ← value
+        snapshot s!"ac_text_byte({← value}, {i})" true
     | .floating _ op =>
       requireGeneral
       let safe := marks[pos]?.getD false

@@ -25,7 +25,7 @@ def bindings? (m : Module) (pat a : Ty) : Option Bindings := do
   guard (n == k && vs.length == args.length)
   return vs.zip args
 
-def primitiveCopy (a : Ty) := a matches .integer .. | .f64 | .fixedArray .. | .bool | .unit
+def primitiveCopy (a : Ty) := a matches .integer .. | .str | .f64 | .fixedArray .. | .bool | .unit
 
 partial def satisfies (m : Module) (name : String) (a : Ty)
     (assume : List (String × String) := []) : Bool := Id.run do

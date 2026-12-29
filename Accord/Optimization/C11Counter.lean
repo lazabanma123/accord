@@ -31,7 +31,7 @@ private def preserves (i : Nat) : Op → Bool
     !args.contains (.update,i) && out.all (fun fs => fs.all (fun field => field.1 != i))
   | .openCell _ fs | .gather fs => fs.all fun field => field.1 != i
   | .elements (.get _ x _) _ | .elements (.take _ x _) _ => x != i
-  | .elements .. | .get .. | .host .. | .acquire .. | .push .. | .binary .. | .floating ..
+  | .elements .. | .get .. | .host .. | .acquire .. | .push .. | .binary .. | .text .. | .floating ..
   | .convert .. | .function .. | .worker .. | .launch .. | .inactive .. | .apply ..
   | .seal .. | .port .. | .pack .. | .field .. | .drop | .available | .storage ..
   | .ret | .mem .. | .vacant .. | .fresh .. | .duplicate .. => true

@@ -21,6 +21,7 @@ structure Binding where
   deriving Inhabited
 
 structure Context where
+  library : Option String := none
   modes : Modes := []
   closers : List (String × External) := []
   releases : List ReleasePlan := []
@@ -431,6 +432,7 @@ mutual
         ty := d.fields[i]!.2
         ops := ops.push (.field i)
       return (ty,ops.toList)
+    | .str _ text => return (.str,[.text (.literal text)])
     | .real _ bits => return (.f64,[.push bits.toNat])
     | .num t n => do
       -- IEEE 754 一元负号要求 -0.0 - x，正负零互换。
@@ -470,6 +472,20 @@ mutual
             let (ty,ops) ← scalar fs c arg (some src)
             requireTy t src ty
             return (dst,ops ++ op.toList.map (Op.floating t))
+          if t.text == "str.len" || t.text == "str_byte_at" then
+            unless fs.libraries.contains "text.str" do
+              throw (t.error "IMPORT: 访问 Str 需要 import std.text.str; 或 import std.text.string;")
+            let a :: rest := args.toList | throw (t.error "ARITY: 缺少 Str 实参")
+            let (ty,ops) ← scalar fs c a (some .str)
+            requireTy t .str ty
+            if t.text == "str.len" then
+              unless rest.isEmpty do throw (t.error "ARITY: str.len 只接受一个 Str")
+              return (.integer .usize,ops ++ [.text .length])
+            unless c.library == some "text.str" do throw (t.error "PRIVATE: 请用 std.text.str 的 str.get")
+            let [i] := rest | throw (t.error "ARITY: 需要一个字节下标")
+            let (kind,idx) ← scalar fs c i (some (.integer .usize))
+            requireTy t (.integer .usize) kind
+            return (.integer .u8,ops ++ idx ++ [.text .byteAt])
           if t.text == "array_repeat" then
             let #[.num _ n,init] := args | throw (t.error "ARRAY_LENGTH: 需要 array_repeat 正整数字面量 初值")
             let hint := expected.bind Ty.fixedArray?
@@ -1297,7 +1313,7 @@ private def lowerProcedure (fs : Module) (modes : Modes) (f : Func) : Check Proc
     return (h.release.text,← g.ffi)
   let readonly := f.params.toList.zipIdx.filterMap fun ((x,_),i) =>
     if f.intents.lookup x.text == some .readOnly then some (i+1) else none
-  let mut base : Context := {modes,params,closers,releases := f.releases,externalHeap := f.resource,
+  let mut base : Context := {modes,params,closers,library := f.library,releases := f.releases,externalHeap := f.resource,
                               captureNames := f.restores,readOnly := readonly}
   for (arg,t) in f.params do
     if !t.resource then checkPlain fs arg t

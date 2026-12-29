@@ -41,7 +41,7 @@ private def compare (tool : Toolchain) (file : String) (expected : Except String
   unless ok do
     throw (IO.userError s!"{file}: reference {reference.exitCode} {reference.stdout}alloc={created} free={freed}, C {native.exitCode} {native.stdout}{native.stderr}\n{reference.stderr}")
 
--- 两个程序的申请之间都没有释放，累计成功次数正好等于活槽数。
+-- 各例只在首次释放之前注入失败，此时累计成功次数等于活槽数。
 -- 只在测试副本中让下一次预留返回 NULL，不改变分支、清理或正常产物。
 private def failedRequests (tool : Toolchain) (file : String) (errors : List String) : IO Unit := do
   let out ← accord #["--emit-c",file]
@@ -178,6 +178,10 @@ def main (args : List String) : IO Unit := do
   failedRequests tool "examples/try-new-result.ac" ["-1","-2","-3"]
   failedRequests tool "examples/try-bind.ac" ["-1","-1","-1","-1"]
   vectorReads tool
+  -- 只读字面量不产生资源，动态串扩容失败则撤销半个 UTF-8 字符。
+  compare "Tests/fixtures/literals83.ac" (.ok (42,0))
+  compare "Tests/fixtures/string83.ac" (.ok (42,10))
+  failedRequests tool "Tests/fixtures/string83.ac" ["90","43"]
   -- 每项固定期望返回值和实际创建的资源数量，避免解释器与后端一起丢失清理而通过。
   let examples : List (String × Int × Nat) := [
     ("allocator",42,1), ("arena",42,2), ("bindings",42,4), ("bump",42,1), ("capture",18,1),

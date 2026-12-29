@@ -143,6 +143,7 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
   let defaultTy := Ty.integer ctx.m.target.defaultInt
   match e with
   | .num .. => return (e,defaultTy)
+  | .str .. => return (e,.str)
   | .real .. => return (e,.f64)
   | .bool .. => return (e,.bool)
   | .unit => return (e,.unit)
@@ -255,6 +256,8 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
       if let some (_,ty@(Ty.fixedArray k _)) := xs[0]? then
         return (call,if n == "array_get" then .integer k else ty)
     if ["value_size","value_align","buffer_size","buffer_align"].contains n then return (call,.integer .usize)
+    if n == "str.len" then return (call,.integer .usize)
+    if n == "str_byte_at" then return (call,.integer .u8)
     if n == "buffer_byte" then return (call,.integer .u8)
     if let some (_,result,_) := floatPrimitive n then return (call,result)
     if n == "as_overflow" then
@@ -323,7 +326,7 @@ private def typeBinding (ctx : Context) (job : Job) (env : Env) (p : Token)
   | .var k =>
     if (env.lookup k.text).isSome then return none
     if ann != some typeTy && (job.types.lookup k.text).isNone &&
-        (IntKind.parse k.text).isNone && !["Bool","Buffer","f64"].contains k.text &&
+        (IntKind.parse k.text).isNone && !["Bool","Buffer","f64","Str"].contains k.text &&
         !ctx.m.records.any (fun d => d.name.text == k.text && !d.fields.isEmpty) &&
         !ctx.m.enums.any (·.name.text == k.text) then return none
   | _ => return none
@@ -490,7 +493,7 @@ private def stage (input : Module × Array Token × Limits × Bool) : Check Modu
   let hasAlias := ts.zipIdx.any fun (t,i) =>
     t.text == "=" && ts[i+1]?.any fun k =>
       concrete m k.text || (IntKind.parse k.text).isSome ||
-        ["Buffer","Bool","f64",Stdlib.cellName].contains k.text
+        ["Buffer","Bool","f64","Str",Stdlib.cellName].contains k.text
   if !hasAlias && !oop && m.interfaces.isEmpty && m.implementations.isEmpty &&
       !m.funcs.any (fun f => f.needsTypes) &&
       !ts.any (fun t => ["Array","Type","type_of","array_len","try_new"].contains t.text) then return m

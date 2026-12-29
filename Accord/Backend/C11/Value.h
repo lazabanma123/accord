@@ -18,7 +18,8 @@ typedef struct ac_value {
     uint8_t neg, number, small_count, small_signs;
     uint64_t alignment, cursor;
     struct ac_record *record;
-    uint64_t fourth;
+    /* Str uses bits for the byte length and this slot for static data. */
+    union { uint64_t fourth; const unsigned char *text; };
 } ac_value;
 
 typedef ac_value (*ac_code)(ac_value *);
@@ -62,6 +63,18 @@ static inline ac_value ac_num(uint64_t bits, int neg) {
     v.neg = (uint8_t)(neg != 0);
     v.number = 1;
     return v;
+}
+
+static inline ac_value ac_text(const char *data, uint64_t len) {
+    ac_value v = {0};
+    v.text = (const unsigned char *)data;
+    v.bits = len;
+    return v;
+}
+
+static inline ac_value ac_text_byte(ac_value s, ac_value i) {
+    if (i.neg || i.bits >= s.bits) ac_fail("BOUNDS");
+    return ac_num(s.text[i.bits], 0);
 }
 
 static inline ac_value ac_copy(ac_value v) {

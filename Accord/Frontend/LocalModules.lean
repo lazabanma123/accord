@@ -99,7 +99,7 @@ private partial def Access.expr (a : Access) (bound : List String) (e : Expr) : 
     for arg in args do visit arg
   | .alloc _ init => visit init
   | .binary _ x y => visit x; visit y
-  | .clone _ | .read _ | .unit | .num .. | .real .. | .bool .. => pure ()
+  | .clone _ | .read _ | .unit | .num .. | .real .. | .str .. | .bool .. => pure ()
 
 private partial def Access.block (a : Access) (outer : List String) (body : Array Stmt) :
     Except String Unit := do

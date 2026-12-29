@@ -17,6 +17,7 @@ lake exe accord --check examples/invalid/moved.ac
 
 | 要验证的行为 | 命令 |
 | --- | --- |
+| 静态 UTF-8 字节数、非法转义、私有字段 | `lake env lean --run Tests/Checks/CheckText.lean` |
 | 标准库目录、项目源码根和导入可见性 | `lake env lean --run Tests/Checks/CheckImports.lean` |
 | 模块别名、同名文件和旧路径拒绝 | `lake env lean --run Tests/Checks/CheckModuleValues.lean` |
 | 修改目录前缀后的增量检查与恢复 | `lake env lean --run Tests/Checks/CheckIncremental.lean` |

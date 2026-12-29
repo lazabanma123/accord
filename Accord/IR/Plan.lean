@@ -94,10 +94,18 @@ inductive StorageOp where
   | packValue (fields : List (Nat × Bool)) | unpackValue (fields : List (Nat × Bool))
   deriving Inhabited
 
+-- 字面量指向程序内不可变的 UTF-8 数据，不创建资源槽。
+inductive TextOp where
+  | literal (text : String)
+  | length
+  | byteAt
+  deriving Inhabited
+
 /-- create/write 的载荷在执行时从值栈取得。投影只需要位置和访问方式。 -/
 inductive Op where
   | host (spec : External) (live : Option Nat)
   | acquire (owner slot : Nat) (label : String)
+  | text (op : TextOp)
   | push (n : Int)
   | get (id : Nat)
   | set (id : Nat)
@@ -143,7 +151,7 @@ def Op.effects : Op → List Owner.Instr
   | .acquire x slot _ | .vacant x slot | .fresh x slot _ => [.create x slot 0]
   | .duplicate src x slot .. => [.read src, .create x slot 0]
   | .invoke _ args .. => args.filterMap Passing.effect
-  | .host .. | .push .. | .get .. | .set .. | .binary .. | .floating .. | .convert .. | .function .. |
+  | .host .. | .text .. | .push .. | .get .. | .set .. | .binary .. | .floating .. | .convert .. | .function .. |
     .worker .. | .launch .. | .inactive .. | .apply .. | .seal .. | .openCell .. |
     .gather .. | .pack .. | .field .. | .drop | .available | .storage .. | .elements .. | .ret => []
 

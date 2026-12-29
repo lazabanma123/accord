@@ -31,6 +31,7 @@ theorem decode_encode (n : Int) : decode (encode n) = n := by
   repeat' first | omega | split
 
 inductive Value where
+  | bytes (data : ByteArray)
   | scalar (n : Int)
   -- 大长度来自源码。只保留改动位置，重复初值不按长度申请宿主内存。
   | fixedArray (length : Nat) (initial : Int) (edits : Std.TreeMap Nat Int)
@@ -648,6 +649,15 @@ def executeOp (ps : Array Procedure) (depth : Nat) (call : Code → Frame → Ch
     (initial : Frame) (op : Op) : Check Frame := do
   let mut f := initial
   match op with
+  | .text (.literal s) => f := {f with stack := .bytes s.toUTF8 :: f.stack}
+  | .text .length =>
+    let (.bytes data,rest) ← pop f | throw "内部错误：需要 Str"
+    f := {rest with stack := .scalar data.size :: rest.stack}
+  | .text .byteAt =>
+    let (i,r) ← popInt f
+    let (.bytes data,rest) ← pop r | throw "内部错误：需要 Str"
+    unless 0 ≤ i && i.toNat < data.size do throw "BOUNDS: Str 字节下标越界"
+    f := {rest with stack := .scalar data[i.toNat]!.toNat :: rest.stack}
   | .push x => f := {f with stack := .scalar x :: f.stack}
   | .get id =>
     let some x := f.vars[id]? | throw "内部错误：未初始化的标量"

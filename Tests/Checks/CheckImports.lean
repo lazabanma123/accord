@@ -266,6 +266,14 @@ private def catalog (file : FilePath) : IO Unit := do
 
 def main : IO Unit := IO.FS.withTempDir fun dir => do
   catalog (dir / "catalog.ac")
+  -- 本地依赖引入的标准模块不能把字面量操作泄漏给调用方。
+  IO.FS.writeFile (dir / "labels.ac") "import std.text.str; pub fn label = () -> Str { \"猫\" }"
+  let caller := dir / "labelsMain.ac"
+  let body := "fn main = () -> i32 { if str.len (label ()) == 3 { return 42; } 0 }"
+  IO.FS.writeFile caller ("import labels; " ++ body)
+  reject "str.len visibility" caller "PRIVATE"
+  IO.FS.writeFile caller ("import labels; import std.text.string; " ++ body)
+  expect #[caller.toString] "42"
   expect #["examples/imports/src/main.ac"] "42"
   project (dir / "src")
   visibility (dir / "src")

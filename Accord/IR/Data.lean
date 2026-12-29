@@ -259,6 +259,7 @@ private partial def expression (m : Module) (env : Env) (e : Expr) (expected : O
   let go := expression m env
   let (k,args) ← match e with
     | .num .. => return (e,some (.integer m.target.defaultInt))
+    | .str .. => return (e,some .str)
     | .real .. => return (e,some .f64)
     | .bool .. => return (e,some .bool)
     | .unit => return (e,some .unit)
@@ -319,6 +320,8 @@ private partial def expression (m : Module) (env : Env) (e : Expr) (expected : O
       let call := Expr.call k (cooked.map Prod.fst)
       if let some fn := f then
         if args.size == params.size then return (call,some fn.result)
+      if k.text == "str.len" then return (call,some (.integer .usize))
+      if k.text == "str_byte_at" then return (call,some (.integer .u8))
       if let some (_,result,_) := floatPrimitive k.text then return (call,some result)
       let op := Binary.parse k.text
       if op.isSome || k.text == "bit_not" then

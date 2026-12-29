@@ -90,6 +90,9 @@ private def block (specs : Specs) (start : State) (ops : List Op) : Check State 
     | .set i =>
       let (x,r) ← s.pop
       s := {r with vars := r.vars.insert i x}
+    | .text (.literal _) => s := s.unknown
+    | .text .length => s := s.unknown 1
+    | .text .byteAt => s := s.unknown 2
     | .floating _ (.binary _) => s := s.unknown 2
     | .floating .. => s := s.unknown 1
     | .binary _ op _ =>

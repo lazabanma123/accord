@@ -52,7 +52,7 @@ private partial def safe (m : Module) (seen : List String) (ty : Ty) : Bool := I
     if let some d := m.enums.find? (·.name.text == n) then
       return d.variants.all fun (_,a) => safe m (n::seen) a
     return false
-  | .integer .. | .f64 | .fixedArray .. | .bool | .unit | .storage | .overflow .. => return true
+  | .integer .. | .str | .f64 | .fixedArray .. | .bool | .unit | .storage | .overflow .. => return true
   | _ => return false
 
 def validate (m : Module) : Check Unit := do
