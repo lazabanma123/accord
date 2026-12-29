@@ -1,0 +1,56 @@
+import std.concurrency.parallel;
+
+fn twice = (xs: ref Vec i32, i: usize) -> Result i64 AllocError {
+    let item = vec.get xs i;
+    match item {
+        None => { return Err InvalidLayout; }
+        Some n => {
+            if n < 0 { return Err InvalidLayout; }
+            let k = as_overflow i64 n;
+            return Ok (k.value * 2);
+        }
+    }
+}
+
+parallel_try_map! (doubled, i32, i64, twice);
+
+fn invalid = xs: ref Vec i32 -> Bool {
+    let failed = doubled xs;
+    match failed {
+        Ok _ => { return false; }
+        Err e => { match e { InvalidLayout => { return true; } OutOfMemory => { return false; } } }
+    }
+}
+
+fn run = () -> Result i32 AllocError {
+    let xs = vec.try_new i32 3 |?;
+    let empty = doubled xs |?;
+    if vec.len empty != 0 { return Ok 1; }
+    let a = vec.try_push xs 2 |?;
+    let b = vec.try_push xs 21 |?;
+    let c = vec.try_push xs 9 |?;
+    let ys = doubled xs |?;
+    if vec.len ys != 3 { return Ok 2; }
+    let first = vec.get ys 0;
+    match first { Some v => { if v != 4 { return Ok 3; } } None => { return Ok 4; } }
+    let last = vec.get ys 2;
+    match last { Some v => { if v != 18 { return Ok 5; } } None => { return Ok 6; } }
+    // 左任务失败，右任务已启动。返回后允许再次修改输入。
+    let changed = vec.set xs 0 (-1);
+    if invalid xs == false { return Ok 7; }
+    let reset = vec.set xs 0 2;
+    // 右任务失败和单独的尾任务失败，已写入的部分输出仍要释放。
+    let right = vec.set xs 1 (-1);
+    if invalid xs == false { return Ok 8; }
+    let restored = vec.set xs 1 21;
+    let tail = vec.set xs 2 (-1);
+    if invalid xs == false { return Ok 9; }
+    let mid = vec.get ys 1;
+    match mid { Some v => { let answer = as_overflow i32 v; return Ok answer.value; }
+                None => { return Ok 10; } }
+}
+
+fn main = () -> i32 {
+    let r = run ();
+    match r { Ok n => { return n; } Err _ => { return -1; } }
+}

@@ -1,0 +1,39 @@
+import std.concurrency.parallel;
+
+fn subtotal = (xs: ref Vec i32, lo: usize, hi: usize) -> i32 {
+    let sum = 0;
+    let i = lo;
+    while i < hi {
+        let item = vec.get xs i;
+        match item {
+            Some v => { sum = sum + v; }
+            None => { return -1; }
+        }
+        i = i + 1;
+    }
+    sum
+}
+
+fn append = (acc: i32, digit: i32) -> i32 { acc * 10 + digit }
+parallel_fold! (score, i32, i32, subtotal, append);
+
+fn run = () -> Result i32 AllocError {
+    let xs = vec.try_new i32 5 |?;
+    let width: usize = 2;
+    if score xs width 42 != 42 { return Ok 1; }
+    let a = vec.try_push xs 1 |?;
+    let b = vec.try_push xs 2 |?;
+    let c = vec.try_push xs 3 |?;
+    let d = vec.try_push xs 1 |?;
+    let e = vec.try_push xs 2 |?;
+    // [1,2] [3,1] [2]，汇总按分段顺序，不能交换或改为树形归约。
+    if score xs width 1 != 1342 { return Ok 2; }
+    if score xs 0 0 != 12312 { return Ok 3; }
+    if score xs 9 0 != 9 { return Ok 4; }
+    Ok 42
+}
+
+fn main = () -> i32 {
+    let r = run ();
+    match r { Ok n => { return n; } Err _ => { return -1; } }
+}

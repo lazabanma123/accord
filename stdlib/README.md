@@ -12,7 +12,7 @@
 | [memory](memory/) | `memory.alloc`、`memory.owned`、`memory.arena`、`memory.mem` | 分配、初始化、区域分配与交换。当前 `exchange` 只接收 `Owned i32` |
 | [collections](collections/) | `collections.vec`、`collections.hashmap`、`collections.set`、`collections.iter` | 向量、[哈希表与集合](../docs/language/hashmap.md)、[范围和迭代器](../docs/language/iter.md) |
 | [runtime](runtime/) | `runtime.identity`、`runtime.rc`、`runtime.tracing` | 池编号、强弱句柄、显式根与标记清扫 |
-| [concurrency](concurrency/) | `concurrency.task` | 启动任务、取回结果和等待 |
+| [concurrency](concurrency/) | `concurrency.task`、`concurrency.parallel` | 启动任务、取回结果、等待和[分段并行](../docs/language/parallel.md) |
 | [platform](platform/) | `platform.bytes`、`platform.process`、`platform.io`、`platform.dir`、`platform.net`、`platform.fs`、`platform.time` | 借用 C 字节视图、进程、[文件、目录、网络与时钟](../docs/language/platform87.md) |
 | [lang](lang/) | `lang.contract`、`lang.reflect`、`lang.di`、`lang.oop` | 契约、反射与派生、参数注入和静态方法转发 |
 

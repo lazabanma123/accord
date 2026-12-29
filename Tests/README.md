@@ -22,6 +22,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 哈希碰撞、扩容失败与集合封装 | `lake env lean --run Tests/Checks/CheckHashMap.lean` |
 | 范围、闭包和向量映射 | `lake exe accord Tests/fixtures/iter86.ac`（42），[捕获反例](fixtures/iter86-busy.ac) 应报 `CAPTURE_BUSY` |
 | Windows 文件、TCP 回环和单调时钟 | `pwsh -NoProfile -File Tests/Checks/CheckPlatform87.ps1` |
+| 并行分段、工作线程重叠与提前返回 | `lake env lean --run Tests/Checks/CheckParallel.lean` |
 | 标准库目录、项目源码根和导入可见性 | `lake env lean --run Tests/Checks/CheckImports.lean` |
 | 模块别名、同名文件和旧路径拒绝 | `lake env lean --run Tests/Checks/CheckModuleValues.lean` |
 | 修改目录前缀后的增量检查与恢复 | `lake env lean --run Tests/Checks/CheckIncremental.lean` |

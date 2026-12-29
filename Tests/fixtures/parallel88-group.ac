@@ -1,0 +1,20 @@
+import std.concurrency.parallel;
+
+fn above = v: i32 -> i32 { v + 1 }
+fn below = v: i32 -> i32 { v - 1 }
+fn combine = (a: i32, b: i32) -> i32 { 2 * a - b }
+task_pair! (Pair, launch, gather, above, below, combine);
+
+fn main = () -> i32 {
+    let source = heap.new 1;
+    {
+        // 放弃一整组，退出内层作用域时等待两个任务。
+        let pending = launch source;
+    }
+    source.write 39;
+    let pair = launch source;
+    let moved = pair;
+    let answer = gather moved;
+    source.write answer;
+    source.read ()
+}

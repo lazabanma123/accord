@@ -19,6 +19,7 @@ def generators? : String → Option String
   | "lang.di" => some (include_str "../../stdlib/lang/di.ac")
   | "lang.reflect" => some (include_str "../../stdlib/lang/reflect.ac")
   | "lang.oop" => some (include_str "../../stdlib/lang/oop.ac")
+  | "concurrency.parallel" => some (include_str "../../stdlib/concurrency/parallel.ac")
   | "experiments.concurrency.par" => some (include_str "../../stdlib/experiments/concurrency/par.ac")
   | _ => none
 
