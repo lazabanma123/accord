@@ -112,7 +112,7 @@ def attach (imports : Array Token) (user : Module) : Except String Module := do
 -- 导入只引入契约，不授予能力。平台源码也不经过用户宏。
 def platformsFor (imports : Array Token) (target : IntTarget) : Except String (Array (String × Module)) := do
   let mut platforms := #[]
-  let needsDir := imports.any (·.text == "platform.dir")
+  let needsDir := imports.any (fun t => ["platform.dir","platform.fs"].contains t.text)
   for (key,src) in platformSources do
     let implicitProcess := key == "platform.process" && (needsDir || imports.any (·.text == "platform.io"))
     unless implicitProcess || imports.any (·.text == key) do continue

@@ -13,10 +13,10 @@
 | [collections](collections/) | `collections.vec`、`collections.hashmap`、`collections.set`、`collections.iter` | 向量、[哈希表与集合](../docs/language/hashmap.md)、[范围和迭代器](../docs/language/iter.md) |
 | [runtime](runtime/) | `runtime.identity`、`runtime.rc`、`runtime.tracing` | 池编号、强弱句柄、显式根与标记清扫 |
 | [concurrency](concurrency/) | `concurrency.task` | 启动任务、取回结果和等待 |
-| [platform](platform/) | `platform.bytes`、`platform.process`、`platform.io`、`platform.dir`、`platform.net` | 借用 C 字节视图、进程、文件、目录和网络 |
+| [platform](platform/) | `platform.bytes`、`platform.process`、`platform.io`、`platform.dir`、`platform.net`、`platform.fs`、`platform.time` | 借用 C 字节视图、进程、[文件、目录、网络与时钟](../docs/language/platform87.md) |
 | [lang](lang/) | `lang.contract`、`lang.reflect`、`lang.di`、`lang.oop` | 契约、反射与派生、参数注入和静态方法转发 |
 
-导入平台模块不会授予调用者能力。目录和网络的 Windows 实现见 [hosts/windows.c](hosts/windows.c)，通过 `--host` 选择。
+导入平台模块不会授予调用者能力。目录、网络和时钟的 Windows 实现见 [hosts/windows.c](hosts/windows.c)，通过 `--host` 选择。
 
 [std.runtime.rc](runtime/rc.ac) 管理 `i32` 载荷。`rc_share` 增持，`parent! pool` 和 [Release](core/release.ac) 在退出作用域时把强句柄交回发行池。也可以用 `rc_return` 提前归还。参见[两池对照](../examples/counted-scope.ac)。
 

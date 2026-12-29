@@ -1,4 +1,4 @@
-/* Trusted Win64 adapter for std.platform.net and std.platform.dir. All calls run on the owner
+/* Trusted Win64 adapter for std.platform.net, std.platform.dir and std.platform.time. All calls run on the owner
    thread. Lean's toolchain shadows <windows.h> with a two-function stub. */
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <wchar.h>
 #pragma comment(lib, "ws2_32.lib")
+
+uint64_t accord_host_time_monotonic_ms(void) { return GetTickCount64(); }
 
 enum { AC_NET_TIMEOUT = -2, AC_NET_ERROR = -3, AC_NET_BLOCK = 4096, AC_UDP_MAX = 65507 };
 

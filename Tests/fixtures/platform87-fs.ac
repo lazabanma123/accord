@@ -1,0 +1,32 @@
+import std.platform.fs;
+
+// 两个参数时读回一份完整文件，单个参数时在游标关闭后逐项输出目录。
+fn run = () -> Result () IoError {
+    let path = io.arg 0 |?;
+    if process_argc () == 2 {
+        let target = io.arg 1 |?;
+        let bytes = fs.read_file (path) |?;
+        let saved = fs.write_file target bytes |?;
+        return Ok ();
+    }
+    let entries = fs.list path |?;
+    while true {
+        let next = vec.pop entries;
+        match next {
+            None => { break; }
+            Some item => {
+                let kind = 70;
+                if item.directory { kind = 68; }
+                if process_write 1 kind != 0 { return Err WriteFailed; }
+                let wrote = io.write_bytes 1 item.name 0 (vec.len item.name) |?;
+                if process_write 1 10 != 0 { return Err WriteFailed; }
+            }
+        }
+    }
+    Ok ()
+}
+
+fn main = () -> i32 {
+    let result = run ();
+    match result { Ok _ => { return 0; } Err _ => { return 2; } }
+}

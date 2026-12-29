@@ -30,3 +30,16 @@ extern "C" fn net_udp_receive: (writeback UdpSocket, i32) -> i32 with Net;
 extern "C" fn net_udp_byte: (shared UdpSocket, usize) -> i32 with Net;
 extern "C" fn net_udp_put: (writeback UdpSocket, u8) -> i32 with Net;
 extern "C" fn net_udp_reply: (writeback UdpSocket) -> i32 with Net;
+
+// 发送前 count 个字节并冲刷已有缓冲，保留写端。非法长度 -4，不写也不冲刷。
+// 返回 0 表示已交给本机套接字。-3 时可能已发送部分数据，不可重发整个块。
+fn net_send_all = (stream: mut TcpStream, bytes: ref Array u8 4096, count: usize) -> i32 {
+    if count > (array_len bytes) { return -4; }
+    let i: usize = 0;
+    while i < count {
+        let byte = array_get bytes i;
+        if net_write stream byte != 0 { return -3; }
+        i = i + 1;
+    }
+    net_flush stream
+}

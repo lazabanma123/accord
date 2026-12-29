@@ -1,0 +1,2 @@
+// 仅用于比较同一系统启动期内的时间间隔。相邻读数可能相等。
+extern "C" fn time_monotonic_ms: () -> u64 with Time;

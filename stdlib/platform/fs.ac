@@ -1,0 +1,39 @@
+import std.platform.dir;
+
+// 成功时已显式关闭文件。读取或分配失败时保留原错误，由作用域清理句柄。
+pub fn fs.read_file = path: ref Vec u8 -> Result (Vec u8) IoError {
+    let file = io.open path 0 (vec.len path) |?;
+    let bytes = io.read_all file |?;
+    let closed = io.close file |?;
+    Ok bytes
+}
+
+// 打开成功即截断旧文件。成功前检查同步与关闭，出错后不回滚已写入的前缀。
+pub fn fs.write_file = (path: ref Vec u8, bytes: ref Vec u8) -> Result () IoError {
+    let file = io.create path 0 (vec.len path) |?;
+    let written = io.write_file file bytes 0 (vec.len bytes) |?;
+    let synced = io.sync file |?;
+    io.close file
+}
+
+// 保留平台枚举顺序。条目和名称随结果移交，失败时释放已经收集的条目。
+pub fn fs.list = path: ref Vec u8 -> Result (Vec DirEntry) IoError {
+    let cursor = dir.open path |?;
+    let made = vec.try_new DirEntry 8;
+    match made {
+        Err _ => { return Err NoBuffer; }
+        Ok entries => {
+            while true {
+                let entry = dir.next cursor |?;
+                match entry {
+                    None => { break; }
+                    Some item => {
+                        let pushed = vec.try_push entries item;
+                        match pushed { Err _ => { return Err NoBuffer; } Ok _ => {} }
+                    }
+                }
+            }
+            return Ok entries;
+        }
+    }
+}

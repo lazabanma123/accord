@@ -30,6 +30,7 @@ def library? : String → Option Library
   | "numeric.math" => some {source := include_str "../../stdlib/numeric/math.ac"}
   | "numeric.float" => some {source := include_str "../../stdlib/numeric/float.ac"}
   | "platform.io" => some {source := include_str "../../stdlib/platform/io.ac"}
+  | "platform.fs" => some {source := include_str "../../stdlib/platform/fs.ac"}
   | "platform.dir" => some {source := include_str "../../stdlib/platform/dir.ac"}
   | "runtime.identity" => some {source := include_str "../../stdlib/runtime/identity.ac"}
   | "experiments.collections.slotmap" => some {source := include_str "../../stdlib/experiments/collections/slotmap.ac", privateFields := ["SlotMap"]}
@@ -64,6 +65,7 @@ def platformSources : List (String × String) := [
   ("platform.bytes", include_str "../../stdlib/platform/bytes.ac"),
   ("concurrency.task", include_str "../../stdlib/concurrency/task.ac"),
   ("platform.process", include_str "../../stdlib/platform/process.ac"),
+  ("platform.time", include_str "../../stdlib/platform/time.ac"),
   ("platform.net", include_str "../../stdlib/platform/net.ac")]
 
 def isModule (path : String) : Bool :=
