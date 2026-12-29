@@ -49,6 +49,10 @@
 
 ### 控制流如何配平
 
+[语句解析器](../../Accord/Frontend/Parser.lean)把块内控制流交给共用的 `Stmt`。直接匹配分配调用时，`Stmt.matchOnce` 将结果绑定一次再匹配。`Stmt.directAttempt?` 仅对同一绑定的指定调用和 `Ok x`、`Err _` 两臂提取直接分配路径。具名错误仍保留完整的 `Result`。默认堆和 [Vec 元素特化](../../Accord/Frontend/Stage.lean)共用判断，各自选择分配策略。
+
+[生成器](../../Accord/Frontend/Generators.lean)里的 `for` 只遍历编译期反射视图。`lowerViewLoops` 跳过 `quote`，在执行循环体前推进下标。运行期的[游标遍历](../../Tests/fixtures/iter-control.ac)使用 `while` 和 `match`，由[降级器](../../Accord/IR/Lower.lean)根据每个出口安排清理。
+
 跳转目标决定退出哪些作用域。逐层清理每条路径仍持有的局部资源，只比较到达同一目标的路径。普通分支汇合时只看继续执行的路径。每轮正常结束和 `continue` 回到本层循环条件，`break` 与条件为假时的路径共同进入循环后段。`return` 先求出并交接返回值，再清理到函数边界，跳过沿途后段。
 
 分支和循环回边共用资源安全等价关系。目标要求的外层绑定必须可用，访问权限、依赖和清理责任必须兼容。允许内部槽号随资源一致地重命名，保留外部身份和别名关系。后续创建仍必须使用当时空闲的槽。具体例子与解释器接入边界见 [控制流与清理](../language/README.md#控制流与清理)。

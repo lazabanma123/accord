@@ -2662,6 +2662,16 @@ end Arenas
 namespace AllocationCalls
 open Aggregates
 
+-- Err 绑定了错误值时要保留整个 Result，不能走忽略错误载荷的直接分配路径。
+private def namedError := "import std.memory.owned; " ++ mainFn "match heap.try_new 42 {
+  Ok item => { return item.read (); }
+  Err reason => {
+    match reason { OutOfMemory => { return -1; } InvalidLayout => { return -2; } }
+  }
+}"
+#guard runs namedError 0 (-1) 0
+#guard runs namedError 1 42 1
+
 def mixed := include_str "../examples/try-new-result.ac"
 #guard runs mixed 3 42 3
 #guard runs mixed 2 (-3) 2

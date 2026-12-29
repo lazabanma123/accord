@@ -252,6 +252,21 @@ inductive Stmt where
   | loop (p : Token) (cond : Expr) (body : Array Stmt)
   deriving Inhabited, Repr
 
+abbrev MatchArms := Array (Token × Option Token × Array Stmt)
+
+-- 匹配调用只求值一次。不能在这里消掉具名 Err，后续语句可能还要读取它。
+def Stmt.matchOnce (p : Token) (call : Expr) (arms : MatchArms) : Array Stmt :=
+  let src := {p with text := s!"#match{p.line}_{p.col}"}
+  #[.bind src none call, .cases p src arms]
+
+-- 默认堆和 Vec 元素共用这种形状。选择哪种分配策略仍由各自的调用方决定。
+def Stmt.directAttempt? (callee : String) (body : Array Stmt) : Option Stmt := do
+  let #[.bind dst none (.call t #[value]),.cases p src arms] := body | none
+  guard (dst.text == src.text && t.text == callee)
+  let #[(ok,some x,yes),(err,some unused,no)] := arms | none
+  guard (ok.text == "Ok" && err.text == "Err" && unused.text == "_")
+  return .attempt p value x yes no
+
 inductive Passing where
   | value | update | shared | owned | taken
   deriving BEq, Inhabited, Repr
@@ -631,87 +646,107 @@ mutual
     return if args.isEmpty then plain else .call x args
 end
 
+private def binding : Parser Stmt := do
+  let x ← name
+  if isName (← peek).text then
+    let mut names := #[]
+    while isName (← peek).text do names := names.push (← name)
+    expect "="
+    return .unpack x names (← name)
+  let ann ← if ← accept ":" then some <$> ty else pure none
+  expect "="
+  let rhs ← expr
+  let op ← peek
+  if ← accept "|?" then return .bindOk op x ann rhs
+  return .bind x ann rhs
+
+-- 名字或字段路径也可能是普通表达式的开始。只有确认写操作才消耗前缀。
+private def assignment? (p : Token) : Parser (Option Stmt) := do
+  unless isName p.text do return none
+  let saved ← get
+  let x ← path (← name)
+  if ← accept "=" then
+    let rhs ← expr
+    if ← accept "|?" then return some (.propagate p x rhs)
+    return some (.assign x rhs)
+  if (← peek).text == "." && (← peek 1).text == "write" then
+    expect "."
+    expect "write"
+    return some (.write x (← expr))
+  set saved
+  return none
+
+-- 原始存储申请只接受固定顺序的两臂，不能放宽为任意枚举匹配。
+private def storageMatch (p : Token) (nested : Parser (Array Stmt)) : Parser Stmt := do
+  expect "heap"
+  expect "."
+  let init ← if ← accept "try_slice" then do
+      let backing ← atom false
+      let size ← atom false
+      let alignment ← atom false
+      pure (Expr.call {p with text := "#slice"} #[backing,size,alignment])
+    else do
+      expect "try_allocate"
+      let size ← atom false
+      let alignment ← atom false
+      pure (Expr.call {p with text := "#storage"} #[size,alignment])
+  expect "{"
+  expect "Ok"
+  let x ← name
+  expect "=>"
+  let yes ← nested
+  let _ ← accept ","
+  expect "Err"
+  expect "_"
+  expect "=>"
+  let no ← nested
+  let _ ← accept ","
+  expect "}"
+  return .attempt p init x yes no
+
+private def matchArms (nested : Parser (Array Stmt)) : Parser MatchArms := do
+  expect "{"
+  let mut arms := #[]
+  while !(← accept "}") do
+    let tag ← name
+    let arg ← if (← peek).text == "=>" then pure none else some <$> name
+    expect "=>"
+    let body ← if (← peek).text == "{" then nested else do
+      let start ← peek
+      let e ← expr
+      expect ";"
+      pure #[Stmt.discard start e]
+    arms := arms.push (tag,arg,body)
+    let _ ← accept ","
+  return arms
+
+private def matchStmt (p : Token) (nested : Parser (Array Stmt)) : Parser Stmt := do
+  let receiver ← peek
+  if receiver.text == "heap" && (← peek 2).text != "try_new" then
+    return ← storageMatch p nested
+  if (← peek 1).text != "." || (← peek 2).text != "try_new" then
+    let src ← name
+    return .cases p src (← matchArms nested)
+  let call ← if receiver.text == "heap" then do
+      expect "heap"
+      expect "."
+      expect "try_new"
+      pure (Expr.call {receiver with text := "heap.try_new"} #[← expr])
+    else expr
+  let body := Stmt.matchOnce p call (← matchArms nested)
+  -- 直接匹配 heap.try_new 仍可在未导入 Result 时使用。
+  return (Stmt.directAttempt? "heap.try_new" body).getD (.scope p body)
+
 partial def block : Parser (Array Stmt) := do
   expect "{"
   let mut code := #[]
   while !(← accept "}") do
     let p ← peek
     if ← accept "let" then
-      let x ← name
-      if isName (← peek).text then
-        let mut names := #[]
-        while isName (← peek).text do names := names.push (← name)
-        expect "="
-        code := code.push (.unpack x names (← name))
-      else
-        let ann ← if ← accept ":" then some <$> ty else pure none
-        expect "="
-        let rhs ← expr
-        let op ← peek
-        if ← accept "|?" then code := code.push (.bindOk op x ann rhs)
-        else code := code.push (.bind x ann rhs)
+      code := code.push (← binding)
       expect ";"
-    else if p.text == "match" && (← peek 1).text == "heap" && (← peek 3).text != "try_new" then
-      expect "match"
-      expect "heap"
-      expect "."
-      let init ← if ← accept "try_slice" then do
-          let backing ← atom false
-          let size ← atom false
-          let alignment ← atom false
-          pure (Expr.call {p with text := "#slice"} #[backing,size,alignment])
-        else do
-          expect "try_allocate"
-          let size ← atom false
-          let alignment ← atom false
-          pure (Expr.call {p with text := "#storage"} #[size,alignment])
-      expect "{"
-      expect "Ok"
-      let x ← name
-      expect "=>"
-      let yes ← block
-      let _ ← accept ","
-      expect "Err"
-      expect "_"
-      expect "=>"
-      let no ← block
-      let _ ← accept ","
-      expect "}"
-      code := code.push (.attempt p init x yes no)
     else if ← accept "match" then
-      let receiver ← peek
-      let request ← if (← peek 1).text == "." && (← peek 2).text == "try_new" then do
-          if receiver.text == "heap" then
-            expect "heap"
-            expect "."
-            expect "try_new"
-            pure (some (Expr.call {receiver with text := "heap.try_new"} #[← expr]))
-          else pure (some (← expr))
-        else pure none
-      let src ← if request.isSome then pure {p with text := s!"#match{p.line}_{p.col}"} else name
-      expect "{"
-      let mut arms := #[]
-      while !(← accept "}") do
-        let tag ← name
-        let arg ← if (← peek).text == "=>" then pure none else some <$> name
-        expect "=>"
-        let body ← if (← peek).text == "{" then block else do
-          let start ← peek
-          let e ← expr
-          expect ";"
-          pure #[Stmt.discard start e]
-        arms := arms.push (tag,arg,body)
-        let _ ← accept ","
-      if let some call := request then
-        -- 旧的直接匹配可以在未导入 Result 时运行。其余形式只求值一次。
-        if let .call k #[init] := call then
-          if k.text == "heap.try_new" then
-            if let #[(ok,some x,yes),(err,some unused,no)] := arms then
-              if ok.text == "Ok" && err.text == "Err" && unused.text == "_" then
-                code := code.push (.attempt p init x yes no)
-                continue
-        code := code.push (.scope p #[.bind src none call,.cases p src arms])
-      else code := code.push (.cases p src arms)
+      code := code.push (← matchStmt p block)
     else if ← accept "if" then
       let cond ← expr
       let yes ← block
@@ -725,23 +760,10 @@ partial def block : Parser (Array Stmt) := do
       code := code.push (.loop p (← expr) (← block))
     else if p.text == "{" then
       code := code.push (.scope p (← block))
+    else if let some stmt ← assignment? p then
+      code := code.push stmt
+      expect ";"
     else
-      if isName p.text then
-        let saved ← get
-        let x ← path (← name)
-        if ← accept "=" then
-          let rhs ← expr
-          if ← accept "|?" then code := code.push (.propagate p x rhs)
-          else code := code.push (.assign x rhs)
-          expect ";"
-          continue
-        if (← peek).text == "." && (← peek 1).text == "write" then
-          expect "."
-          expect "write"
-          code := code.push (.write x (← expr))
-          expect ";"
-          continue
-        set saved
       let explicit ← accept "return"
       let e ← expr
       if explicit then

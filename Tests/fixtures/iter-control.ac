@@ -1,0 +1,23 @@
+import std.collections.iter;
+
+fn main = () -> i32 {
+    let cursor = iter.range 0 4;
+    let total = 0;
+    while true {
+        let next = iter.next cursor;
+        match next {
+            None => { break; }
+            Some i => {
+                match heap.try_new 21 {
+                    Ok item => {
+                        if i == 0 { continue; }
+                        if i == 3 { break; }
+                        total = total + item.read ();
+                    }
+                    Err _ => { return -1; }
+                }
+            }
+        }
+    }
+    total
+}

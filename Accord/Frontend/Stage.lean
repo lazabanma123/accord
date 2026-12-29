@@ -129,10 +129,8 @@ private def boxedElement (m : Module) (ty : Ty) : Bool :=
 -- 复合载荷则沿用 heap.try_new 的两条清理路径。
 private def prepareElement (m : Module) (job : Job) (body : Array Stmt) : Array Stmt := Id.run do
   unless job.f.library == some "collections.vec" do return body
-  let #[.bind _ _ (.call t #[value]),.cases p _ #[(ok,some x,yes),(err,some unused,no)]] := body
+  let some (.attempt p value x yes no) := Stmt.directAttempt? "element.try_new" body
     | return body
-  unless t.text == "element.try_new" && ok.text == "Ok" && err.text == "Err" && unused.text == "_" do
-    return body
   let some a := job.types.lookup "T" | return body
   if boxedElement m a then return #[.attempt p value x yes no]
   return #[.bind x (some a) value] ++ yes

@@ -21,6 +21,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 整数显示、十进制解析和 OOM 后的前缀 | `lake exe accord Tests/fixtures/format84.ac`（42），追加 `--heap-limit 1` 到文件名前得到 −2 |
 | 哈希碰撞、扩容失败与集合封装 | `lake env lean --run Tests/Checks/CheckHashMap.lean` |
 | 范围、闭包和向量映射 | `lake exe accord Tests/fixtures/iter86.ac`（42），[捕获反例](fixtures/iter86-busy.ac) 应报 `CAPTURE_BUSY` |
+| 循环内匹配与跳转清理 | [嵌套匹配](fixtures/iter-control.ac) 在 `--heap-limit 1` 下返回 42，配额为 0 时返回 −1。`CheckC11` 核对四次申请、四次清理和首次申请失败 |
 | Windows 文件、TCP 回环和单调时钟 | `pwsh -NoProfile -File Tests/Checks/CheckPlatform87.ps1` |
 | 并行分段、工作线程重叠与提前返回 | `lake env lean --run Tests/Checks/CheckParallel.lean` |
 | 标量数学与浮点任务 | `lake env lean --run Tests/Checks/CheckMath.lean`，新增[三角函数](fixtures/math89.ac)和[转换](fixtures/math89-num.ac)由 `CheckC11` 对照 |

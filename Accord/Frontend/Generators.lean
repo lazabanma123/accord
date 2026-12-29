@@ -77,8 +77,8 @@ private def prelude (site : Token) (withDecls : Bool) : Check Module := do
 private def emit (t : Token) (s : String) : Check Tokens := do
   return (← Parse.lex s).pop.map fun x => {t with text := x.text}
 
--- for 只在此处把只读视图降到普通有界索引访问。真实下标由宿主再次检查。
-private partial def loops (ts : Tokens) : Check Tokens := do
+-- 只展开生成器体内的反射视图遍历。quote 内的代码交给展开后的语句解析。
+private partial def lowerViewLoops (ts : Tokens) : Check Tokens := do
   let mut out := #[]
   let mut i := 0
   while i < ts.size do
@@ -108,7 +108,7 @@ private partial def loops (ts : Tokens) : Check Tokens := do
       let rename := fun (x : Token) => if ["view","index"].contains x.text then
         {x with text := s!"__#{x.text}{t.line}_{t.col}"} else if x.text == "element" then {x with text := name} else x
       out := out ++ code.map rename ++ ts.extract (i+3) j ++ test.map rename
-      out := out ++ (← loops (ts.extract (j+1) (stop-1))) ++ (← emit t "} }")
+      out := out ++ (← lowerViewLoops (ts.extract (j+1) (stop-1))) ++ (← emit t "} }")
       i := stop
     else
       out := out.push t
@@ -117,7 +117,7 @@ private partial def loops (ts : Tokens) : Check Tokens := do
 
 private def generatorBody (g : Generator) (m : Module) (host : Run.SyntaxHost) :
     Check (Module × Run.SyntaxHost × Array Stmt) := do
-  let ts ← loops g.body
+  let ts ← lowerViewLoops g.body
   let mut fs := m.funcs
   let mut table := host.calls
   let mut code := #[{g.name with text := "{"}]
