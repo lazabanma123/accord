@@ -1,31 +1,31 @@
 import std.collections.vec;
 
 fn main = () -> i32 {
-    let made = vec.try_new (Owned i32) 1;
+    let made = vec.try_new(Owned(i32), 1);
     match made {
-        Ok v => {
-            let a = heap.new 35;
-            let first = vec.try_push v a;
-            match first { Ok _ => {} Err _ => { return -2; } }
-            let b = heap.new 7;
-            let second = vec.try_push v b;
+        Ok(v) => {
+            let a = heap.new(35);
+            let first = vec.try_push(v, a);
+            match first { Ok(_) => {} Err(_) => { return -2; } }
+            let b = heap.new(7);
+            let second = vec.try_push(v, b);
             match second {
-                Ok _ => {
-                    let top = vec.pop v;
+                Ok(_) => {
+                    let top = vec.pop(v);
                     match top {
-                        Some y => { return y.read (); }
+                        Some(y) => { return y.read(); }
                         None => { return -4; }
                     }
                 }
-                Err _ => {
-                    let old = vec.pop v;
+                Err(_) => {
+                    let old = vec.pop(v);
                     match old {
-                        Some x => { return x.read (); }
+                        Some(x) => { return x.read(); }
                         None => { return -3; }
                     }
                 }
             }
         }
-        Err _ => { return -1; }
+        Err(_) => { return -1; }
     }
 }

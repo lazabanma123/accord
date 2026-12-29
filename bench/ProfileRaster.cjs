@@ -111,40 +111,40 @@ function shadeLoop(expr) {
     return `    {
         let sum = 0.0;
         let y: usize = 0;
-        profile_begin ();
+        profile_begin();
         while y < 512 {
-            let z = (to_real y) / 64.0 - 6.0;
+            let z = (to_real(y)) / 64.0 - 6.0;
             let x: usize = 0;
             while x < 512 {
-                let p = Vec3 ((to_real x) / 64.0 - 4.0) 0.0 z;
+                let p = Vec3((to_real(x)) / 64.0 - 4.0, 0.0, z);
                 let color = ${expr};
                 sum = sum + color.x + color.y + color.z;
                 x = x + 1;
             }
             y = y + 1;
         }
-        profile_end (f64_to_bits sum);
+        profile_end(f64_to_bits(sum));
     }
 `;
 }
 function instrumentShaders(dir) {
     const loops = shadeLoop('p')
-        + shadeLoop('checker p eye base 0.92 floor_light')
-        + shadeLoop('studio p (Vec3 p.x 1.0 p.z) eye base 0.15 light side');
+        + shadeLoop('checker(p, eye, base, 0.92, floor_light)')
+        + shadeLoop('studio(p, Vec3(p.x, 1.0, p.z), eye, base, 0.15, light, side)');
     const shader = `
 extern "C" fn profile_begin: () -> () with IO;
 extern "C" fn profile_end: (u64) -> () with IO;
 fn profile_shaders = () -> () {
-    let eye = Vec3 0.0 3.05 8.3;
-    let base = Vec3 0.89 0.046 0.028;
-    let floor_light = unit (Vec3 0.55 0.78 0.5);
-    let light = unit (Vec3 (-0.55) 0.78 0.5);
-    let side = unit (Vec3 0.9 0.45 (-0.65));
+    let eye = Vec3(0.0, 3.05, 8.3);
+    let base = Vec3(0.89, 0.046, 0.028);
+    let floor_light = unit(Vec3(0.55, 0.78, 0.5));
+    let light = unit(Vec3(-0.55, 0.78, 0.5));
+    let side = unit(Vec3(0.9, 0.45, -0.65));
 ` + loops + '    ()\n}\n';
     edit(path.join(dir, 'src/main.ac'), [
         ['import std.platform.io;', 'import std.platform.io;\nimport shader;'],
         ['fn draw_scene =', shader + '\nfn draw_scene ='],
-        ['render_report submitted;', 'render_report submitted;\n    profile_shaders ();']
+        ['render_report(submitted);', 'render_report(submitted);\n    profile_shaders();']
     ]);
     fs.appendFileSync(path.join(dir, 'host.c'), probe);
 }
@@ -155,22 +155,22 @@ function instrument(dir, detail) {
     const decl = name => 'extern "C" fn ' + name + ': (i32) -> () with IO;\n';
     const changes = [
         ['fn pose =', decl('profile_stage') + (detail ? decl('profile_edge') : '') + 'fn pose ='],
-        ['clear_depth depth;\n    let y:', 'clear_depth depth;\n    profile_stage 1;\n    let y:'],
-        ['clear rgb depth w h;', 'profile_stage 0;\n    clear rgb depth w h;\n    profile_stage 2;'],
-        ['let floor = draw', 'profile_stage 7;\n    let floor = draw'],
-        ['let normal = objects', 'profile_stage 8;\n    let normal = objects'],
-        ['let jade = draw', 'profile_stage 3;\n    let jade = draw'],
-        ['let gold = draw', 'profile_stage 4;\n    let gold = draw'],
-        ['let violet = draw', 'profile_stage 5;\n    let violet = draw'],
-        ['coral + jade + gold + violet', 'profile_stage 6;\n    coral + jade + gold + violet']
+        ['clear_depth(depth);\n    let y:', 'clear_depth(depth);\n    profile_stage(1);\n    let y:'],
+        ['clear(rgb, depth, w, h);', 'profile_stage(0);\n    clear(rgb, depth, w, h);\n    profile_stage(2);'],
+        ['let floor = draw', 'profile_stage(7);\n    let floor = draw'],
+        ['let normal = objects', 'profile_stage(8);\n    let normal = objects'],
+        ['let jade = draw', 'profile_stage(3);\n    let jade = draw'],
+        ['let gold = draw', 'profile_stage(4);\n    let gold = draw'],
+        ['let violet = draw', 'profile_stage(5);\n    let violet = draw'],
+        ['coral + jade + gold + violet', 'profile_stage(6);\n    coral + jade + gold + violet']
     ];
     if (detail) {
-        const fill = 'clip_and_fill rgb depth s w h mirror eye mode base parameter;';
-        changes.push(['let j: usize = 0;\n        while j < 9', 'profile_edge 0;\n        let j: usize = 0;\n        while j < 9'],
-            [fill, 'profile_edge 1;\n        ' + fill + '\n        profile_edge 3;']);
+        const fill = 'clip_and_fill(rgb, depth, s, w, h, mirror, eye, mode, base, parameter);';
+        changes.push(['let j: usize = 0;\n        while j < 9', 'profile_edge(0);\n        let j: usize = 0;\n        while j < 9'],
+            [fill, 'profile_edge(1);\n        ' + fill + '\n        profile_edge(3);']);
         edit(path.join(dir, 'src/fill.ac'), [
             ['pub fn rgb_at =', 'extern "C" fn profile_clipped: () -> () with IO;\npub fn rgb_at ='],
-            ['let n = clip_triangle s;', 'let n = clip_triangle s;\n    profile_clipped ();']
+            ['let n = clip_triangle(s);', 'let n = clip_triangle(s);\n    profile_clipped();']
         ]);
     }
     edit(path.join(dir, 'src/raster.ac'), changes);

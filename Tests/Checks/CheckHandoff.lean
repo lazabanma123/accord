@@ -3,25 +3,25 @@ import Accord.Backend.Native
 /-! 固定返回值、槽计数和读写值，单独检验实际交接的是哪一个对象。 -/
 open System Accord.Native
 
-private def source := "fn inspect = x: ref Owned i32 -> i32 { x.read () }
-fn renew = x: mut Owned i32 -> () {
-    x = heap.new 20;
-    x.write 21;
+private def source := "fn inspect = x: ref Owned(i32) -> i32 { x.read() }
+fn renew = x: mut Owned(i32) -> () {
+    x = heap.new(20);
+    x.write(21);
     ()
 }
-fn finish = x: Owned i32 -> i32 { x.read () }
+fn finish = x: Owned(i32) -> i32 { x.read() }
 
 fn main = () -> i32 {
-    let original = heap.new 21;
-    let spare = clone original;
-    renew original;
-    let a = inspect original;
-    let b = finish spare;
+    let original = heap.new(21);
+    let spare = clone(original);
+    renew(original);
+    let a = inspect(original);
+    let b = finish(spare);
     let i = 0;
     while i < 2 {
-        let step = heap.new i;
-        if step.read () == 1 { return add a b; }
-        i = add i 1;
+        let step = heap.new(i);
+        if step.read() == 1 { return add(a, b); }
+        i = add(i, 1);
     }
     0
 }"

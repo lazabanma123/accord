@@ -1,58 +1,58 @@
 import std.runtime.tracing;
 
-fn three_roots = a: Gc -> b: Gc -> c: Gc -> Option (Owned GcRoot) {
-    let roots = gc_root c None;
-    roots = gc_root b roots;
-    gc_root a roots
+fn three_roots = a: Gc -> b: Gc -> c: Gc -> Option(Owned(GcRoot)) {
+    let roots = gc_root(c, None);
+    roots = gc_root(b, roots);
+    gc_root(a, roots)
 }
 
 fn main = () -> i32 {
     let serial = 0;
-    let pool = gc_runtime serial;
-    let other = gc_runtime serial;
-    let a = gc_new pool 10;
-    let b = gc_new pool 12;
-    let c = gc_new pool 20;
-    let expired = gc_new pool 99;
-    let foreign = gc_new other 100;
-    if gc_link pool a b false {} else { return -1; }
-    if gc_link pool b a true {} else { return -2; }
+    let pool = gc_runtime(serial);
+    let other = gc_runtime(serial);
+    let a = gc_new(pool, 10);
+    let b = gc_new(pool, 12);
+    let c = gc_new(pool, 20);
+    let expired = gc_new(pool, 99);
+    let foreign = gc_new(other, 100);
+    if gc_link(pool, a, b, false) {} else { return -1; }
+    if gc_link(pool, b, a, true) {} else { return -2; }
 
     // a 与 b 互相可达，c 只能靠自己的根存活。重复登记 c。
-    let roots = gc_root a None;
+    let roots = gc_root(a, None);
     let i = 0;
     while i < 2 {
-        roots = gc_root c roots;
+        roots = gc_root(c, roots);
         i = i + 1;
     }
-    let first = gc_collect_many pool roots;
-    match first { Some n => { if n != 1 { return -3; } } None => { return -4; } }
-    let gone = gc_read pool expired;
-    match gone { Some _ => { return -5; } None => {} }
+    let first = gc_collect_many(pool, roots);
+    match first { Some(n) => { if n != 1 { return -3; } } None => { return -4; } }
+    let gone = gc_read(pool, expired);
+    match gone { Some(_) => { return -5; } None => {} }
 
     // 错池和已死根均夹在两个有效根中间。两次拒收都不能清扫未登记的对象。
-    let spare = gc_new pool 7;
-    let wrong = three_roots a foreign c;
-    let refused = gc_collect_many pool wrong;
-    match refused { Some _ => { return -6; } None => {} }
-    let stale = three_roots c expired a;
-    let denied = gc_collect_many pool stale;
-    match denied { Some _ => { return -7; } None => {} }
-    let kept = gc_read pool spare;
-    match kept { Some n => { if n != 7 { return -8; } } None => { return -9; } }
+    let spare = gc_new(pool, 7);
+    let wrong = three_roots(a, foreign, c);
+    let refused = gc_collect_many(pool, wrong);
+    match refused { Some(_) => { return -6; } None => {} }
+    let stale = three_roots(c, expired, a);
+    let denied = gc_collect_many(pool, stale);
+    match denied { Some(_) => { return -7; } None => {} }
+    let kept = gc_read(pool, spare);
+    match kept { Some(n) => { if n != 7 { return -8; } } None => { return -9; } }
 
     let answer = 0;
-    let x = gc_read pool a;
-    let y = gc_read pool b;
-    let z = gc_read pool c;
-    match x { Some n => { answer = answer + n; } None => { return -10; } }
-    match y { Some n => { answer = answer + n; } None => { return -11; } }
-    match z { Some n => { answer = answer + n; } None => { return -12; } }
+    let x = gc_read(pool, a);
+    let y = gc_read(pool, b);
+    let z = gc_read(pool, c);
+    match x { Some(n) => { answer = answer + n; } None => { return -10; } }
+    match y { Some(n) => { answer = answer + n; } None => { return -11; } }
+    match z { Some(n) => { answer = answer + n; } None => { return -12; } }
 
     // 若失败的收集留下任何标记，清空时就收不齐四个对象。
-    let last = gc_collect_many pool None;
-    match last { Some n => { if n != 4 { return -13; } } None => { return -14; } }
-    let swept = gc_read pool a;
-    match swept { Some _ => { return -15; } None => {} }
+    let last = gc_collect_many(pool, None);
+    match last { Some(n) => { if n != 4 { return -13; } } None => { return -14; } }
+    let swept = gc_read(pool, a);
+    match swept { Some(_) => { return -15; } None => {} }
     answer
 }

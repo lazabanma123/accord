@@ -8,17 +8,17 @@ impl Copy for HeapAlloc {}
 enum AllocError { InvalidLayout, OutOfMemory }
 
 interface Allocator {
-    fn allocate: mut Self -> Layout -> Result Buffer AllocError;
+    fn allocate: mut Self -> Layout -> Result(Buffer, AllocError);
 }
 
 impl Allocator for HeapAlloc {
-    fn allocate = self: mut HeapAlloc -> request: Layout -> Result Buffer AllocError {
-        if valid_layout request.size request.align {
-            match heap.try_allocate request.size request.align {
-                Ok block => { return Ok block; }
-                Err _ => { return Err OutOfMemory; }
+    fn allocate = self: mut HeapAlloc -> request: Layout -> Result(Buffer, AllocError) {
+        if valid_layout(request.size, request.align) {
+            match heap.try_allocate(request.size, request.align) {
+                Ok(block) => { return Ok(block); }
+                Err(_) => { return Err(OutOfMemory); }
             }
         }
-        Err InvalidLayout
+        Err(InvalidLayout)
     }
 }

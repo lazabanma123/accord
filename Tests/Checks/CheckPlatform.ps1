@@ -54,10 +54,10 @@ $null = Invoke-PlatformCheck $cli @('--allow','Net','--check',$directory) 1 'CAP
 $null = Invoke-PlatformCheck $cli ($grants + @('--emit-c',$network)) 1 '需要 --host'
 $null = Invoke-PlatformCheck $cli ($grants + @($network)) 1 'UNBOUND_FFI:'
 $bad = @{
-    'MOVED:' = 'import std.platform.dir; fn main = () -> i32 { let a = dir_cursor (); let b = a; dir_advance a }'
-    'ACCESS:' = 'import std.platform.net; fn read = s: ref TcpStream -> i32 { net_read s 0 } fn main = () -> i32 { let c = net_connect 0 0; read c }'
-    'TYPE: 需要 TcpStream' = 'import std.platform.net; fn main = () -> i32 { let a = net_listen (); net_read a 0 }'
-    'FFI: release' = 'import std.platform.net; fn main = () -> i32 { let a = net_listen (); net_stop a; 0 }'
+    'MOVED:' = 'import std.platform.dir; fn main = () -> i32 { let a = dir_cursor(); let b = a; dir_advance(a) }'
+    'ACCESS:' = 'import std.platform.net; fn read = s: ref TcpStream -> i32 { net_read(s, 0) } fn main = () -> i32 { let c = net_connect(0, 0); read(c) }'
+    'TYPE: 需要 TcpStream' = 'import std.platform.net; fn main = () -> i32 { let a = net_listen(); net_read(a, 0) }'
+    'FFI: release' = 'import std.platform.net; fn main = () -> i32 { let a = net_listen(); net_stop(a); 0 }'
 }
 foreach ($reason in $bad.Keys) {
     [IO.File]::WriteAllText("$work/reject.ac", $bad[$reason])

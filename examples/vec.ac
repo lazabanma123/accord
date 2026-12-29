@@ -1,35 +1,35 @@
 import std.collections.vec;
 
 fn main = () -> i32 {
-    let made = vec.try_new i32 1;
+    let made = vec.try_new(i32, 1);
     match made {
-        Ok v => {
-            let first = vec.try_push v 35;
-            match first { Ok _ => {} Err _ => { return -2; } }
-            let second = vec.try_push v 7;
+        Ok(v) => {
+            let first = vec.try_push(v, 35);
+            match first { Ok(_) => {} Err(_) => { return -2; } }
+            let second = vec.try_push(v, 7);
             match second {
-                Ok _ => {
-                    let top = vec.pop v;
+                Ok(_) => {
+                    let top = vec.pop(v);
                     match top {
-                        Some y => {
-                            let front = vec.get v 0;
+                        Some(y) => {
+                            let front = vec.get(v, 0);
                             match front {
-                                Some x => { return add x y; }
+                                Some(x) => { return add(x, y); }
                                 None => { return -5; }
                             }
                         }
                         None => { return -4; }
                     }
                 }
-                Err _ => {
-                    let old = vec.pop v;
+                Err(_) => {
+                    let old = vec.pop(v);
                     match old {
-                        Some x => { return x; }
+                        Some(x) => { return x; }
                         None => { return -3; }
                     }
                 }
             }
         }
-        Err _ => { return -1; }
+        Err(_) => { return -1; }
     }
 }

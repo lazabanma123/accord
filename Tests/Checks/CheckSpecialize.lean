@@ -13,14 +13,14 @@ struct Sample { tag: i8, good: Bool, reading: f64, delta: i16 }
 impl Copy for Sample {}
 
 fn sample = (tag: i8, good: Bool, reading: f64, n: i16) -> Sample {
-    Sample tag good reading (n - 1)
+    Sample(tag, good, reading, n - 1)
 }
 
 fn main = () -> i32 {
-    let mark = sample (-128) true (-0.0) (-32767);
+    let mark = sample(-128, true, -0.0, -32767);
     if mark.tag != (-128) { return 1; }
     if mark.good == false { return 2; }
-    if f64_to_bits mark.reading != 0x8000000000000000 { return 3; }
+    if f64_to_bits(mark.reading) != 0x8000000000000000 { return 3; }
     if mark.delta != (-32768) { return 4; }
     42
 }
@@ -34,20 +34,20 @@ impl Copy for Row {}
 struct Parent { row: Row, id: i32 }
 impl Copy for Parent {}
 
-fn make = n: i32 -> Parent { Parent (Row 1 2 3 4 n) n }
+fn make = n: i32 -> Parent { Parent(Row(1, 2, 3, 4, n), n) }
 fn add = r: Row -> x: i32 -> i32 { r.e + x }
-fn capture = r: Row -> (i32 -> i32) { add r }
+fn capture = r: Row -> (i32 -> i32) { add(r) }
 
 fn inspect = (n: i32, flag: Bool) -> i32 {
-    let parent = make n;
+    let parent = make(n);
     let saved = parent.row;
-    parent = make 99;
+    parent = make(99);
     let other = parent.row;
     if other.e != 99 { return -1; }
     if flag {
-        let f = capture saved;
-        if f 1 != n + 1 { return -2; }
-        if f 2 != n + 2 { return -3; }
+        let f = capture(saved);
+        if f(1) != n + 1 { return -2; }
+        if f(2) != n + 2 { return -3; }
     } else {
         let x = saved.e + 1;
         if x != n + 1 { return -4; }
@@ -59,10 +59,10 @@ fn inspect = (n: i32, flag: Bool) -> i32 {
 fn main = () -> i32 {
     let i = 0;
     let flip = false;
-    let before = make 7;
+    let before = make(7);
     if before.id != 7 { return -5; }
     while i < 42 {
-        let next = inspect i flip;
+        let next = inspect(i, flip);
         if next != i + 1 { return -6; }
         i = next;
         flip = flip == false;
@@ -76,18 +76,18 @@ fn main = () -> i32 {
 private def earlyReturn := r#"
 struct Row { a: i32, b: i32, c: i32, d: i32, e: i32 }
 impl Copy for Row {}
-fn consume = x: Owned i32 -> Row {
-    let a = x.read ();
-    Row 1 2 3 4 a
+fn consume = x: Owned(i32) -> Row {
+    let a = x.read();
+    Row(1, 2, 3, 4, a)
 }
-fn choose = (x: Owned i32, flag: Bool) -> Row {
-    if flag { return consume x; }
+fn choose = (x: Owned(i32), flag: Bool) -> Row {
+    if flag { return consume(x); }
     let count = 1;
-    Row count 2 3 4 5
+    Row(count, 2, 3, 4, 5)
 }
 fn main = () -> i32 {
-    let x = heap.new 42;
-    let y = choose x true;
+    let x = heap.new(42);
+    let y = choose(x, true);
     y.e
 }
 "#
@@ -117,7 +117,7 @@ def main (args : List String) : IO Unit := do
     | ["--msvc"] => pure Toolchain.msvc
     | _ => throw (IO.userError "Tests/Checks/CheckSpecialize.lean [--msvc]")
   let c ← check tool "scalars" scalars
-  discard (check tool "overflow" (scalars.replace "(-32767)" "(-32768)") true)
+  discard (check tool "overflow" (scalars.replace "-32767" "-32768") true)
   discard (check tool "mixed" mixed)
   -- 跳过运行时的辅助函数，在生成的过程内匹配调用，不依赖局部编号。
   let procs := fun (code : String) => (code.splitOn "ac_value ac_fn").drop 1

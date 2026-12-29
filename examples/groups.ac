@@ -4,19 +4,19 @@ struct Edge { from: NodeId, to: NodeId }
 impl Copy for Edge {}
 
 fn add = a: i32 -> b: i32 -> i32 { a + b }
-fn shift = delta: i32 -> (i32 -> i32) { add delta }
+fn shift = delta: i32 -> (i32 -> i32) { add(delta) }
 fn value = offset: i32 -> (a: NodeId, b: NodeId) -> i32 {
     offset + a.index + b.index
 }
 
-pub fn connect = (u: NodeId, v: NodeId) -> Edge { Edge u v }
+pub fn connect = (u: NodeId, v: NodeId) -> Edge { Edge(u, v) }
 
 fn main = () -> i32 {
-    let u = NodeId 20 1;
-    let v = NodeId 21 1;
-    let edge = connect u v;
-    let shiftBy = shift 2;
-    let count = value (shiftBy (-1));
-    add 3 4;
-    count edge.from edge.to
+    let u = NodeId(20, 1);
+    let v = NodeId(21, 1);
+    let edge = connect(u, v);
+    let shiftBy = shift(2);
+    let count = value(shiftBy(-1));
+    add(3, 4);
+    count(edge.from, edge.to)
 }

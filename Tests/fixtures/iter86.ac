@@ -1,28 +1,28 @@
 import std.collections.iter;
 
-fn digit = calls: mut Owned i32 -> (acc: usize, i: usize) -> usize {
-    calls.write ((calls.read ()) + 1);
+fn digit = calls: mut Owned(i32) -> (acc: usize, i: usize) -> usize {
+    calls.write(calls.read() + 1);
     acc * 10 + i
 }
 
 fn append_digit = (acc: usize, i: usize) -> usize { acc * 10 + i }
 
 fn ranges = () -> Bool {
-    let calls = heap.new 0;
-    let it = iter.range 2 5;
+    let calls = heap.new(0);
+    let it = iter.range(2, 5);
     {
-        let append = digit calls;
+        let append = digit(calls);
         let zero: usize = 0;
         let initial: usize = 7;
-        if (iter.fold_range it zero append) != 234 { return false; }
-        if (iter.fold_range (iter.range 5 2) initial append) != 7 { return false; }
-        if (iter.fold_range (iter.range 5 5) initial append) != 7 { return false; }
+        if iter.fold_range(it, zero, append) != 234 { return false; }
+        if iter.fold_range(iter.range(5, 2), initial, append) != 7 { return false; }
+        if iter.fold_range(iter.range(5, 5), initial, append) != 7 { return false; }
     }
-    if (calls.read ()) != 3 { return false; }
-    let first = iter.next it;
-    match first { Some i => { if i != 2 { return false; } } None => { return false; } }
+    if calls.read() != 3 { return false; }
+    let first = iter.next(it);
+    match first { Some(i) => { if i != 2 { return false; } } None => { return false; } }
     let zero: usize = 0;
-    (iter.fold_range it zero append_digit) == 34
+    iter.fold_range(it, zero, append_digit) == 34
 }
 
 fn shifted = bias: i32 -> x: i32 -> i32 { x + bias }
@@ -34,10 +34,10 @@ fn count = (acc: i32, x: Bool) -> i32 {
     acc
 }
 
-fn check_item = it: mut Iterator -> v: ref Vec i32 -> i: usize -> expected: i32 -> Bool {
-    let next = iter.enumerate it v;
+fn check_item = it: mut Iterator -> v: ref Vec(i32) -> i: usize -> expected: i32 -> Bool {
+    let next = iter.enumerate(it, v);
     match next {
-        Some item => {
+        Some(item) => {
             if item.index != i { return false; }
             return item.value == expected;
         }
@@ -45,58 +45,58 @@ fn check_item = it: mut Iterator -> v: ref Vec i32 -> i: usize -> expected: i32 
     }
 }
 
-fn ended = it: mut Iterator -> v: ref Vec i32 -> Bool {
-    let next = iter.enumerate it v;
-    match next { Some _ => { return false; } None => { return true; } }
+fn ended = it: mut Iterator -> v: ref Vec(i32) -> Bool {
+    let next = iter.enumerate(it, v);
+    match next { Some(_) => { return false; } None => { return true; } }
 }
 
-fn exercise = () -> Result i32 AllocError {
-    let v = vec.try_new i32 3 |?;
-    if (iter.fold v 7 sum) != 7 { return Ok (-1); }
+fn exercise = () -> Result(i32, AllocError) {
+    let v = vec.try_new(i32, 3).try!();
+    if iter.fold(v, 7, sum) != 7 { return Ok(-1); }
     {
-        let mapped = iter.try_map i32 v (shifted 1);
+        let mapped = iter.try_map(i32, v, shifted(1));
         match mapped {
-            Ok empty => { if (vec.len empty) != 0 { return Ok (-2); } }
-            Err _ => {
-                if (vec.len v) == 0 { return Ok (-12); }
-                return Ok (-15);
+            Ok(empty) => { if vec.len(empty) != 0 { return Ok(-2); } }
+            Err(_) => {
+                if vec.len(v) == 0 { return Ok(-12); }
+                return Ok(-15);
             }
         }
     }
-    let one = vec.try_push v 10 |?;
-    let two = vec.try_push v 12 |?;
-    let cursor = iter.indices v;
-    let three = vec.try_push v 99 |?;
-    if vec.set v 1 17 == false { return Ok (-14); }
-    if check_item cursor v 0 10 == false { return Ok (-3); }
-    if check_item cursor v 1 17 == false { return Ok (-4); }
-    if ended cursor v == false { return Ok (-5); }
+    let one = vec.try_push(v, 10).try!();
+    let two = vec.try_push(v, 12).try!();
+    let cursor = iter.indices(v);
+    let three = vec.try_push(v, 99).try!();
+    if vec.set(v, 1, 17) == false { return Ok(-14); }
+    if check_item(cursor, v, 0, 10) == false { return Ok(-3); }
+    if check_item(cursor, v, 1, 17) == false { return Ok(-4); }
+    if ended(cursor, v) == false { return Ok(-5); }
 
     // 缩短后遇到空位，再追加也不恢复已结束的游标。
-    let cut = iter.indices v;
-    let last = vec.pop v;
-    let other = vec.pop v;
-    if check_item cut v 0 10 == false { return Ok (-6); }
-    if ended cut v == false { return Ok (-7); }
-    let restored = vec.try_push v 12 |?;
-    let extra = vec.try_push v 99 |?;
-    if ended cut v == false { return Ok (-8); }
-    let dropped = vec.pop v;
+    let cut = iter.indices(v);
+    let last = vec.pop(v);
+    let other = vec.pop(v);
+    if check_item(cut, v, 0, 10) == false { return Ok(-6); }
+    if ended(cut, v) == false { return Ok(-7); }
+    let restored = vec.try_push(v, 12).try!();
+    let extra = vec.try_push(v, 99).try!();
+    if ended(cut, v) == false { return Ok(-8); }
+    let dropped = vec.pop(v);
 
     {
-        let flags = iter.try_map Bool v (above 10) |?;
-        if (iter.fold flags 0 count) != 1 { return Ok (-9); }
+        let flags = iter.try_map(Bool, v, above(10)).try!();
+        if iter.fold(flags, 0, count) != 1 { return Ok(-9); }
     }
-    let add_ten = shifted 10;
-    let transformed = iter.try_map i32 v add_ten |?;
-    if (iter.fold v 0 (accumulate 10)) != 112 { return Ok (-10); }
-    if (iter.fold transformed 0 (accumulate 10)) != 222 { return Ok (-13); }
-    let total = iter.fold transformed 0 sum;
-    Ok total
+    let add_ten = shifted(10);
+    let transformed = iter.try_map(i32, v, add_ten).try!();
+    if iter.fold(v, 0, accumulate(10)) != 112 { return Ok(-10); }
+    if iter.fold(transformed, 0, accumulate(10)) != 222 { return Ok(-13); }
+    let total = iter.fold(transformed, 0, sum);
+    Ok(total)
 }
 
 fn main = () -> i32 {
-    if ranges () == false { return -11; }
-    let result = exercise ();
-    match result { Ok n => { return n; } Err _ => { return -16; } }
+    if ranges() == false { return -11; }
+    let result = exercise();
+    match result { Ok(n) => { return n; } Err(_) => { return -16; } }
 }

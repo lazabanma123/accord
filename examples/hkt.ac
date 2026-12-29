@@ -3,20 +3,20 @@ struct Pair { left: i32, right: i32 }
 impl Copy for Pair {}
 fn Both = A: Type -> Type { Pair }
 fn Left = A: Type -> Type { Pair }
-interface Map { fn mapped: (i32 -> i32) -> Self i32 -> Self i32; }
+interface Map { fn mapped: (i32 -> i32) -> Self(i32) -> Self(i32); }
 impl Map for Both {
-    fn mapped = f: (i32 -> i32) -> p: Pair -> Pair { Pair (f p.left) (f p.right) }
+    fn mapped = f: (i32 -> i32) -> p: Pair -> Pair { Pair(f(p.left), f(p.right)) }
 }
 impl Map for Left {
-    fn mapped = f: (i32 -> i32) -> p: Pair -> Pair { Pair (f p.left) p.right }
+    fn mapped = f: (i32 -> i32) -> p: Pair -> Pair { Pair(f(p.left), p.right) }
 }
-fn double_all = F: (Type -> Type) -> f: (i32 -> i32) -> p: F i32 -> F i32 restrict! Map F {
-    mapped f p
+fn double_all = F: (Type -> Type) -> f: (i32 -> i32) -> p: F(i32) -> F(i32) restrict!(Map, F) {
+    mapped(f, p)
 }
-fn twice = x: i32 -> i32 { mul 2 x }
+fn twice = x: i32 -> i32 { mul(2, x) }
 fn main = () -> i32 {
-    let p = Pair 3 4;
-    let a = double_all Both twice p;
-    let b = double_all Left twice p;
-    add (mul 10 a.right) b.right
+    let p = Pair(3, 4);
+    let a = double_all(Both, twice, p);
+    let b = double_all(Left, twice, p);
+    add(mul(10, a.right), b.right)
 }

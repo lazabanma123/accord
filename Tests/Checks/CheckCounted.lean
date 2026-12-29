@@ -8,8 +8,8 @@ private def reject (label code : String) (decl := "") : IO Unit := do
   let src := "import std.runtime.rc; " ++ decl ++ "
     fn main = () -> i32 {
         let serial = 0;
-        let p = rc_runtime serial;
-        let h = rc_new p 42;
+        let p = rc_runtime(serial);
+        let h = rc_new(p, 42);
         " ++ code ++ "
         0
     }"
@@ -51,24 +51,24 @@ def main : IO Unit := do
   unless settled == [0,0,1,1] do
     throw (IO.userError s!"counted-scope: unexpected payload releases {settled}")
   IO.println s!"counted-scope: {run.value}, automatic releases {settled}"
-  reject "forge strong" "let forged = Strong 1 1;"
-  reject "forge weak" "let forged = Weak 1 1;"
-  reject "clone strong" "let duplicate = clone h;"
-  reject "clone wrapper" "let box = Wrapped h; let duplicate = clone box;"
+  reject "forge strong" "let forged = Strong(1, 1);"
+  reject "forge weak" "let forged = Weak(1, 1);"
+  reject "clone strong" "let duplicate = clone(h);"
+  reject "clone wrapper" "let box = Wrapped(h); let duplicate = clone(box);"
     "struct Wrapped { item: Strong }"
-  reject "clone pool" "let duplicate = clone p;"
-  reject "clone option" "let opt: Option Strong = Some h; let duplicate = clone opt;"
-  reject "unpack strong" "let Strong tag id = h;"
+  reject "clone pool" "let duplicate = clone(p);"
+  reject "clone option" "let opt: Option(Strong) = Some(h); let duplicate = clone(opt);"
+  reject "unpack strong" "let Strong(tag, id) = h;"
   reject "read fields" "let tag = h.tag;"
-  reject "weak field" "let w = rc_weak h; let id = w.id;"
-  reject "weak write" "let w = rc_weak h; w.tag = 2;"
-  reject "nested write" "let holder = Saved (rc_weak h); holder.key.id = 2;"
+  reject "weak field" "let w = rc_weak(h); let id = w.id;"
+  reject "weak write" "let w = rc_weak(h); w.tag = 2;"
+  reject "nested write" "let holder = Saved(rc_weak(h)); holder.key.id = 2;"
     "struct Saved { key: Weak } impl Copy for Saved {}"
-  reject "invent Copy" "let alias = h; let n = rc_count p h;" "impl Copy for Strong {}"
-  reject "derive Copy" "let alias = h; let n = rc_count p h;"
-    "import std.lang.reflect; derive! Copy Strong;"
-  reject "call private settlement" "rc_settle p h;"
-  reject "call private helper" "let next = rc_insert p 7;"
-  reject "forge tracing handle" "let forged = Gc 1 1;" "import std.runtime.tracing;"
-  reject "mark outside collection" "let g = gc_runtime serial; gc_mark g 1;" "import std.runtime.tracing;"
+  reject "invent Copy" "let alias = h; let n = rc_count(p, h);" "impl Copy for Strong {}"
+  reject "derive Copy" "let alias = h; let n = rc_count(p, h);"
+    "import std.lang.reflect; derive!(Copy, Strong);"
+  reject "call private settlement" "rc_settle(p, h);"
+  reject "call private helper" "let next = rc_insert(p, 7);"
+  reject "forge tracing handle" "let forged = Gc(1, 1);" "import std.runtime.tracing;"
+  reject "mark outside collection" "let g = gc_runtime(serial); gc_mark(g, 1);" "import std.runtime.tracing;"
   IO.println s!"std.runtime.rc: {out.value}, payload releases {frees}, rejected 17 invalid programs"

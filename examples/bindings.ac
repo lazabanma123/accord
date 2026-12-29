@@ -1,9 +1,9 @@
 fn main = () -> i32 {
-    let a = heap.new 7;
+    let a = heap.new(7);
     let b = a;
-    let a = heap.new 34;
-    a = heap.new (add (a.read ()) 1);
-    let old = replace a (clone a);
-    a.write 0;
-    add (old.read ()) (b.read ())
+    let a = heap.new(34);
+    a = heap.new(add(a.read(), 1));
+    let old = replace(a, clone(a));
+    a.write(0);
+    add(old.read(), b.read())
 }

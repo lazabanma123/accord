@@ -1,13 +1,13 @@
 import std.collections.vec;
 
 fn main = () -> i32 {
-    let r = vec.try_new (Owned i32) 1;
+    let r = vec.try_new(Owned(i32), 1);
     match r {
-        Ok v => {
-            let x = heap.new 42;
-            let pushed = vec.try_push v x;
-            return x.read ();
+        Ok(v) => {
+            let x = heap.new(42);
+            let pushed = vec.try_push(v, x);
+            return x.read();
         }
-        Err _ => { return -1; }
+        Err(_) => { return -1; }
     }
 }

@@ -1,21 +1,21 @@
 import std.runtime.rc;
 
 // 函数退出时先归还原件，额外的那一份随返回值交给调用者。
-pub fn keep = pool: mut RcRuntime -> n: i32 -> Option Strong parent! pool {
-    let first = rc_new pool n;
-    rc_share pool first
+pub fn keep = pool: mut RcRuntime -> n: i32 -> Option(Strong) parent!(pool) {
+    let first = rc_new(pool, n);
+    rc_share(pool, first)
 }
 
 fn main = () -> i32 {
     let serial = 0;
-    let pool = rc_runtime serial;
-    let saved = keep pool 42;
+    let pool = rc_runtime(serial);
+    let saved = keep(pool, 42);
     match saved {
         None => { return -1; }
-        Some last => {
-            if rc_count pool last != 1 { return -2; }
-            let answer = rc_read pool last;
-            match answer { Some x => { return x; } None => { return -3; } }
+        Some(last) => {
+            if rc_count(pool, last) != 1 { return -2; }
+            let answer = rc_read(pool, last);
+            match answer { Some(x) => { return x; } None => { return -3; } }
         }
     }
 }

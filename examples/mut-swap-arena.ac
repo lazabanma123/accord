@@ -1,33 +1,33 @@
 import std.memory.mem;
 import std.memory.arena;
 
-fn swap = (x: mut Owned i32, y: mut Owned i32) -> () {
-    y = exchange x y;
+fn swap = (x: mut Owned(i32), y: mut Owned(i32)) -> () {
+    y = exchange(x, y);
     ()
 }
 
-fn make = () -> Result (Owned i32) AllocError {
-    let pool = arena.try_new 4;
+fn make = () -> Result(Owned(i32), AllocError) {
+    let pool = arena.try_new(4);
     match pool {
-        Ok p => {
-            let r = p.try_new 7;
+        Ok(p) => {
+            let r = p.try_new(7);
             match r {
-                Ok a => {
-                    let b = heap.new 35;
-                    swap a b;
-                    return Ok a;
+                Ok(a) => {
+                    let b = heap.new(35);
+                    swap(a, b);
+                    return Ok(a);
                 }
-                Err e => { return Err e; }
+                Err(e) => { return Err(e); }
             }
         }
-        Err e => { return Err e; }
+        Err(e) => { return Err(e); }
     }
 }
 
 fn main = () -> i32 {
-    let r = make ();
+    let r = make();
     match r {
-        Ok x => { return x.read (); }
-        Err _ => { return -1; }
+        Ok(x) => { return x.read(); }
+        Err(_) => { return -1; }
     }
 }

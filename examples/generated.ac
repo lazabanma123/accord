@@ -3,10 +3,10 @@ fn provide = () -> Decl {
     quote { impl Score for i32 { fn score = x: i32 -> i32 { x } } }
 }
 interface Score { fn score: Self -> i32; }
-provide! ();
-fn sum_twice = x: T -> i32 restrict! Score T {
-    let a = score x;
-    let b = score x;
-    add a b
+provide!();
+fn sum_twice = x: T -> i32 restrict!(Score, T) {
+    let a = score(x);
+    let b = score(x);
+    add(a, b)
 }
-fn main = () -> i32 { sum_twice 21 }
+fn main = () -> i32 { sum_twice(21) }

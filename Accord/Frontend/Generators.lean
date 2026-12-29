@@ -25,7 +25,7 @@ private def collect (ts : Tokens) (initial : Array Generator) : Check (Tokens ×
   let mut i := 0
   while i < ts.size do
     let t := ts[i]!
-    if t.text == "fn" then
+    if t.text == "fn" && word ts (i+2) == "=" then
       let mut j := i+1
       while j < ts.size && !["{",";"].contains (word ts j) do j := j+1
       let kind := word ts (j-1)
@@ -104,7 +104,7 @@ private partial def lowerViewLoops (ts : Tokens) : Check Tokens := do
       let stop ← after ts j
       let name := word ts (i+1)
       let code ← emit t "{ let view = "
-      let test ← emit t ("; let index: usize = 0; while index < view.len { let element = " ++ getter ++ " view index; index = index + 1;")
+      let test ← emit t ("; let index: usize = 0; while index < view.len { let element = " ++ getter ++ "(view, index); index = index + 1;")
       let rename := fun (x : Token) => if ["view","index"].contains x.text then
         {x with text := s!"__#{x.text}{t.line}_{t.col}"} else if x.text == "element" then {x with text := name} else x
       out := out ++ code.map rename ++ ts.extract (i+3) j ++ test.map rename
@@ -138,9 +138,10 @@ private def generatorBody (g : Generator) (m : Module) (host : Run.SyntaxHost) :
         holes := holes.push body[j+1]!
     fs := fs.push (prototype k (List.replicate holes.size Ty.i32) (.named "SyntaxValue"))
     table := (k.text,render body) :: table
-    code := code ++ #[{t with text := "("},k]
-    if holes.isEmpty then code := code ++ (← emit t "()")
-    for h in holes do code := code.push h ++ #[{h with text := "."},{h with text := "__#key"}]
+    code := code ++ #[k,{t with text := "("}]
+    for h in holes, j in [:holes.size] do
+      if j != 0 then code := code.push {h with text := ","}
+      code := code.push h ++ #[{h with text := "."},{h with text := "__#key"}]
     code := code.push {t with text := ")"}
     i := stop
   let (stmts,_) ← Parse.block.run {ts := code ++ #[{g.name with text := "}"},{g.name with text := "<eof>"}]}
@@ -199,19 +200,11 @@ private def generate (prepare : Prepare) (snapshot : Module) (g : Generator) (ar
     throw "LEAK: 声明生成器未归还临时资源"
   let some final := done.exec.syntaxHost | throw "L2: 反射会话丢失"
   let (ts,_) ← (piece key).run final.state
-  if ts.any (·.text == "!") then throw "REFLECT: 生成的声明不能再次请求展开"
+  if hasInvocation ts then throw "REFLECT: 生成的声明不能再次请求展开"
   -- 只交接源码，生成器中的名字和句柄不进入 L1。
   let ts := if g.takesModule then ts else ts.map fun t => {site with text := t.text}
   validate site g.kind ts
   return (ts,{next with steps := done.exec.fuel, tokens := final.state.remaining, expansions := limits.expansions - 1})
-
-private def invocation (g : Generator) (src : Tokens) (i : Nat) : Check (Array Tokens × Nat) := do
-  if word src (i+2) == "(" then
-    let endPos ← after src (i+2)
-    return (arguments src (i+3) (endPos-1),endPos)
-  let stop := i+2+g.params.size-(if g.takesModule then 1 else 0)
-  if stop >= src.size then throw (src[i]!.error "REFLECT: 缺少参数或分号")
-  return ((src.extract (i+2) stop).map (fun t => #[t]),stop)
 
 def expand (prepare : Prepare) (imports : Array Token) (body : Tokens) (target : IntTarget) (limits : Limits) :
     Check (Tokens × Array Token × Limits) := do
@@ -255,7 +248,7 @@ def expand (prepare : Prepare) (imports : Array Token) (body : Tokens) (target :
     if word src (i+1) == "!" then
       let some g := gs.find? (·.name.text == t.text) | throw (t.error "REFLECT: 未知生成器")
       if left.expansions == 0 then throw (t.error "LIMIT: L2 语法展开次数超限")
-      let (args,stop) ← invocation g src i
+      let (args,stop) ← invocation src i
       unless word src stop == ";" do throw (t.error "REFLECT: 生成声明后需要分号")
       let snapshot ← Stdlib.parseWithImports libs (out.push src.back!) target
       if g.takesModule then
@@ -266,7 +259,7 @@ def expand (prepare : Prepare) (imports : Array Token) (body : Tokens) (target :
           let site := src[first]!
           let some next := gs.find? (·.name.text == site.text) | break
           unless next.takesModule do break
-          let (xs,endPos) ← invocation next src first
+          let (xs,endPos) ← invocation src first
           unless word src endPos == ";" do throw (site.error "REFLECT: 模块变换后需要分号")
           transforms := transforms.push (next,xs,site)
           first := endPos+1

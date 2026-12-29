@@ -1,14 +1,14 @@
 import std.memory.alloc;
 fn main = () -> i32 {
-    let heapalloc = HeapAlloc ();
-    let layout = Layout 32 8;
-    let r = allocate heapalloc layout;
+    let heapalloc = HeapAlloc();
+    let layout = Layout(32, 8);
+    let r = allocate(heapalloc, layout);
     match r {
-        Ok bytes => {
-            let item = init_buffer bytes 42;
-            let stale = buffer_size bytes;
-            return item.read ();
+        Ok(bytes) => {
+            let item = init_buffer(bytes, 42);
+            let stale = buffer_size(bytes);
+            return item.read();
         }
-        Err _ => { return -1; }
+        Err(_) => { return -1; }
     }
 }

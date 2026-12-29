@@ -3,5 +3,5 @@ fn tens = high: i32 -> i32 {
 }
 
 pub fn combine = (high: i32, low: i32) -> i32 {
-    (tens high) + low
+    tens(high) + low
 }

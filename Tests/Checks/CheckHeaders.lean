@@ -32,7 +32,7 @@ def main : IO Unit := IO.FS.withTempDir fun tmp => do
   expect #[path] 0 ["42"]
   -- 父级文件末尾的注释不能吞掉子文件。主文件的行号也不应包含前缀。
   IO.FS.writeFile hdr "pub fn answer = () -> i32 {42} // no newline"
-  IO.FS.writeFile file "fn main = () -> i32 { answer () }"
+  IO.FS.writeFile file "fn main = () -> i32 { answer() }"
   expect #["--check",path] 0 ["OK"]
   expect #["--trace",path] 0 ["42"]
   expect #["--heap-limit","0",path] 0 ["42"]
@@ -63,7 +63,7 @@ def main : IO Unit := IO.FS.withTempDir fun tmp => do
   expect #["--source-root",src.toString,path] 0 ["7"]
   IO.FS.removeFile (parent / "accord.toml")
   IO.FS.writeFile hdr "fn answer = () -> i32 {42}"
-  IO.FS.writeFile file "fn main = () -> i32 {answer ()}"
+  IO.FS.writeFile file "fn main = () -> i32 {answer()}"
   expect #["--source-root",parent.toString,"--check",path] 1 ["UNBOUND"]
   expect #["--source-root",src.toString,path] 0 ["42"]
   IO.FS.writeFile file "fn main = () -> i32 {7}"
@@ -71,32 +71,32 @@ def main : IO Unit := IO.FS.withTempDir fun tmp => do
   expect #["--api",path] 1 ["default.ach:2:1:", "无法识别"]
   IO.FS.writeFile hdr "fn main = () -> i32 {3}"
   expect #["--check",path] 1 ["entry.ac:1:4:", "DUPLICATE"]
-  IO.FS.writeFile hdr "import std.lang.contract;\nfn require_positive = x: i32 -> i32 requires! (x > 0) {x}"
-  IO.FS.writeFile file "\nfn main = () -> i32 {require_positive 0}"
+  IO.FS.writeFile hdr "import std.lang.contract;\nfn require_positive = x: i32 -> i32 requires!(x > 0) {x}"
+  IO.FS.writeFile file "\nfn main = () -> i32 {require_positive(0)}"
   expect #["--emit-c",path] 1 ["entry.ac:2:", "LIR:"]
   IO.FS.writeFile file "fn main = () -> i32 {7}"
-  IO.FS.writeFile hdr "import std.lang.contract;\nfn f = x: i32 -> i32 ensures! (out > 0) {0}"
+  IO.FS.writeFile hdr "import std.lang.contract;\nfn f = x: i32 -> i32 ensures!(out > 0) {0}"
   expect #["--api",path] 1 ["default.ach:2:", "LIR:"]
   IO.FS.writeFile hdr "repr(C) struct Frame { value: i32 }"
   expect #["--layout",path] 0 ["Frame size=4"]
   IO.FS.writeFile hdr "extern \"C\" fn opaque: i32 -> i32 with Audio mock identity;"
-  IO.FS.writeFile file "fn main = () -> i32 {opaque 7}"
+  IO.FS.writeFile file "fn main = () -> i32 {opaque(7)}"
   expect #["--trust",path] 0 ["opaque","Audio"]
   expect #["--check",path] 1 ["CAPABILITY"]
   expect #["--allow","Audio",path] 0 ["7"]
   -- 前缀提供宏和依赖类型，正文提供两个同名绑定。展开后的位置仍指向原始文件。
-  IO.FS.writeFile hdr "import std.lang.di;\ninject! (value,i32);"
+  IO.FS.writeFile hdr "import std.lang.di;\ninject!(value,i32);"
   IO.FS.writeFile file "pub fn get = () -> i32 { value }\nfn main = () -> i32 {
-    let value = 42; { let value = 7; if (get ()) != 7 { return -1; } } get () }"
+    let value = 42; { let value = 7; if (get()) != 7 { return -1; } } get() }"
   expect #[path] 0 ["42"]
   expect #["--api",path] 0 ["get","update i32"]
   IO.FS.writeFile file "fn get = () -> i32 { value }\nfn main = () -> i32 { let f = get; 42 }"
   expect #["--check",path] 1 ["default.ach:2:1:", "entry.ac:2:31:", "REFLECT"]
   -- 同一段普通函数，既可由显式 main 调用，也可由最近的目录前缀接入池。
-  let program := "fn increment = x: i32 -> i32 { add x 1 }
-fn program = () -> i32 { increment (increment 40) }"
+  let program := "fn increment = x: i32 -> i32 { add(x, 1) }
+fn program = () -> i32 { increment(increment(40)) }"
   IO.FS.writeFile file program
-  IO.FS.writeFile hdr "import std.forbidden.gc;\nsummon_garbage_collector!;"
+  IO.FS.writeFile hdr "import std.forbidden.gc;\nsummon_garbage_collector!();"
   expect #["--heap-limit","10",path] 0 ["42"]
   expect #["--heap-limit","9",path] 1 ["OOM:"]
   let value ← run #["--trace",path] 0 [] ["Call #impl[Add,Gc].add","Call gc_collect","F heap"]
@@ -104,6 +104,6 @@ fn program = () -> i32 { increment (increment 40) }"
   let trust ← run #["--trust",path] 0 ["Alloc"]
   unless trust.trimAscii.toString == "{\"trusted\": [], \"capabilities\": [\"Alloc\"]}" do
     throw (IO.userError s!"unexpected trust: {trust}")
-  IO.FS.writeFile localFile "fn main = () -> i32 { program () }"
+  IO.FS.writeFile localFile "fn main = () -> i32 { program() }"
   expect #["--heap-limit","0",path] 0 ["42"]
   IO.println "Header CLI OK"

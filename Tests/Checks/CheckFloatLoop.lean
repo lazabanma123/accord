@@ -49,16 +49,16 @@ def run : IO Unit := do
   let tool ← Native.clang
   let src ← edit (← IO.FS.readFile "bench/Cells.ac") "size: usize = 1024" "size: usize = 2"
   let src ← edit src "pass < 768" "pass < 3"
-  let seed := fun (x : String) => edit src "seed.value 0.0" x
+  let seed := fun (x : String) => edit src "seed.value, 0.0" x
   let fast := "pass fast pass fast pass fast "
   let slow := "pass pass pass "
   compare tool src fast
-  compare tool (← seed "seed.value (-1099511627776.0)") fast
-  compare tool (← seed "seed.value 1099511627777.0") slow
-  compare tool (← seed "(-1099511627776) 0.0") fast
-  compare tool (← seed "1099511627777 0.0") slow
+  compare tool (← seed "seed.value, -1099511627776.0") fast
+  compare tool (← seed "seed.value, 1099511627777.0") slow
+  compare tool (← seed "-1099511627776, 0.0") fast
+  compare tool (← seed "1099511627777, 0.0") slow
   for v in ["0x7ff0000000000000", "0xfff0000000000000", "0x7ff8000000000001"] do
-    compare tool (← seed ("seed.value (f64_from_bits " ++ v ++ ")")) "pass " true
+    compare tool (← seed ("seed.value, f64_from_bits(" ++ v ++ ")")) "pass " true
   -- 改为放大后无法保持浮点界，但整数对仍可用。
   compare tool (← edit src "c.real * 0.5" "c.real * 2.0") fast false false
   IO.println "Float loop OK: invariant, boundary, fallback, NaN, infinities, growing feedback"

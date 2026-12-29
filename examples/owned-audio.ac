@@ -1,21 +1,21 @@
 import std.memory.owned;
 
-struct Audio { volume: i32, samples: Owned i32 }
+struct Audio { volume: i32, samples: Owned(i32) }
 
-pub fn wrap = audio: Audio -> Result (Owned Audio) AllocError {
-    heap.try_new audio
+pub fn wrap = audio: Audio -> Result(Owned(Audio), AllocError) {
+    heap.try_new(audio)
 }
 
 fn main = () -> i32 {
-    let samples = heap.new 35;
-    let audio = Audio 7 samples;
-    let result = wrap audio;
+    let samples = heap.new(35);
+    let audio = Audio(7, samples);
+    let result = wrap(audio);
     match result {
-        Ok item => {
+        Ok(item) => {
             let moved = item;
-            let Audio volume data = moved;
-            return add volume (data.read ());
+            let Audio(volume, data) = moved;
+            return add(volume, data.read());
         }
-        Err _ => { return -1; }
+        Err(_) => { return -1; }
     }
 }

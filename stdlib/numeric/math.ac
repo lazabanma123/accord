@@ -1,14 +1,14 @@
 // 显式 import std.numeric.math。全程只用 f64 和整数，无宿主调用或运行时资源。
 // 近似函数不承诺正确舍入。非法实数域返回 NaN，溢出和下溢遵循浮点语义。
 pub fn math.abs = x: f64 -> f64 {
-    f64_from_bits ((f64_to_bits x) & 0x7fffffffffffffff)
+    f64_from_bits(f64_to_bits(x) & 0x7fffffffffffffff)
 }
 
 pub fn math.floor = x: f64 -> f64 {
     if x == 0.0 { return x; }
     // 绝对值达到 2^52 的有限 f64 已经是整数。NaN 和无穷也不做强转。
-    if (math.abs x) < 4503599627370496.0 {
-        let n = i64_to_f64 (f64_to_i64 x);
+    if math.abs(x) < 4503599627370496.0 {
+        let n = i64_to_f64(f64_to_i64(x));
         if n > x { return n - 1.0; }
         return n;
     }
@@ -18,8 +18,8 @@ pub fn math.floor = x: f64 -> f64 {
 // 正规正数的指数折半作为初值，相对误差不超过约 6.1%。
 // 精确算术下误差 e 每轮变成 e²/(2+2e)，四轮即低于 binary64 的舍入尺度。
 fn mathSqrtNormal = x: f64 -> f64 {
-    let start = (f64_to_bits x >> 1) + 0x1ff8000000000000;
-    let a = f64_from_bits start;
+    let start = (f64_to_bits(x) >> 1) + 0x1ff8000000000000;
+    let a = f64_from_bits(start);
     let b = 0.5 * (a + x / a);
     let c = 0.5 * (b + x / b);
     let d = 0.5 * (c + x / c);
@@ -27,19 +27,19 @@ fn mathSqrtNormal = x: f64 -> f64 {
 }
 
 pub fn math.sqrt = x: f64 -> f64 {
-    if x < 0.0 { return f64_from_bits 0x7ff8000000000000; }
+    if x < 0.0 { return f64_from_bits(0x7ff8000000000000); }
     if x == 0.0 { return x; }
-    if f64_is_finite x == false { return x; }
+    if f64_is_finite(x) == false { return x; }
     // 次正规数先精确乘以 2^54，最终除以 2^27。
     if x < 2.2250738585072014e-308 {
-        return (mathSqrtNormal (x * 18014398509481984.0)) / 134217728.0;
+        return mathSqrtNormal(x * 18014398509481984.0) / 134217728.0;
     }
-    mathSqrtNormal x
+    mathSqrtNormal(x)
 }
 
 // 仅接受弧度 |x| <= 1.0471975511965979（约 pi/3）。没有任意大角度归约。
 pub fn math.tan_reduced = x: f64 -> f64 {
-    if math.abs x > 1.0471975511965979 { return f64_from_bits 0x7ff8000000000000; }
+    if math.abs(x) > 1.0471975511965979 { return f64_from_bits(0x7ff8000000000000); }
     if x == 0.0 { return x; }
     let q = -x * x;
     let s = x;
@@ -58,8 +58,8 @@ pub fn math.tan_reduced = x: f64 -> f64 {
 // 0 <= t <= 1。两次半角变换后 z <= tan(pi/16)，再计算反正切级数。
 fn mathAtanUnit = t: f64 -> f64 {
     if t < 1e-8 { return t; }
-    let a = t / (1.0 + mathSqrtNormal (1.0 + t * t));
-    let z = a / (1.0 + mathSqrtNormal (1.0 + a * a));
+    let a = t / (1.0 + mathSqrtNormal(1.0 + t * t));
+    let z = a / (1.0 + mathSqrtNormal(1.0 + a * a));
     let q = z * z;
     let p = 1.0 / 21.0;
     let i = 19.0;
@@ -74,36 +74,36 @@ fn mathAtanUnit = t: f64 -> f64 {
 pub fn math.atan2 = (y: f64, x: f64) -> f64 {
     if x != x { return x; }
     if y != y { return y; }
-    let a = math.abs y;
-    let b = math.abs x;
+    let a = math.abs(y);
+    let b = math.abs(x);
     let angle = 0.0;
     if a > b {
-        angle = 1.5707963267948966 - mathAtanUnit (b / a);
+        angle = 1.5707963267948966 - mathAtanUnit(b / a);
     } else {
         if b > 0.0 {
             if a == b { angle = 0.7853981633974483; }
-            else { angle = mathAtanUnit (a / b); }
+            else { angle = mathAtanUnit(a / b); }
         }
     }
-    if (f64_to_bits x >> 63) != 0 { angle = 3.141592653589793 - angle; }
-    if (f64_to_bits y >> 63) != 0 { return -angle; }
+    if (f64_to_bits(x) >> 63) != 0 { angle = 3.141592653589793 - angle; }
+    if (f64_to_bits(y) >> 63) != 0 { return -angle; }
     angle
 }
 
 // -1022 <= k <= 1023，构造精确的正规 2^k。
 fn mathScaleNormal = k: i64 -> f64 {
-    let bits = as_overflow u64 (k + 1023);
-    f64_from_bits (bits.value << 52)
+    let bits = as_overflow(u64, k + 1023);
+    f64_from_bits(bits.value << 52)
 }
 
 pub fn math.exp = x: f64 -> f64 {
     if x != x { return x; }
-    if x >= 710.0 { return f64_from_bits 0x7ff0000000000000; }
+    if x >= 710.0 { return f64_from_bits(0x7ff0000000000000); }
     if x <= (-746.0) { return 0.0; }
     let shift = 0.5;
     if x < 0.0 { shift = -0.5; }
-    let k = f64_to_i64 (x * 1.4426950408889634 + shift);
-    let n = i64_to_f64 k;
+    let k = f64_to_i64(x * 1.4426950408889634 + shift);
+    let n = i64_to_f64(k);
     // ln(2) 拆成高低两项，先精确减掉高位。|r| <= ln(2)/2 附近用 [7/7] Padé。
     let r = (x - n * 0.6931471803691238) - n * 1.9082149292705877e-10;
     let q = r * r;
@@ -111,25 +111,25 @@ pub fn math.exp = x: f64 -> f64 {
     let odd = r * (8648640.0 + q * (277200.0 + q * (1512.0 + q)));
     let y = (even + odd) / (even - odd);
     // 先缩放成正规数。只有末次乘法允许溢出或进入次正规范围。
-    if k > 1023 { return (mathScaleNormal (k - 1)) * (2.0 * y); }
-    if k < (-1022) { return ((mathScaleNormal (k + 54)) * y) / 18014398509481984.0; }
-    (mathScaleNormal k) * y
+    if k > 1023 { return mathScaleNormal(k - 1) * (2.0 * y); }
+    if k < (-1022) { return (mathScaleNormal(k + 54) * y) / 18014398509481984.0; }
+    mathScaleNormal(k) * y
 }
 
 // 自然对数。将尾数归约到 [sqrt(1/2), sqrt(2)] 附近，避免 x 略小于 1 时相消。
 pub fn math.log = x: f64 -> f64 {
-    if x < 0.0 { return f64_from_bits 0x7ff8000000000000; }
-    if x == 0.0 { return f64_from_bits 0xfff0000000000000; }
-    if f64_is_finite x == false { return x; }
+    if x < 0.0 { return f64_from_bits(0x7ff8000000000000); }
+    if x == 0.0 { return f64_from_bits(0xfff0000000000000); }
+    if f64_is_finite(x) == false { return x; }
     let normalized = x;
     let bias: i64 = 1023;
     if x < 2.2250738585072014e-308 {
         normalized = x * 18014398509481984.0;
         bias = 1077;
     }
-    let bits = f64_to_bits normalized;
-    let exponent = as_overflow i64 (bits >> 52);
-    let m = f64_from_bits ((bits & 0x000fffffffffffff) | 0x3ff0000000000000);
+    let bits = f64_to_bits(normalized);
+    let exponent = as_overflow(i64, bits >> 52);
+    let m = f64_from_bits((bits & 0x000fffffffffffff) | 0x3ff0000000000000);
     if m > 1.4142135623730951 {
         m = m * 0.5;
         bias = bias - 1;
@@ -142,20 +142,20 @@ pub fn math.log = x: f64 -> f64 {
         p = 1.0 / i + q * p;
         i = i - 2.0;
     }
-    let n = i64_to_f64 (exponent.value - bias);
+    let n = i64_to_f64(exponent.value - bias);
     n * 0.6931471803691238 + (n * 1.9082149292705877e-10 + 2.0 * u * p)
 }
 
 pub fn math.ceil = x: f64 -> f64 {
-    -(math.floor (-x))
+    -math.floor(-x)
 }
 
 // 最近整数，恰好一半时远离零。先取小数部分，避免 x + 0.5 在中点附近提前舍入。
 pub fn math.round = x: f64 -> f64 {
     if x == 0.0 { return x; }
-    if f64_is_finite x == false { return x; }
-    let a = math.abs x;
-    let n = math.floor a;
+    if f64_is_finite(x) == false { return x; }
+    let a = math.abs(x);
+    let n = math.floor(a);
     if a - n >= 0.5 { n = n + 1.0; }
     if x < 0.0 { return -n; }
     n
@@ -167,21 +167,21 @@ pub fn math.clamp = (x: f64, lo: f64, hi: f64) -> f64 {
         if x > hi { return hi; }
         return x;
     }
-    f64_from_bits 0x7ff8000000000000
+    f64_from_bits(0x7ff8000000000000)
 }
 
 // k 至多 20 位，pi/2 高项只有 33 个有效位。先精确减去高项，再补低项。
 // 在约 [-pi/4, pi/4] 内按象限只展开一条级数。余弦到 16 次，正弦到 17 次。
 fn mathTrig = (x: f64, cosine: Bool) -> f64 {
-    let a = math.abs x;
-    if a > 1048576.0 { return f64_from_bits 0x7ff8000000000000; }
+    let a = math.abs(x);
+    if a > 1048576.0 { return f64_from_bits(0x7ff8000000000000); }
     if x != x { return x; }
     if x == 0.0 {
         if cosine { return 1.0; }
         return x;
     }
-    let k = f64_to_i64 (a * 0.6366197723675814 + 0.5);
-    let n = i64_to_f64 k;
+    let k = f64_to_i64(a * 0.6366197723675814 + 0.5);
+    let n = i64_to_f64(k);
     let r = (a - n * 1.5707963267341256) - n * 6.077100506506192e-11;
     let quadrant = k;
     if cosine { quadrant = quadrant + 1; }
@@ -201,6 +201,6 @@ fn mathTrig = (x: f64, cosine: Bool) -> f64 {
     p
 }
 
-pub fn math.sin = x: f64 -> f64 { mathTrig x false }
+pub fn math.sin = x: f64 -> f64 { mathTrig(x, false) }
 
-pub fn math.cos = x: f64 -> f64 { mathTrig x true }
+pub fn math.cos = x: f64 -> f64 { mathTrig(x, true) }

@@ -1,39 +1,39 @@
 import std.platform.io;
 
-fn read_source = path: ref Vec u8 -> Result (Vec u8) IoError {
-    let file = io.open path 0 (vec.len path) |?;
-    io.read_all file
+fn read_source = path: ref Vec(u8) -> Result(Vec(u8), IoError) {
+    let file = io.open(path, 0, vec.len(path)).try!();
+    io.read_all(file)
 }
 
-fn write_record = (file: ProcessFile, bytes: ref Vec u8) -> Result () IoError {
-    let wrote = io.write_file file bytes 0 (vec.len bytes) |?;
-    let synced = io.sync file |?;
-    io.close file
+fn write_record = (file: ProcessFile, bytes: ref Vec(u8)) -> Result((), IoError) {
+    let wrote = io.write_file(file, bytes, 0, vec.len(bytes)).try!();
+    let synced = io.sync(file).try!();
+    io.close(file)
 }
 
-fn append_record = () -> Result () IoError {
-    let src = io.arg 0 |?;
-    let path = io.arg 1 |?;
-    if vec.len path == 0 { return Err InvalidPath; }
-    let bytes = read_source src |?;
-    let stop = (vec.len path) - 1;
-    let file = io.open_append path 1 stop |?;
-    let read = io.read_all file;
-    match read { Err _ => {} Ok _ => { return Err ReadFailed; } }
+fn append_record = () -> Result((), IoError) {
+    let src = io.arg(0).try!();
+    let path = io.arg(1).try!();
+    if vec.len(path) == 0 { return Err(InvalidPath); }
+    let bytes = read_source(src).try!();
+    let stop = vec.len(path) - 1;
+    let file = io.open_append(path, 1, stop).try!();
+    let read = io.read_all(file);
+    match read { Err(_) => {} Ok(_) => { return Err(ReadFailed); } }
     // 另一个句柄先完成写入。只在打开时定位文件末尾会覆盖这段数据。
-    if process_argc () == 3 {
-        let marker = io.arg 2 |?;
-        let other = io.open_append path 1 stop |?;
-        let marked = write_record other marker |?;
+    if process_argc() == 3 {
+        let marker = io.arg(2).try!();
+        let other = io.open_append(path, 1, stop).try!();
+        let marked = write_record(other, marker).try!();
     }
-    write_record file bytes
+    write_record(file, bytes)
 }
 
 fn main = () -> i32 {
-    let r = append_record ();
+    let r = append_record();
     match r {
-        Ok _ => { return 0; }
-        Err e => {
+        Ok(_) => { return 0; }
+        Err(e) => {
             match e {
                 InvalidArgument => { return 64; }
                 InvalidPath => { return 65; }

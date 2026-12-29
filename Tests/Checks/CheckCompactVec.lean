@@ -58,52 +58,52 @@ private def filled (c : Case) (capacity := 2053) (count := 2053) : String :=
   let decl := if c.fields.isEmpty then "" else
     "struct " ++ c.name ++ " { " ++ c.fields ++ " }\nimpl Copy for " ++ c.name ++ " {}\n"
   "import std.collections.vec;\n" ++ decl ++
-  "fn exercise = () -> Result i32 AllocError {
-    let xs = vec.try_new " ++ c.name ++ " " ++ toString capacity ++ " |?;
+  "fn exercise = () -> Result(i32, AllocError) {
+    let xs = vec.try_new(" ++ c.name ++ ", " ++ toString capacity ++ ").try!();
     let x: " ++ c.name ++ " = " ++ c.init ++ ";
     let i: usize = 0;
     while i < " ++ toString count ++ " {
-        let n = vec.try_push xs x |?;
+        let n = vec.try_push(xs, x).try!();
         i = i + 1;
     }
-    if vec.capacity xs != " ++ toString capacity ++ " { return Ok 1; }
-    if vec.len xs != i { return Ok 2; }
-    let last = vec.pop xs;
+    if vec.capacity(xs) != " ++ toString capacity ++ " { return Ok(1); }
+    if vec.len(xs) != i { return Ok(2); }
+    let last = vec.pop(xs);
     match last {
-        Some v => { " ++ c.checks ++ " }
-        None => { return Ok 3; }
+        Some(v) => { " ++ c.checks ++ " }
+        None => { return Ok(3); }
     }
-    Ok 42
+    Ok(42)
 }
 fn main = () -> i32 {
-    let r = exercise ();
-    match r { Ok n => { return n; } Err _ => { return -1; } }
+    let r = exercise();
+    match r { Ok(n) => { return n; } Err(_) => { return -1; } }
 }"
 
-private def byte : Case := ⟨"u8",1,"255","if v != 255 { return Ok 4; }",""⟩
+private def byte : Case := ⟨"u8",1,"255","if v != 255 { return Ok(4); }",""⟩
 
 private def cases : List Case := [
   byte,
-  ⟨"i8",1,"-128","if v != (-128) { return Ok 4; }",""⟩,
-  ⟨"f64",8,"f64_from_bits 0xffffffffffffffff",
-    "if f64_to_bits v != 0xffffffffffffffff { return Ok 4; }",""⟩,
-  ⟨"Tag",2,"Tag (-32768)","if v.n != (-32768) { return Ok 4; }","n: i16"⟩,
-  ⟨"Pair",4,"Pair 65535 (-1)","if v.lo != 65535 { return Ok 4; } if v.hi != (-1) { return Ok 5; }",
+  ⟨"i8",1,"-128","if v != (-128) { return Ok(4); }",""⟩,
+  ⟨"f64",8,"f64_from_bits(0xffffffffffffffff)",
+    "if f64_to_bits(v) != 0xffffffffffffffff { return Ok(4); }",""⟩,
+  ⟨"Tag",2,"Tag(-32768)","if v.n != (-32768) { return Ok(4); }","n: i16"⟩,
+  ⟨"Pair",4,"Pair(65535, -1)","if v.lo != 65535 { return Ok(4); } if v.hi != (-1) { return Ok(5); }",
     "lo: u16, hi: i16"⟩,
-  ⟨"Point",24,"Point 1.5 (-0.0) 5e-324",
-    "if v.x != 1.5 { return Ok 4; } if f64_to_bits v.y != 0x8000000000000000 { return Ok 5; }
-     if f64_to_bits v.z != 1 { return Ok 6; }", "x: f64, y: f64, z: f64"⟩,
-  ⟨"Small",8,"Small (-128) 255 (-32768) 4294967295",
-    "if v.a != (-128) { return Ok 4; } if v.b != 255 { return Ok 5; }
-     if v.c != (-32768) { return Ok 6; } if v.d != 4294967295 { return Ok 7; }",
+  ⟨"Point",24,"Point(1.5, -0.0, 5e-324)",
+    "if v.x != 1.5 { return Ok(4); } if f64_to_bits(v.y) != 0x8000000000000000 { return Ok(5); }
+     if f64_to_bits(v.z) != 1 { return Ok(6); }", "x: f64, y: f64, z: f64"⟩,
+  ⟨"Small",8,"Small(-128, 255, -32768, 4294967295)",
+    "if v.a != (-128) { return Ok(4); } if v.b != 255 { return Ok(5); }
+     if v.c != (-32768) { return Ok(6); } if v.d != 4294967295 { return Ok(7); }",
     "a: i8, b: u8, c: i16, d: u32"⟩,
-  ⟨"Padded",16,"Padded false (-2147483648) (-0.0)",
-    "if v.a { return Ok 4; } if v.b != (-2147483648) { return Ok 5; }
-     if f64_to_bits v.c != 0x8000000000000000 { return Ok 6; }",
+  ⟨"Padded",16,"Padded(false, -2147483648, -0.0)",
+    "if v.a { return Ok(4); } if v.b != (-2147483648) { return Ok(5); }
+     if f64_to_bits(v.c) != 0x8000000000000000 { return Ok(6); }",
     "a: Bool, b: i32, c: f64"⟩,
-  ⟨"Row",32,"Row (-9223372036854775808) 0xffffffffffffffff (-0.0) (-1)",
-    "if v.a != (-9223372036854775808) { return Ok 4; } if v.b != 0xffffffffffffffff { return Ok 5; }
-     if f64_to_bits v.c != 0x8000000000000000 { return Ok 6; } if v.d != (-1) { return Ok 7; }",
+  ⟨"Row",32,"Row(-9223372036854775808, 0xffffffffffffffff, -0.0, -1)",
+    "if v.a != (-9223372036854775808) { return Ok(4); } if v.b != 0xffffffffffffffff { return Ok(5); }
+     if f64_to_bits(v.c) != 0x8000000000000000 { return Ok(6); } if v.d != (-1) { return Ok(7); }",
     "a: i64, b: u64, c: f64, d: i64"⟩]
 
 private def reject (src : FilePath) (body code : String) : IO Unit := do
@@ -113,9 +113,9 @@ private def reject (src : FilePath) (body code : String) : IO Unit := do
     throw (IO.userError s!"预期静态拒绝 {code}，实际 {out.exitCode} {out.stderr}")
 
 private def boundaries (tool : Toolchain) (path : FilePath) (fallback : String) : IO Unit := do
-  reject path (fallback.replace "vec.pop packets" "vec.get packets 0") "COPY"
-  reject path (fallback.replace "let d = vec.try_push packets second"
-    "let after = first.id; let d = vec.try_push packets second") "MOVED"
+  reject path (fallback.replace "vec.pop(packets)" "vec.get(packets, 0)") "COPY"
+  reject path (fallback.replace "let d = vec.try_push(packets, second)"
+    "let after = first.id; let d = vec.try_push(packets, second)") "MOVED"
   let overflow := (filled byte 3 1).replace "if v != 255" "if v + 1 != 0"
   IO.FS.writeFile path overflow
   let lean ← accord #[path.toString]

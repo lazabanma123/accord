@@ -6,27 +6,27 @@ fn summon_garbage_collector = source: Decls -> Decls {
     quote {
         fn main = () -> i32 {
             let serial = 0;
-            let pool = gc_runtime serial;
-            let answer = program pool;
+            let pool = gc_runtime(serial);
+            let answer = program(pool);
             match answer {
                 None => { return -1; }
-                Some h => {
-                    let root: Option Gc = Some h;
-                    let swept = gc_collect pool root;
+                Some(h) => {
+                    let root: Option(Gc) = Some(h);
+                    let swept = gc_collect(pool, root);
                     match swept {
                         None => { return -2; }
-                        Some _ => {}
+                        Some(_) => {}
                     }
-                    let result = gc_read pool h;
+                    let result = gc_read(pool, h);
                     match result {
                         None => { return -3; }
-                        Some value => { return value; }
+                        Some(value) => { return value; }
                     }
                 }
             }
         }
-        lift_i32!;
-        inject! (gc, GcRuntime);
+        lift_i32!();
+        inject!(gc, GcRuntime);
         #source
     }
 }

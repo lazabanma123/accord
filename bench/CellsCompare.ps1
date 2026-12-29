@@ -64,7 +64,7 @@ if ($IntegerScan -or $LongIntegerScan) {
         $src = Edit-CellsSource $src '768 updates. Expected checksum: 783446508' '12288 updates. Expected checksum: 579154054'
         $src = Edit-CellsSource $src 'pass < 768' 'pass < 12288'
         if ($ext -eq 'ac') {
-            $src = Edit-CellsSource $src 'as_overflow i32 total;' 'as_overflow i32 (total % 1000000007);'
+            $src = Edit-CellsSource $src 'as_overflow(i32, total);' 'as_overflow(i32, total % 1000000007);'
         } else {
             $src = Edit-CellsSource $src 'printf("%" PRId64 "\n", total);' 'printf("%" PRId64 "\n", total % INT64_C(1000000007));'
         }

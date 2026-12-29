@@ -85,7 +85,7 @@ private def edits (root : FilePath) : IO Unit := do
   let file := app / "main.ac"
   let dep := root / "value.ac"
   IO.FS.createDirAll app
-  let source := "import value; fn helper = () -> i32 { 20 } fn main = () -> i32 { add (base ()) (helper ()) }"
+  let source := "import value; fn helper = () -> i32 { 20 } fn main = () -> i32 { add(base(), helper()) }"
   let base := "pub fn base = () -> i32 { 22 }"
   IO.FS.writeFile file source
   IO.FS.writeFile dep base
@@ -118,7 +118,7 @@ private def edits (root : FilePath) : IO Unit := do
     s.reject "PRIVATE"
     IO.FS.writeFile dep "pub fn base = n: i32 -> i32 { n }"
     s.reject "ARITY"
-    IO.FS.writeFile dep "pub fn base = () -> i32 { let a = heap.new 1; let b = a; a.read () }"
+    IO.FS.writeFile dep "pub fn base = () -> i32 { let a = heap.new(1); let b = a; a.read() }"
     s.reject "MOVED"
     s.reject "MOVED"
     IO.FS.writeFile dep "pub fn base = () -> i32 { let a = 22; a = a; a }"
@@ -126,7 +126,7 @@ private def edits (root : FilePath) : IO Unit := do
     unless fixed.warnings.any (·.contains "SELF_ASSIGN") do throw (IO.userError "缺失自赋值警告")
     discard (s.build "命中仍报告警告" true)
     -- 依赖展开消耗了预算，即使入口没改，也须按剩余预算重新解析。
-    IO.FS.writeFile dep "fn seed = () -> Expr { quote { 22 } } pub fn base = () -> i32 { seed! () }"
+    IO.FS.writeFile dep "fn seed = () -> Expr { quote { 22 } } pub fn base = () -> i32 { seed!() }"
     let expanded ← s.build "依赖引入宏"
     unless expanded.parsedFiles == 2 do throw (IO.userError "未按新 L2 预算解析入口")
     -- 去掉依赖公开的 T 后，入口中的 T 变为隐式类型参数，不能再直接公开该模板。
@@ -143,7 +143,7 @@ private def headers (src : FilePath) : IO Unit := do
   IO.FS.createDirAll app
   let template := "fn number = () -> Expr { quote { 42 } }"
   IO.FS.writeFile (src / "default.ach") template
-  IO.FS.writeFile file "fn main = () -> i32 { number! () }"
+  IO.FS.writeFile file "fn main = () -> i32 { number!() }"
   withSession #["--emit-c",file.toString] fun s => do
     let original ← s.build "父目录宏"
     let canonical := "import std.numeric.int; " ++ template
@@ -163,8 +163,8 @@ private def headers (src : FilePath) : IO Unit := do
     unless restored.code == original.code do throw (IO.userError "父目录前缀未恢复")
 
 private def permissions (file : FilePath) : IO Unit := do
-  let tasks := "import std.concurrency.task; fn inc = n: i32 -> i32 { add n 1 }
-    fn main = () -> i32 { let n = 41; let j = task.spawn inc n; let x = task.result j; x }"
+  let tasks := "import std.concurrency.task; fn inc = n: i32 -> i32 { add(n, 1) }
+    fn main = () -> i32 { let n = 41; let j = task.spawn(inc, n); let x = task.result(j); x }"
   IO.FS.writeFile file "fn main = () -> i32 { 42 }"
   withSession #["--check",file.toString] (eof := true) fun s => do
     unless (← s.build "普通检查").code == "OK" do throw (IO.userError "--check 应返回 OK")
@@ -175,10 +175,10 @@ private def permissions (file : FilePath) : IO Unit := do
     discard (s.build "复用 Thread" true)
     -- 保持签名和 main 不变，仅改变被调函数内的授权要求。
     let api := "extern \"C\" fn read_input: () -> i32 with IO mock const 42;
-      fn helper = () -> i32 { 42 } fn main = () -> i32 { helper () }"
+      fn helper = () -> i32 { 42 } fn main = () -> i32 { helper() }"
     IO.FS.writeFile file api
     discard (s.build "未触达 IO")
-    IO.FS.writeFile file (api.replace "{ 42 }" "{ read_input () }")
+    IO.FS.writeFile file (api.replace "{ 42 }" "{ read_input() }")
     s.reject "CAPABILITY"
   withSession #["--host","examples/hosts/input.c","--emit-c","examples/self-move.ac"] fun s => do
     s.reject "C11:"
@@ -201,10 +201,10 @@ private def exports (file : FilePath) : IO Unit := do
     withSession #[mode,file.toString] fun s => do
       discard (s.build mode)
       discard (s.build mode true)
-      IO.FS.writeFile file "pub fn bad = p: Owned i32 -> () { () }"
+      IO.FS.writeFile file "pub fn bad = p: Owned(i32) -> () { () }"
       s.reject "EXPORT"
     let hosted := "extern \"C\" fn controls: () -> i32 with IO;
-      pub fn control = () -> i32 { controls () }"
+      pub fn control = () -> i32 { controls() }"
     IO.FS.writeFile file hosted
     withSession #["--allow","IO","--export-host",mode,file.toString] fun s => do
       discard (s.build "可信回调")

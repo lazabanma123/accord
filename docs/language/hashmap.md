@@ -1,23 +1,23 @@
 # 哈希表与集合
 
-导入 [std.collections.hashmap](../../stdlib/collections/hashmap.ac) 使用 `HashMap K V`，导入 [std.collections.set](../../stdlib/collections/set.ac) 使用 `Set K`。下例输出 42。
+导入 [std.collections.hashmap](../../stdlib/collections/hashmap.ac) 使用 `HashMap(K, V)`，导入 [std.collections.set](../../stdlib/collections/set.ac) 使用 `Set(K)`。下例输出 42。
 
 ```accord
 import std.collections.hashmap;
 
-fn lookup = () -> Result i32 AllocError {
-    let scores = hashmap.try_new i32 i32 4 |?;
-    let added = hashmap.try_insert scores 7 42 |?;
-    let value = hashmap.get scores 7;
+fn lookup = () -> Result(i32, AllocError) {
+    let scores = hashmap.try_new(i32, i32, 4).try!();
+    let added = hashmap.try_insert(scores, 7, 42).try!();
+    let value = hashmap.get(scores, 7);
     match value {
-        Some n => { return Ok n; }
-        None => { return Ok 0; }
+        Some(n) => { return Ok(n); }
+        None => { return Ok(0); }
     }
 }
 
 fn main = () -> i32 {
-    let result = lookup ();
-    match result { Ok n => { return n; } Err _ => { return -1; } }
+    let result = lookup();
+    match result { Ok(n) => { return n; } Err(_) => { return -1; } }
 }
 ```
 
@@ -31,20 +31,20 @@ fn main = () -> i32 {
 
 | 操作 | 结果 |
 | --- | --- |
-| `hashmap.try_new K V n`、`set.try_new K n` | 构造容量为 n 的容器，返回 `Result`。零容量返回 `Err InvalidLayout`。 |
-| `hashmap.len m`、`set.len s` | 当前键数。 |
-| `hashmap.capacity m`、`set.capacity s` | 无需扩容时能容纳的键总数。 |
-| `hashmap.try_insert m key value` | 新增返回 `Ok true`。已有等价键时保留原键，覆写值并返回 `Ok false`。 |
-| `hashmap.get m key`、`hashmap.remove m key` | 返回 `Option V`。前者只读，后者移除并返回旧值。 |
-| `set.try_insert s key` | 新增返回 `Ok true`，重复返回 `Ok false`。 |
-| `set.contains s key`、`set.remove s key` | 分别报告是否存在、是否移除了该键，均返回 `Bool`。 |
-| `hashmap.try_reserve m n`、`set.try_reserve s n` | 容量至少增至 n，返回 `Ok 实际容量`。已足够时保持原容量。 |
+| `hashmap.try_new(K, V, n)`、`set.try_new(K, n)` | 构造容量为 n 的容器，返回 `Result`。零容量返回 `Err(InvalidLayout)`。 |
+| `hashmap.len(m)`、`set.len(s)` | 当前键数。 |
+| `hashmap.capacity(m)`、`set.capacity(s)` | 无需扩容时能容纳的键总数。 |
+| `hashmap.try_insert(m, key, value)` | 新增返回 `Ok(true)`。已有等价键时保留原键，覆写值并返回 `Ok(false)`。 |
+| `hashmap.get(m, key)`、`hashmap.remove(m, key)` | 返回 `Option(V)`。前者只读，后者移除并返回旧值。 |
+| `set.try_insert(s, key)` | 新增返回 `Ok(true)`，重复返回 `Ok(false)`。 |
+| `set.contains(s, key)`、`set.remove(s, key)` | 分别报告是否存在、是否移除了该键，均返回 `Bool`。 |
+| `hashmap.try_reserve(m, n)`、`set.try_reserve(s, n)` | 容量至少增至 n，返回实际容量 `Ok(capacity)`。已足够时保持原容量。 |
 
-满表插入新键时容量翻倍。扩容会临时同时保有新旧两张表，迁移和插入成功后才替换旧表。请求的容量无法按元素布局表示时返回 `Err InvalidLayout`，分配失败或翻倍溢出时返回 `Err OutOfMemory`。扩容返回 `Err` 时原表保留原内容与容量。删除后桶可复用，已删除的键值字节可能留在缓冲区内，直到复用或释放。
+满表插入新键时容量翻倍。扩容会临时同时保有新旧两张表，迁移和插入成功后才替换旧表。请求的容量无法按元素布局表示时返回 `Err(InvalidLayout)`，分配失败或翻倍溢出时返回 `Err(OutOfMemory)`。扩容返回 `Err` 时原表保留原内容与容量。删除后桶可复用，已删除的键值字节可能留在缓冲区内，直到复用或释放。
 
 ## 成本与限制
 
-按固定大小的元素、常数时间的哈希与相等比较，以及每次 `Vec` 下标访问为常数计，长度与容量查询为常数时间。这里统计的是容器操作，不含解释器的执行开销。容量为 m 的表采用线性探测，一次查找、删除或不扩容插入最多探测 m 个桶。大量碰撞、满表或大量删除标记都可能导致线性扫描。含 n 个键的表扩至 M 个桶时，初始化与扫描成本为 O(M + m)，重新插入最坏另需 O(n²)。集合复用 `HashMap K Bool`。当前版本不自动缩容，也不提供元素迭代器或 Move 载荷。
+按固定大小的元素、常数时间的哈希与相等比较，以及每次 `Vec` 下标访问为常数计，长度与容量查询为常数时间。这里统计的是容器操作，不含解释器的执行开销。容量为 m 的表采用线性探测，一次查找、删除或不扩容插入最多探测 m 个桶。大量碰撞、满表或大量删除标记都可能导致线性扫描。含 n 个键的表扩至 M 个桶时，初始化与扫描成本为 O(M + m)，重新插入最坏另需 O(n²)。集合复用 `HashMap(K, Bool)`。当前版本不自动缩容，也不提供元素迭代器或 Move 载荷。
 
 ## 复现
 

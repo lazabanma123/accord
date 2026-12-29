@@ -1,23 +1,23 @@
 import std.concurrency.task;
 
-fn analyze = x: i32 -> i32 { add x 1 }
-fn inspect = x: i32 -> i32 { add x 2 }
+fn analyze = x: i32 -> i32 { add(x, 1) }
+fn inspect = x: i32 -> i32 { add(x, 2) }
 
-pub fn launch = audio: ref Owned i32 -> Task {
-    spawn analyze audio
+pub fn launch = audio: ref Owned(i32) -> Task {
+    spawn(analyze, audio)
 }
 
 fn main = () -> i32 {
-    let audio = heap.new 40;
+    let audio = heap.new(40);
     let n = 0;
     {
-        let a = launch audio;
+        let a = launch(audio);
         {
-            let b = spawn inspect audio;
-            n = result b;
+            let b = spawn(inspect, audio);
+            n = result(b);
         }
         let moved = a;
     }
-    audio.write n;
-    audio.read ()
+    audio.write(n);
+    audio.read()
 }

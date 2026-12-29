@@ -1,69 +1,69 @@
 import std.core.option;
 
 // 串行 Mock。调度器只在 try_put 和 take 的调用之间切换。
-struct Slot { item: Option (Owned i32) }
+struct Slot { item: Option(Owned(i32)) }
 
-fn empty = item: ref Option (Owned i32) -> Bool {
-    match item { Some _ => { return false; } None => { return true; } }
+fn empty = item: ref Option(Owned(i32)) -> Bool {
+    match item { Some(_) => { return false; } None => { return true; } }
 }
 
 // 仅模拟 CAS(empty, value)。成功交给槽，失败交还调用者。
-fn try_put = slot: mut Slot -> value: Owned i32 -> Option (Owned i32) {
-    if empty slot.item {
-        slot.item = Some value;
+fn try_put = slot: mut Slot -> value: Owned(i32) -> Option(Owned(i32)) {
+    if empty(slot.item) {
+        slot.item = Some(value);
         return None;
     }
-    Some value
+    Some(value)
 }
 
 // 取出整个旧载荷，连同空槽一起返回。
-struct Taken { slot: Slot, item: Option (Owned i32) }
+struct Taken { slot: Slot, item: Option(Owned(i32)) }
 
 fn take = slot: Slot -> Taken {
-    let Slot old = slot;
-    Taken (Slot None) old
+    let Slot(old) = slot;
+    Taken(Slot(None), old)
 }
 
-fn received = item: Option (Owned i32) -> i32 {
-    match item { Some x => { return x.read (); } None => { return -1; } }
+fn received = item: Option(Owned(i32)) -> i32 {
+    match item { Some(x) => { return x.read(); } None => { return -1; } }
 }
 
 fn race = first: i32 -> second: i32 -> i32 {
-    let slot = Slot None;
-    let a = heap.new first;
-    let b = heap.new second;
+    let slot = Slot(None);
+    let a = heap.new(first);
+    let b = heap.new(second);
     // 与 interleave.ac 一样，两方都先看到了空槽。
-    let seen_a = empty slot.item;
-    let seen_b = empty slot.item;
+    let seen_a = empty(slot.item);
+    let seen_b = empty(slot.item);
     if seen_a == false { return -2; }
     if seen_b == false { return -3; }
 
-    let sent = try_put slot a;
-    match sent { Some _ => { return -4; } None => {} }
-    let rejected = try_put slot b;
+    let sent = try_put(slot, a);
+    match sent { Some(_) => { return -4; } None => {} }
+    let rejected = try_put(slot, b);
     match rejected {
         None => { return -5; }
-        Some retry => {
-            let out = take slot;
-            let Taken vacant winner = out;
-            let x = received winner;
+        Some(retry) => {
+            let out = take(slot);
+            let Taken(vacant, winner) = out;
+            let x = received(winner);
             if x != first { return -6; }
-            let again = try_put vacant retry;
-            match again { Some _ => { return -7; } None => {} }
-            let out2 = take vacant;
-            let Taken drained other = out2;
-            let y = received other;
+            let again = try_put(vacant, retry);
+            match again { Some(_) => { return -7; } None => {} }
+            let out2 = take(vacant);
+            let Taken(drained, other) = out2;
+            let y = received(other);
             if y != second { return -8; }
-            let out3 = take drained;
-            let Taken last extra = out3;
-            match extra { Some _ => { return -9; } None => {} }
+            let out3 = take(drained);
+            let Taken(last, extra) = out3;
+            match extra { Some(_) => { return -9; } None => {} }
             x + y
         }
     }
 }
 
 fn main = () -> i32 {
-    let forward = race 7 35;
+    let forward = race(7, 35);
     if forward != 42 { return -10; }
-    race 35 7
+    race(35, 7)
 }

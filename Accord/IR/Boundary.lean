@@ -16,7 +16,7 @@ private structure Work where
 
 private def inspect (w : Work) : Op → Work
   | .host spec _ => {w with hosts := spec :: w.hosts}
-  | .function n | .worker _ n => {w with todo := n :: w.todo}
+  | .function n _ | .worker _ n => {w with todo := n :: w.todo}
   | .invoke t .. => {w with todo := t.text :: w.todo}
   | .fresh .. | .duplicate .. | .available => {w with alloc := true}
   | _ => w

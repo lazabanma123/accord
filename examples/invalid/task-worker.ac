@@ -1,13 +1,13 @@
 import std.concurrency.task;
 
-fn analyze = x: i32 -> i32 { add x 1 }
-fn inspect = x: i32 -> i32 { add x 2 }
+fn analyze = x: i32 -> i32 { add(x, 1) }
+fn inspect = x: i32 -> i32 { add(x, 2) }
 
 extern "C" fn paint: i32 -> i32 with MainThread mock identity;
-fn draw = x: i32 -> i32 { paint x }
+fn draw = x: i32 -> i32 { paint(x) }
 
 fn main = () -> i32 {
-    let audio = heap.new 40;
-    let task = spawn draw audio;
-    result task
+    let audio = heap.new(40);
+    let task = spawn(draw, audio);
+    result(task)
 }

@@ -1,15 +1,15 @@
 fn main = () -> i32 {
-    let total: Owned i32 = heap.new 0;
+    let total: Owned(i32) = heap.new(0);
     let i = 0;
     while i < 4 {
-        let step = heap.new (i + 1);
-        total.write (total.read () + step.read ());
-        if total.read () >= 6 {
-            let saved = clone total;
-            total.write 0;
-            return saved.read ();
+        let step = heap.new(i + 1);
+        total.write(total.read() + step.read());
+        if total.read() >= 6 {
+            let saved = clone(total);
+            total.write(0);
+            return saved.read();
         }
         i = i + 1;
     }
-    total.read ()
+    total.read()
 }

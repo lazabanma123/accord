@@ -1,22 +1,22 @@
 fn add = a: i32 -> b: i32 -> i32 { a + b }
-fn apply_twice = f: (i32 -> i32) -> x: i32 -> i32 { f (f x) }
+fn apply_twice = f: (i32 -> i32) -> x: i32 -> i32 { f(f(x)) }
 fn demo_curry = x: i32 -> i32 {
-    let inc = add 1;
-    apply_twice (add 2) (inc x)
+    let inc = add(1);
+    apply_twice(add(2), inc(x))
 }
-fn make_offset = offset: i32 -> (i32 -> i32) { add offset }
+fn make_offset = offset: i32 -> (i32 -> i32) { add(offset) }
 fn call_returned = x: i32 -> i32 {
-    let shift = make_offset 4;
-    shift x
+    let shift = make_offset(4);
+    shift(x)
 }
 
 fn affine = gain: i32 -> bias: i32 -> x: i32 -> i32 { gain * x + bias }
-fn make_affine = gain: i32 -> bias: i32 -> (i32 -> i32) { affine gain bias }
+fn make_affine = gain: i32 -> bias: i32 -> (i32 -> i32) { affine(gain, bias) }
 fn apply_affine = gain: i32 -> bias: i32 -> x: i32 -> i32 {
-    let transform = make_affine gain bias;
-    transform x
+    let transform = make_affine(gain, bias);
+    transform(x)
 }
 
 fn main = () -> i32 {
-    (demo_curry 5) + (call_returned 8) + (apply_affine 3 2 6)
+    demo_curry(5) + call_returned(8) + apply_affine(3, 2, 6)
 }

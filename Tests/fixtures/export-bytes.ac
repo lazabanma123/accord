@@ -4,27 +4,27 @@ extern "C" fn touch: (writeback ByteView, usize, usize) -> () with ByteVisit;
 extern "C" fn inspect: (shared ByteView, usize, usize) -> () with ByteVisit;
 
 pub fn pool_init = (pool: mut ByteView, origin: usize) -> usize {
-    if bytes_address pool != origin { return 0; }
-    if bytes_len pool < 2 { return 0; }
-    bytes_set pool 0 0xa5;
-    bytes_set pool ((bytes_len pool) - 1) 0x5a;
-    bytes_len pool
+    if bytes_address(pool) != origin { return 0; }
+    if bytes_len(pool) < 2 { return 0; }
+    bytes_set(pool, 0, 0xa5);
+    bytes_set(pool, bytes_len(pool) - 1, 0x5a);
+    bytes_len(pool)
 }
-pub fn pool_read = (s: ref ByteView, i: usize) -> usize { bytes_get s i }
-pub fn pool_write = (s: mut ByteView, i: usize, v: usize) -> () { bytes_set s i v; () }
+pub fn pool_read = (s: ref ByteView, i: usize) -> usize { bytes_get(s, i) }
+pub fn pool_write = (s: mut ByteView, i: usize, v: usize) -> () { bytes_set(s, i, v); () }
 pub fn pool_visit = (s: mut ByteView, i: usize, n: usize) -> usize {
-    touch s i n;
+    touch(s, i, n);
     if n == 0 { return 0; }
-    bytes_get s i
+    bytes_get(s, i)
 }
 pub fn pool_inspect = (s: ref ByteView, i: usize, n: usize) -> usize {
-    inspect s i n;
-    bytes_len s
+    inspect(s, i, n);
+    bytes_len(s)
 }
 pub fn pool_copy = (s: ref ByteView, t: mut ByteView) -> () {
-    bytes_set t 0 (bytes_get s 0);
+    bytes_set(t, 0, bytes_get(s, 0));
     ()
 }
-pub fn pool_sum = (s: ref ByteView, t: ref ByteView) -> usize { bytes_get s 0 + bytes_get t 0 }
-pub fn pool_mixed = (s: mut ByteView, n: ref u8) -> usize { bytes_len s }
-pub fn pool_size = s: ref ByteView -> usize { bytes_len s }
+pub fn pool_sum = (s: ref ByteView, t: ref ByteView) -> usize { bytes_get(s, 0) + bytes_get(t, 0) }
+pub fn pool_mixed = (s: mut ByteView, n: ref u8) -> usize { bytes_len(s) }
+pub fn pool_size = s: ref ByteView -> usize { bytes_len(s) }

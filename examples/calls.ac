@@ -1,0 +1,22 @@
+// 参数按从左到右的顺序求值。每对括号只提交这一组实参。
+fn tick = n: mut i32 -> i32 {
+    n = n + 1;
+    n
+}
+
+fn digits = (high: i32, low: i32) -> i32 { high * 10 + low }
+fn plus = x: i32 -> y: i32 -> i32 { x + y }
+fn twice = x: i32 -> i32 { x * 2 }
+
+fn main = () -> i32 {
+    let n = 0;
+    let d = digits(tick(n), tick(n));
+    if d != 12 { return -1; }
+    if n != 2 { return -2; }
+
+    let inc = plus(1);
+    let offset = inc(1);
+    let shift = fn x: i32 -> i32 { plus(offset)(x) };
+    let answer = fn () -> i32 { shift(d).plus(7).twice() };
+    answer()
+}

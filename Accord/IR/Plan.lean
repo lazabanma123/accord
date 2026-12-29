@@ -133,7 +133,8 @@ inductive Op where
   | binary (t : Token) (op : Binary) (range : IntRange)
   | floating (t : Token) (op : FloatOp)
   | convert (range : IntRange)
-  | function (name : String)
+  -- 创建函数值只绑定环境。即使其余参数组为空，也必须等到显式调用。
+  | function (name : String) (captures : Nat := 0)
   | worker (site : Token) (name : String)
   | launch (task : Nat) (input : Option Nat)
   | inactive (ids : List Nat)

@@ -1,22 +1,22 @@
 import std.lang.contract;
 import std.core.eq;
 
-struct Pair T { left: T, right: T }
-impl Copy for Pair T restrict! Copy T {}
+struct Pair(T) { left: T, right: T }
+impl Copy for Pair(T) restrict!(Copy, T) {}
 
-impl Eq for Pair T restrict! Eq T restrict! Copy T {
-    fn equal = a: Pair T -> b: Pair T -> Bool {
-        if equal a.left b.left { return equal a.right b.right; }
+impl Eq for Pair(T) restrict!(Eq, T) restrict!(Copy, T) {
+    fn equal = a: Pair(T) -> b: Pair(T) -> Bool {
+        if equal(a.left, b.left) { return equal(a.right, b.right); }
         false
     }
 }
 
-fn same = a: T -> b: T -> Bool restrict! Eq T { equal a b }
-fn duplicate = x: T -> T restrict! Copy T { x }
+fn same = a: T -> b: T -> Bool restrict!(Eq, T) { equal(a, b) }
+fn duplicate = x: T -> T restrict!(Copy, T) { x }
 
 fn main = () -> i32 {
-    let p = Pair 21 21;
-    let q = duplicate p;
-    if same p q { return add p.left q.right; }
+    let p = Pair(21, 21);
+    let q = duplicate(p);
+    if same(p, q) { return add(p.left, q.right); }
     0
 }

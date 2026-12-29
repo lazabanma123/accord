@@ -31,13 +31,13 @@ private def increasing (ty start limit : String) (literal := false) : String :=
   "fn main = () -> i32 { let i: " ++ ty ++ " = " ++ start ++ "; " ++
   (if literal then "" else "let n: " ++ ty ++ " = " ++ limit ++ "; ") ++
   "while i < " ++ (if literal then limit else "n") ++ " { i = i + 1; } " ++
-  "let r = as_overflow i32 i; r.value }"
+  "let r = as_overflow(i32, i); r.value }"
 
 -- 错误地把 u8 溢出改为回绕时，下一轮返回 42，避免错误实现无限循环。
 private def overflow (body : String) (test := "i < n") (start := "254") : String :=
   "fn walk = n: u8 -> i32 { let i: u8 = " ++ start ++ "; " ++
   "while " ++ test ++ " { if i == 0 { return 42; } " ++ body ++ " } " ++
-  "let r = as_overflow i32 i; r.value } fn main = () -> i32 { walk 255 }"
+  "let r = as_overflow(i32, i); r.value } fn main = () -> i32 { walk(255) }"
 
 def test : IO Unit := do
   let tool ← Native.clang
@@ -56,7 +56,7 @@ def test : IO Unit := do
   compare tool "条件覆盖" (overflow "if i == 254 { i = 255; } i = i + 1;") none 0 1
   compare tool "两次递增" (overflow "i = i + 1; i = i + 1;") none 0 2
   compare tool "被调过程改写" ("fn change = x: mut u8 -> () { x = 255; () } " ++
-    overflow "change i; i = i + 1;") none 0 1
+    overflow "change(i); i = i + 1;") none 0 1
   compare tool "内层写外层" (overflow
     "let again = true; while again { i = 255; again = false; } i = i + 1;") none 0 1
   -- 外层只看见一条递增指令，但内层会执行它两次。

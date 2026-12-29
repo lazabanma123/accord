@@ -336,8 +336,6 @@ private partial def expression (m : Module) (env : Env) (e : Expr) (expected : O
     | none =>
       let some d := record? m n | throw (k.error "TYPE: 需要结构体")
       pure (d.fields.map Prod.snd)
-  -- f () 在解析时是无参调用，在有载荷的构造器位置表示显式传入单位值。
-  let args := if args.isEmpty && (e matches .call ..) && (tag.isSome || !pats.isEmpty) then #[Expr.unit] else args
   unless args.size == pats.size do throw (k.error s!"ARITY: {k.text} 需要 {pats.size} 个参数")
   let mut key := n
   let mut cooked := #[]
@@ -383,13 +381,13 @@ private partial def block (m : Module) (ret : Ty) (start : Env) (body : Array St
       out := out.push (.bind x ann e)
     | .bindOk p x ann e =>
       let (rhs,ty) ← expression m env e none
-      let some (.named src) := ty | throw (p.error "RESULT: |? 需要 Result T E")
-      let ("Result",[ok,err]) ← origin src | throw (p.error "RESULT: |? 需要 Result T E")
-      let .named dst := ret | throw (p.error "RESULT: |? 所在函数需要返回 Result U E")
+      let some (.named src) := ty | throw (p.error "RESULT: .try!() 需要 Result(T, E)")
+      let ("Result",[ok,err]) ← origin src | throw (p.error "RESULT: .try!() 需要 Result(T, E)")
+      let .named dst := ret | throw (p.error "RESULT: .try!() 所在函数需要返回 Result(U, E)")
       let ("Result",[_,expected]) ← origin dst
-        | throw (p.error "RESULT: |? 所在函数需要返回 Result U E")
+        | throw (p.error "RESULT: .try!() 所在函数需要返回 Result(U, E)")
       unless err == expected do
-        throw (p.error s!"RESULT: |? 需要错误类型 {expected}，实际为 {err}")
+        throw (p.error s!"RESULT: .try!() 需要错误类型 {expected}，实际为 {err}")
       if let some a := ann then
         let want ← ground m x a
         unless want == ok do throw (x.error s!"TYPE: 需要 {want}，实际为 {ok}")

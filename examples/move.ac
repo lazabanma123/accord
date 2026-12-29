@@ -3,8 +3,8 @@ fn add = x: i32 -> y: i32 -> i32 {
 }
 
 fn main = () -> i32 {
-    let a = heap.new 7;
+    let a = heap.new(7);
     let b = a;
-    b.write (add (b.read ()) 35);
-    b.read ()
+    b.write(add(b.read(), 35));
+    b.read()
 }

@@ -1,11 +1,11 @@
 fn Choice = T: Type -> Type {
-    if implements T Copy { return Owned T; }
+    if implements(T, Copy) { return Owned(T); }
     return T;
 }
 
-fn ambiguous = x: Choice T -> i32 { 0 }
+fn ambiguous = x: Choice(T) -> i32 { 0 }
 
 fn main = () -> i32 {
-    let h = heap.new 42;
-    ambiguous h
+    let h = heap.new(42);
+    ambiguous(h)
 }

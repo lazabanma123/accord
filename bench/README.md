@@ -43,10 +43,10 @@ pwsh -NoProfile -File bench/CellsCompare.ps1 -Before $before -After $after -OutD
 
 下列工程与留存输入由本机提供，未随本仓库分发。仅使用可信副本，脚本会编译、执行其中的 C 宿主。`$projects` 指向包含各批目录的父目录。
 
-本版编译器按[标准库目录](../stdlib/README.md)解析导入。回放早期 G4 项目时，在副本中先按目录更新 `.ac` 和 `.ach` 的导入路径，包括脚本读取的辅助源码。两版编译器需要不同路径时，分别使用对应版本的输入和回放脚本。原始样本的哈希只适用于未迁移的输入。
+本版编译器按[标准库目录](../stdlib/README.md)解析导入。回放早期 G4 项目时，在副本中把 `.ac` 和 `.ach` 改为括号调用、括号模式和 `.try!()`，再按目录更新导入路径，包括脚本读取的辅助源码。[标准库迁移对照](stdlib/README.md)单独校验调用语法已迁移、导入名未修改的副本。两版编译器需要不同语法或路径时，分别使用对应版本的输入和回放脚本。原始样本的哈希只适用于未迁移的输入。
 
 ```powershell
-$projects = '../accord-project'
+$projects = '../accord-project-calls'
 $sql = "$projects/G4Batch3-v2/verified-51"
 pwsh -NoProfile -File bench/G4Replay.ps1 -Projects $projects -Before $before -After $after -OutDir "$d/g4"
 ```

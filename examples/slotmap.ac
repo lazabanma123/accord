@@ -1,29 +1,29 @@
 import std.experiments.collections.slotmap;
 
 fn main = () -> i32 {
-    let m = slotmap.try_new 1;
+    let m = slotmap.try_new(1);
     match m {
-        Ok map => {
-            let x = slotmap.try_insert map 35;
+        Ok(map) => {
+            let x = slotmap.try_insert(map, 35);
             match x {
-                Ok old => {
-                    let out = slotmap.remove map old;
-                    let y = slotmap.try_insert map 42;
+                Ok(old) => {
+                    let out = slotmap.remove(map, old);
+                    let y = slotmap.try_insert(map, 42);
                     match y {
-                        Ok fresh => {
+                        Ok(fresh) => {
                             if old.index != fresh.index { return -4; }
                             if old.generation == fresh.generation { return -5; }
-                            let stale = slotmap.get map old;
-                            match stale { Some _ => {return -6;} None => {} }
-                            let current = slotmap.get map fresh;
-                            match current { Some value => {return value;} None => {return -7;} }
+                            let stale = slotmap.get(map, old);
+                            match stale { Some(_) => {return -6;} None => {} }
+                            let current = slotmap.get(map, fresh);
+                            match current { Some(value) => {return value;} None => {return -7;} }
                         }
-                        Err _ => {return -3;}
+                        Err(_) => {return -3;}
                     }
                 }
-                Err _ => {return -2;}
+                Err(_) => {return -2;}
             }
         }
-        Err _ => {return -1;}
+        Err(_) => {return -1;}
     }
 }

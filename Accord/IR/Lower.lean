@@ -359,7 +359,7 @@ private def arguments (c : Context) (t : Token) (f : Func)
       let (got,part) ← lower arg ty
       requireTy t ty got
       if f.ffi.any (!·.callback) && (ty matches .arrow ..) then
-        let [.function name] := part
+        let [.function name 0] := part
           | throw (t.error "TASK: 任务入口需要静态可知的普通函数")
         ops := ops.push (.worker t name)
       else ops := ops ++ part.toArray
@@ -413,6 +413,24 @@ private def invoke (c : Context) (t : Token) (f : Func) (ops : List Op)
   let outputs := fields.map fun _ => dests.toList
   return (ctx,ops ++ [.invoke t args target outputs] ++ summary.toList,token)
 
+private def projectField (fs : Module) (key : Token) (ty : Ty) (code : List Op) :
+    Check (Ty × List Op) := do
+  if let .overflow k := ty then
+    match key.text with
+    | "value" => return (.integer k,code ++ [.field 0])
+    | "overflow" => return (.bool,code ++ [.field 1])
+    | _ => throw (key.error "FIELD: 溢出结果只有 value 和 overflow")
+  let mut ty := ty
+  let mut ops := code.toArray
+  for k in key.text.splitOn "." do
+    let .named n := ty | throw (key.error "TYPE: 需要结构体")
+    requireFields fs.privateFields key n
+    let some d := fs.record? n | throw (key.error "TYPE: 未知结构体")
+    let some i := d.fields.findIdx? (·.1.text == k) | throw (key.error "FIELD: 未知字段")
+    ty := d.fields[i]!.2
+    ops := ops.push (.field i)
+  return (ty,ops.toList)
+
 mutual
   partial def scalar (fs : Module) (c : Context) (e : Expr) (expected : Option Ty := none) :
       Check (Ty × List Op) := do
@@ -423,21 +441,7 @@ mutual
     | .var x => resolveValue fs c x
     | .field x key => do
       let b ← c.lookup x
-      if let .overflow k := b.ty then
-        match key.text with
-        | "value" => return (.integer k,[.get b.id,.field 0])
-        | "overflow" => return (.bool,[.get b.id,.field 1])
-        | _ => throw (key.error "FIELD: 溢出结果只有 value 和 overflow")
-      let mut ty := b.ty
-      let mut ops := #[Op.get b.id]
-      for k in key.text.splitOn "." do
-        let .named n := ty | throw (x.error "TYPE: 需要结构体")
-        requireFields fs.privateFields key n
-        let some d := fs.record? n | throw (x.error "TYPE: 未知结构体")
-        let some i := d.fields.findIdx? (·.1.text == k) | throw (key.error "FIELD: 未知字段")
-        ty := d.fields[i]!.2
-        ops := ops.push (.field i)
-      return (ty,ops.toList)
+      projectField fs key b.ty [.get b.id]
     | .str _ text => return (.str,[.text (.literal text)])
     | .real _ bits => return (.f64,[.push bits.toNat])
     | .num t n => do
@@ -456,10 +460,14 @@ mutual
     | .binary t a b => do
       if let .var x := a then
         if t.text == "-" && !c.local? x && fs.funcs.any (·.name.text == x.text) then
-          throw (t.error s!"TYPE: 传入负参数请写 {x.text} (-1)")
+          throw (t.error s!"TYPE: 传入负参数请写 {x.text}(-1)")
       let some op := Binary.parse t.text | throw (t.error "未知运算")
       return ← lowerBinary fs c t op a b expected
     | .call t args => do
+      if t.text.startsWith "#field_" then
+        let #[base] := args | throw (t.error "FIELD: 缺少接收者")
+        let (ty,ops) ← scalar fs c base
+        return ← projectField fs {t with text := (t.text.drop 7).toString} ty ops
       if !c.local? t then
         if let some d := fs.record? t.text then
           requireFields fs.privateFields t t.text
@@ -493,7 +501,7 @@ mutual
             requireTy t (.integer .usize) kind
             return (dst,ops ++ idx ++ [.text op])
           if t.text == "array_repeat" then
-            let #[.num _ n,init] := args | throw (t.error "ARRAY_LENGTH: 需要 array_repeat 正整数字面量 初值")
+            let #[.num _ n,init] := args | throw (t.error "ARRAY_LENGTH: 需要 array_repeat(正整数字面量, 初值)")
             let hint := expected.bind Ty.fixedArray?
             let (ty,ops) ← scalar fs c init (hint.map fun (k,_) => .integer k)
             let .integer k := ty | throw (t.error "TYPE: Array 需要整数初值")
@@ -549,10 +557,10 @@ mutual
             return (.integer .usize,[read,.storage (if t.text == "buffer_size" then .size else .alignment)])
           if t.text == "copy" then
             if let [.var x] := args.toList then
-              throw (t.error s!"UNBOUND: 没有内置 copy，Copy 值可直接绑定，显式复制请用 clone {x.text}")
+              throw (t.error s!"UNBOUND: 没有内置 copy，Copy 值可直接绑定，显式复制请用 clone({x.text})")
           if t.text == "as_overflow" then
             let [.var target, value] := args.toList
-              | throw (t.error "ARITY: 需要 as_overflow 目标整数类型 值")
+              | throw (t.error "ARITY: 需要 as_overflow(目标整数类型, 值)")
             let some k := IntKind.parse target.text | throw (target.error "TYPE: 需要目标整数类型")
             let (src,ops) ← scalar fs c value
             unless src.intKind?.isSome do throw (t.error "TYPE: 只能转换整数")
@@ -573,7 +581,26 @@ mutual
           throw (t.error "CALL: 移交所有权的调用请先单独绑定结果")
         let (_,code,_) ← invoke c t f ops inputs
         return (f.result,code)
-      let (start, head) ← resolveValue fs c t
+      -- 对返回的函数继续调用时，先求值一次目标，再独立检查这一对括号。
+      let (start,head,args) ← if t.text == "#apply" then do
+          let some fnValue := args[0]? | throw (t.error "ARITY: 缺少调用目标")
+          let (ty,ops) ← scalar fs c fnValue
+          pure (ty,ops,args.extract 1 args.size)
+        else do
+          let (ty,ops) ← resolveValue fs c t
+          pure (ty,ops,args)
+      -- 捕获环境与调用是两件事。fn () 没有显式实参，不能按扁平形参数提前执行。
+      if let [.function n 0] := head then
+        if let some f := fs.funcs.find? (·.name.text == n) then
+          if f.captures > 0 && args.size == f.captures then
+            let .arrow group ret := start | throw (t.error "TYPE: 缺少闭包环境")
+            unless args.size == group.length do throw (t.error "ARITY: 闭包环境不完整")
+            let mut bound := #[]
+            for arg in args, want in group do
+              let (actual, part) ← scalar fs c arg (some want)
+              requireTy t want actual
+              bound := bound ++ part.toArray
+            return (ret,bound.toList ++ [.function n args.size])
       let mut ty := start
       let mut ops := head.toArray
       let mut i := 0
@@ -1437,7 +1464,7 @@ private def compileCore (fs : Module) (entry : Bool) (cache : Option LowerCache)
         if f.library == some lib then continue
         unless p.code.allOps (fun op => match op with
           | .invoke t .. => t.text != name
-          | .function n | .worker _ n => n != name
+          | .function n _ | .worker _ n => n != name
           | _ => true) do
           throw (f.name.error s!"PRIVATE: {name} 是 std.{lib} 的内部函数")
       out := out.push p

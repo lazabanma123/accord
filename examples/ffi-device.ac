@@ -4,13 +4,13 @@ extern "C" fn close_device: (move Device) -> () with Audio mock release;
 extern "C" fn level: (shared Device) -> i32 with Audio mock read;
 extern "C" fn set_level: (writeback Device, i32) -> () with Audio mock write;
 
-fn open_device = () -> Device { audio_open () }
+fn open_device = () -> Device { audio_open() }
 
 pub fn play_music = () -> i32 {
-    let d = open_device ();
-    let n = level d;
-    set_level d (add n 1);
-    level d
+    let d = open_device();
+    let n = level(d);
+    set_level(d, add(n, 1));
+    level(d)
 }
 
-fn main = () -> i32 { play_music () }
+fn main = () -> i32 { play_music() }

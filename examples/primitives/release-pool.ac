@@ -1,10 +1,10 @@
 import std.core.release;
 
 // 反例。自动清理能否额外获得调用者持有的池？
-struct Handle { key: Owned i32 }
+struct Handle { key: Owned(i32) }
 impl Release for Handle {
     fn release = self: Handle -> count: mut i32 -> () {
-        let Handle key = self;
+        let Handle(key) = self;
         count = count - 1;
         ()
     }
@@ -12,6 +12,6 @@ impl Release for Handle {
 
 fn main = () -> i32 {
     let count = 1;
-    { let h = Handle (heap.new 1); }
+    { let h = Handle(heap.new(1)); }
     count
 }

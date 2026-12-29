@@ -1,17 +1,17 @@
 import std.numeric.int;
 import std.memory.mem;
 
-pub fn update = (a: mut Owned i32, b: Owned i32) -> i32 {
-    let old = exchange a b;
-    let r = checked_add (a.read ()) (old.read ());
+pub fn update = (a: mut Owned(i32), b: Owned(i32)) -> i32 {
+    let old = exchange(a, b);
+    let r = checked_add(a.read(), old.read());
     match r {
-        Sum x => { return x; }
+        Sum(x) => { return x; }
         Overflow => { return 0; }
     }
 }
 
 fn main = () -> i32 {
-    let a = heap.new 7;
-    let b = heap.new 35;
-    update a b
+    let a = heap.new(7);
+    let b = heap.new(35);
+    update(a, b)
 }

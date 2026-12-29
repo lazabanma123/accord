@@ -25,8 +25,8 @@ private def permissions (dir : FilePath) : IO Unit := do
     IO.FS.writeFile file src
     for mode in ["--check","--emit-c"] do reject (permissions ++ #[mode,file.toString]) why
   let worker := "import std.concurrency.task; import std.platform.io;
-    fn reader = x: i32 -> i32 { let p = process_path (); x }
-    fn main = () -> i32 { let t = task.spawn reader 2; task.result t }"
+    fn reader = x: i32 -> i32 { let p = process_path(); x }
+    fn main = () -> i32 { let t = task.spawn(reader, 2); task.result(t) }"
   -- 唯一的 IO 依赖在工作侧，不靠父过程的 io.arg 触发授权检查。
   denied worker "CAPABILITY: 未授权 IO" #["--allow","Thread"]
   denied worker "CAPABILITY: 未授权 Thread" #["--allow","IO"]
@@ -36,41 +36,41 @@ private def permissions (dir : FilePath) : IO Unit := do
   for caps in [""," with IO"] do
     denied ("import std.concurrency.task;
       extern \"C\" fn process_read: i32 -> i32" ++ caps ++ " mock identity;
-      fn helper = x: i32 -> i32 { process_read x }
-      fn reader = x: i32 -> i32 { helper x }
-      fn main = () -> i32 { let t = task.spawn reader 2; task.result t }")
+      fn helper = x: i32 -> i32 { process_read(x) }
+      fn reader = x: i32 -> i32 { helper(x) }
+      fn main = () -> i32 { let t = task.spawn(reader, 2); task.result(t) }")
       "TASK_CAPABILITY" grants
   denied "import std.concurrency.task; import std.platform.io;
-    fn reader = x: ProcessFile -> i32 { process_read x }
+    fn reader = x: ProcessFile -> i32 { process_read(x) }
     fn main = () -> i32 {
-        let file = process_open_arg 0;
-        let t = task.spawn_owned reader file;
-        task.result t
+        let file = process_open_arg(0);
+        let t = task.spawn_owned(reader, file);
+        task.result(t)
     }" "TASK_MODE" grants
-  denied (← change worker "i32 { let p = process_path (); x }" "ProcessPath { process_path () }")
+  denied (← change worker "i32 { let p = process_path(); x }" "ProcessPath { process_path() }")
     "TASK_MODE" grants
   denied "import std.concurrency.task; import std.platform.io;
-    fn open_file = path: ref Vec u8 -> Result ProcessFile IoError { io.open path 0 (vec.len path) }
+    fn open_file = path: ref Vec(u8) -> Result(ProcessFile, IoError) { io.open(path, 0, vec.len(path)) }
     fn main = () -> i32 {
-        let arg = io.arg 0;
+        let arg = io.arg(0);
         match arg {
-            Err _ => { return 1; }
-            Ok name => { let t = task.spawn open_file name; let file = task.result t; return 0; }
+            Err(_) => { return 1; }
+            Ok(name) => { let t = task.spawn(open_file, name); let file = task.result(t); return 0; }
         }
     }" "TASK_MODE" grants
   let nested ← change worker "fn main" "fn nested = x: i32 -> i32 {
-      let t = task.spawn reader x; task.result t
+      let t = task.spawn(reader, x); task.result(t)
     }
     fn main"
-  denied (← change nested "task.spawn reader 2" "task.spawn nested 2") "TASK_CAPABILITY" grants
+  denied (← change nested "task.spawn(reader, 2)" "task.spawn(nested, 2)") "TASK_CAPABILITY" grants
   let src ← IO.FS.readFile fixture
-  denied (← change src "let scanned = task.result u;"
-    "let busy = vec.set name 0 1; let scanned = task.result u;") "TASK_BUSY" grants
-  for bad in ["let a = io.arg 0;", "let b = io.create name 0 (vec.len name);",
-              "let a = io.open_append name 0 (vec.len name);",
-              "let c = io.remove name;", "let d = process_write 1 65;", "let e = io.sync file;",
-              "let w = io.write_file file name 0 (vec.len name);"] do
-    denied (← change src "    io.read_all file\n" ("    " ++ bad ++ "\n    io.read_all file\n"))
+  denied (← change src "let scanned = task.result(u);"
+    "let busy = vec.set(name, 0, 1); let scanned = task.result(u);") "TASK_BUSY" grants
+  for bad in ["let a = io.arg(0);", "let b = io.create(name, 0, vec.len(name));",
+              "let a = io.open_append(name, 0, vec.len(name));",
+              "let c = io.remove(name);", "let d = process_write(1, 65);", "let e = io.sync(file);",
+              "let w = io.write_file(file, name, 0, vec.len(name));"] do
+    denied (← change src "    io.read_all(file)\n" ("    " ++ bad ++ "\n    io.read_all(file)\n"))
       "TASK_CAPABILITY" grants
 
 -- 每条线程独立记录当前流和 fgetc 调用次数。两个打开成功的任务须在首次读取前会合。

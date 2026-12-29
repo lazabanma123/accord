@@ -11,57 +11,57 @@ import std.collections.vec;
 struct Row { a: i32, b: u32, c: f64, d: i32, e: i64, f: i32, g: i32 }
 impl Copy for Row {}
 
-fn exercise = () -> Result i32 AllocError {
-    let rows = vec.try_new Row 1 |?;
-    let first = Row (-2147483648) 4294967295 (-0.0) (-1) (-7) 3 42;
-    let n = vec.try_push rows first |?;
-    let saved = vec.get rows 0;
-    let second = Row 0 1 1.5 2 (-9223372036854775808) 4 5;
-    if vec.set rows 0 second == false { return Ok 1; }
-    let latest = vec.get rows 0;
-    let popped = vec.pop rows;
+fn exercise = () -> Result(i32, AllocError) {
+    let rows = vec.try_new(Row, 1).try!();
+    let first = Row(-2147483648, 4294967295, -0.0, -1, -7, 3, 42);
+    let n = vec.try_push(rows, first).try!();
+    let saved = vec.get(rows, 0);
+    let second = Row(0, 1, 1.5, 2, -9223372036854775808, 4, 5);
+    if vec.set(rows, 0, second) == false { return Ok(1); }
+    let latest = vec.get(rows, 0);
+    let popped = vec.pop(rows);
     match popped {
-        Some v => { if v.g != 5 { return Ok 2; } }
-        None => { return Ok 3; }
+        Some(v) => { if v.g != 5 { return Ok(2); } }
+        None => { return Ok(3); }
     }
     match latest {
-        Some v => {
-            if v.c != 1.5 { return Ok 4; }
-            if v.e != (-9223372036854775808) { return Ok 5; }
+        Some(v) => {
+            if v.c != 1.5 { return Ok(4); }
+            if v.e != (-9223372036854775808) { return Ok(5); }
         }
-        None => { return Ok 6; }
+        None => { return Ok(6); }
     }
     match saved {
-        Some v => {
-            if v.a != (-2147483648) { return Ok 7; }
-            if v.b != 4294967295 { return Ok 8; }
-            if f64_to_bits v.c != 0x8000000000000000 { return Ok 9; }
-            if v.d != (-1) { return Ok 10; }
-            if v.e != (-7) { return Ok 11; }
-            if v.f != 3 { return Ok 12; }
-            return Ok v.g;
+        Some(v) => {
+            if v.a != (-2147483648) { return Ok(7); }
+            if v.b != 4294967295 { return Ok(8); }
+            if f64_to_bits(v.c) != 0x8000000000000000 { return Ok(9); }
+            if v.d != (-1) { return Ok(10); }
+            if v.e != (-7) { return Ok(11); }
+            if v.f != 3 { return Ok(12); }
+            return Ok(v.g);
         }
-        None => { return Ok 13; }
+        None => { return Ok(13); }
     }
 }
 
 fn run_test = () -> i32 {
-    let result = exercise ();
-    match result { Ok n => { return n; } Err _ => { return -1; } }
+    let result = exercise();
+    match result { Ok(n) => { return n; } Err(_) => { return -1; } }
 }
 "#
 
-private def serialSrc := program ++ "fn main = () -> i32 { run_test () }"
+private def serialSrc := program ++ "fn main = () -> i32 { run_test() }"
 
 private def taskSrc := "import std.concurrency.task;\n" ++ program ++ r#"
-fn plus = a: i32 -> i32 { add a 1 }
+fn plus = a: i32 -> i32 { add(a, 1) }
 
 fn main = () -> i32 {
-    let seed = heap.new 41;
-    let job = spawn plus seed;
-    let answer = result job;
+    let seed = heap.new(41);
+    let job = spawn(plus, seed);
+    let answer = result(job);
     if answer != 42 { return 1; }
-    run_test ()
+    run_test()
 }
 "#
 

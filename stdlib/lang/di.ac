@@ -3,26 +3,26 @@ import std.lang.reflect;
 // 为后续普通函数加入一项写回依赖。main 提供实际绑定，前面的声明保持原样。
 fn inject = dep: Identifier -> T: Type -> source: Decls -> Decls {
     let names = quote {};
-    for item in declarations_of source {
+    for item in declarations_of(source) {
         match item {
-            Function f => {
-                if name_is f.name (quote { main }) {} else {
+            Function(f) => {
+                if name_is(f.name, quote { main }) {} else {
                     let name = f.name;
                     names = quote { #names #name };
                 }
             }
-            Other _ => {}
+            Other(_) => {}
         }
     }
     let out = quote {};
-    for item in declarations_of source {
+    for item in declarations_of(source) {
         match item {
-            Function f => {
+            Function(f) => {
                 let head = f.head;
                 let params = f.params;
                 let result = f.result;
-                let body = prepend_calls f.raw names dep;
-                if name_is f.name (quote { main }) {} else {
+                let body = prepend_calls(f.raw, names, dep);
+                if name_is(f.name, quote { main }) {} else {
                     if f.empty {
                         params = quote { #dep: mut #T };
                     } else {
@@ -31,7 +31,7 @@ fn inject = dep: Identifier -> T: Type -> source: Decls -> Decls {
                 }
                 out = quote { #out #head #params -> #result #body };
             }
-            Other raw => { out = quote { #out #raw }; }
+            Other(raw) => { out = quote { #out #raw }; }
         }
     }
     out

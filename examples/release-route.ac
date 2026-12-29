@@ -1,34 +1,34 @@
 import std.core.result;
 
-extern "C" fn handoff: (move Owned i32) -> () with Audio mock consume;
+extern "C" fn handoff: (move Owned(i32)) -> () with Audio mock consume;
 
-struct Pool { data: Owned i32, count: i32 }
-struct Pass { item: Owned i32 }
+struct Pool { data: Owned(i32), count: i32 }
+struct Pass { item: Owned(i32) }
 
-fn issue = p: mut Pool -> Result Pass i32 {
+fn issue = p: mut Pool -> Result(Pass, i32) {
     p.count = 1;
-    let t = Pass (heap.new 7);
-    Ok t
+    let t = Pass(heap.new(7));
+    Ok(t)
 }
 
 fn settle = (p: mut Pool, h: Pass) -> () {
-    let Pass item = h;
-    handoff item;
+    let Pass(item) = h;
+    handoff(item);
     p.count = 0;
     ()
 }
 
 fn sample = p: mut Pool -> i32 {
-    let made = issue p;
+    let made = issue(p);
     match made {
-        Ok h => { let other = h; }
-        Err _ => { return -1; }
+        Ok(h) => { let other = h; }
+        Err(_) => { return -1; }
     }
     p.count
 }
 
 fn main = () -> i32 {
-    let data = heap.new 35;
-    let p = Pool data 0;
-    sample p
+    let data = heap.new(35);
+    let p = Pool(data, 0);
+    sample(p)
 }

@@ -1,19 +1,19 @@
 import std.collections.vec;
 
 // [start, stop) 必须完整包含每个 UTF-8 标量值。区间外的字节不参与判断。
-pub fn utf8.valid = (data: ref Vec u8, start: usize, stop: usize) -> Bool {
+pub fn utf8.valid = (data: ref Vec(u8), start: usize, stop: usize) -> Bool {
     if start > stop { return false; }
-    if stop > vec.len data { return false; }
+    if stop > vec.len(data) { return false; }
     let i = start;
     let left: usize = 0;
     let lo: u8 = 0x80;
     let hi: u8 = 0xbf;
     while i < stop {
-        let next = vec.get data i;
+        let next = vec.get(data, i);
         i = i + 1;
         match next {
             None => { return false; }
-            Some b => {
+            Some(b) => {
                 if left > 0 {
                     if b < lo { return false; }
                     if b > hi { return false; }

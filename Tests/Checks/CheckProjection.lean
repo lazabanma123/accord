@@ -156,9 +156,9 @@ private def runtimeSample (src : SourceText) (name : String) : IO Unit := do
     -- 额外对照：显式传参和 Iteration 28 的两项注入必须给出同一条轨迹。
     let some (_,header) := src.header | throw (IO.userError "missing runtime definitions")
     let body := (src.body.replace "tracer: mut GcRuntime -> counts: mut RcRuntime -> " "").replace
-      "combine tracer counts 35" "combine 35"
+      "combine(tracer, counts, 35)" "combine(35)"
     let injected := "import std.lang.di;\n" ++ header ++
-      "\ninject! (counts,RcRuntime); inject! (tracer,GcRuntime);\n" ++ body
+      "\ninject!(counts,RcRuntime); inject!(tracer,GcRuntime);\n" ++ body
     let .ok generated := checkSource injected | throw (IO.userError "runtime injection failed")
     unless primitiveOnly generated && (interpret generated true 1000000 (some limit)).toOption == some out do
       throw (IO.userError "injected runtime differs from explicit handoff")
@@ -244,5 +244,5 @@ def main : IO Unit := do
         probes := probes + 1
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"checked={accepted} rejected={rejected} procedures={tally.total} direct={tally.direct} returns={tally.returns} loops={tally.loops} replay={tally.replay} probes={probes}"
-  unless accepted == 85 && rejected == 41 && probes == 15 && tally.seen.length == 30 do
+  unless accepted == 86 && rejected == 41 && probes == 15 && tally.seen.length == 30 do
     throw (IO.userError "样例覆盖变化，请与 CheckC11 的清单核对")

@@ -19,7 +19,7 @@ private def emit (dir : FilePath) : IO Unit := do
       throw (IO.userError "私有函数 draw 泄漏到头文件")
     IO.FS.writeFile (dir / file) out.stdout
     for (code,source) in [
-        ("EXPORT","pub fn bad = p: Owned i32 -> () { () }"),
+        ("EXPORT","pub fn bad = p: Owned(i32) -> () { () }"),
         ("ACCESS","repr(C) struct P { x: u8 }\nimpl Copy for P {}\n" ++
           "pub fn bad = p: ref P -> () { p.x = 1; () }")] do
       let path := dir / "bad.ac"
@@ -105,29 +105,29 @@ private def checkBytes (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun dir
       unless bad.exitCode == 1 && bad.stdout.isEmpty && bad.stderr.contains code do
         throw (IO.userError s!"{mode} 应拒绝 {code} 且无产物，得到 {bad.exitCode} {bad.stderr}")
     reject fixture #[] "CAPABILITY"
-    let seen := "pub fn size = x: ref ByteView -> usize { bytes_len x }"
+    let seen := "pub fn size = x: ref ByteView -> usize { bytes_len(x) }"
     let source := dir / "probe.ac"
     IO.FS.writeFile source ("import std.platform.bytes;\n" ++ seen)
     let plain ← cli mode source
     unless plain.exitCode == 0 && !plain.stdout.contains "accord_host_" do
       throw (IO.userError s!"{mode} 纯字节入口不需要宿主回调 {plain.stderr}")
     for (code,body) in [
-        ("BYTE_VIEW","pub fn bad = x: ByteView -> usize { bytes_len x }"),
+        ("BYTE_VIEW","pub fn bad = x: ByteView -> usize { bytes_len(x) }"),
         ("BYTE_VIEW","pub fn bad = x: mut ByteView -> ByteView { x }"),
         ("BYTE_VIEW","struct Saved { field: ByteView }\n" ++ seen),
-        ("BYTE_VIEW","enum Saved { Some ByteView, None }\n" ++ seen),
+        ("BYTE_VIEW","enum Saved { Some(ByteView), None }\n" ++ seen),
         ("BYTE_VIEW","extern \"C\" fn forge: () -> ByteView;\n" ++ seen),
         ("BYTE_VIEW","extern \"C\" fn save: (writeback ByteView) -> () with ByteVisit;\n" ++ seen),
         ("BYTE_VIEW","extern \"C\" fn save: (shared ByteView, usize, usize) -> () with IO;\n" ++ seen),
-        ("ACCESS","pub fn bad = x: ref ByteView -> () { bytes_set x 0 42; () }"),
-        ("COPY","pub fn bad = x: mut ByteView -> usize { let y = clone x; bytes_len y }"),
-        ("BALANCE","pub fn bad = x: mut ByteView -> usize { let y = x; bytes_len y }"),
-        ("ARITY","fn f = x: mut ByteView -> i: usize -> usize { bytes_get x i }\n" ++
-          "pub fn bad = x: mut ByteView -> (usize -> usize) { f x }"),
+        ("ACCESS","pub fn bad = x: ref ByteView -> () { bytes_set(x, 0, 42); () }"),
+        ("COPY","pub fn bad = x: mut ByteView -> usize { let y = clone(x); bytes_len(y) }"),
+        ("BALANCE","pub fn bad = x: mut ByteView -> usize { let y = x; bytes_len(y) }"),
+        ("ARITY","fn f = x: mut ByteView -> i: usize -> usize { bytes_get(x, i) }\n" ++
+          "pub fn bad = x: mut ByteView -> (usize -> usize) { f(x) }"),
         ("EXPORT","extern \"C\" fn leak: (usize) -> () with ByteVisit;\n" ++
           "extern \"C\" fn cb: (writeback ByteView, usize, usize) -> () with ByteVisit;\n" ++
-          "fn helper = x: mut ByteView -> () { cb x 0 1; leak (bytes_address x); () }\n" ++
-          "pub fn bad = x: mut ByteView -> () { helper x; () }")] do
+          "fn helper = x: mut ByteView -> () { cb(x, 0, 1); leak(bytes_address(x)); () }\n" ++
+          "pub fn bad = x: mut ByteView -> () { helper(x); () }")] do
       IO.FS.writeFile source ("import std.platform.bytes;\n" ++ body)
       reject source flags code
     let out ← cli mode fixture flags

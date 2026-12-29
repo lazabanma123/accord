@@ -1,14 +1,14 @@
 import std.concurrency.parallel;
 
 fn inspect = v: i32 -> i32 { v + 1 }
-task_pair! (Pair, launch, gather, inspect, inspect, add);
+task_pair!(Pair, launch, gather, inspect, inspect, add);
 
 fn main = () -> i32 {
-    let source = heap.new 20;
-    let jobs = launch source;
-    let Pair first second = jobs;
-    let n = result first;
+    let source = heap.new(20);
+    let jobs = launch(source);
+    let Pair(first, second) = jobs;
+    let n = result(first);
     // 第二个任务仍借读 source，应静态拒绝。
-    source.write n;
-    result second
+    source.write(n);
+    result(second)
 }

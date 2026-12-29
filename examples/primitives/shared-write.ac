@@ -1,10 +1,10 @@
 // 反例。给两个生产者共享的槽，不能直接当成可写的原子槽。
-fn publish = slot: ref Owned i32 -> n: i32 -> () {
-    slot.write n;
+fn publish = slot: ref Owned(i32) -> n: i32 -> () {
+    slot.write(n);
     ()
 }
 fn main = () -> i32 {
-    let slot = heap.new 0;
-    publish slot 42;
-    slot.read ()
+    let slot = heap.new(0);
+    publish(slot, 42);
+    slot.read()
 }

@@ -31,10 +31,10 @@ fn add = x: i32 -> y: i32 -> i32 {
 }
 
 fn main = () -> i32 {
-    let a = heap.new 7;
+    let a = heap.new(7);
     let b = a;
-    b.write (add (b.read ()) 35);
-    b.read ()
+    b.write(add(b.read(), 35));
+    b.read()
 }
 ```
 
@@ -57,8 +57,8 @@ F heap
 
 | 源文件 | 在文件头导入 | 绑定模块 |
 | --- | --- | --- |
-| `stdlib/collections/vec.ac` | `import std.collections.vec;` | `let v = import! std.collections.vec;` |
-| `src/math/digits.ac` | `import math.digits;` | `let d = import! math.digits;` |
+| `stdlib/collections/vec.ac` | `import std.collections.vec;` | `let v = import!(std.collections.vec);` |
+| `src/math/digits.ac` | `import math.digits;` | `let d = import!(math.digits);` |
 
 在[入口](../../examples/imports/src/main.ac)和其他 `.ac` 文件开头写 `import math.digits;`，从同一个源码根加载 [math/digits.ac](../../examples/imports/src/math/digits.ac)。源码根按[目录源码前缀](#目录源码前缀)的规则从入口确定。路径由点分隔的标识符组成，`std.*` 保留给内置标准库。解析实际路径后仍须在根内，不能跨入另一个项目。
 
@@ -67,7 +67,7 @@ F heap
 - 多条依赖路径到达同一个模块只加载一次。同文件重复写同一条开放导入 `import`、循环导入、两个模块路径指向同一实际文件都会报错。仅用开放导入时沿用共用顶层名字表的规则，跨文件同名声明即使私有也会冲突。
 - 每个文件分别选前缀并展开 L2 宏。一个模块导入的宏不改变另一个文件的语法。前缀里的普通声明会随每个文件各插入一次，共享实现应移入独立模块。前缀导入同目录模块时应留意该模块也会继承前缀，可能形成自导入。
 
-用 `let m = import! math.full;` 把模块绑定到文件、函数或块中，只通过 `m.add` 等限定名访问公开成员。不同的绑定模块可以各有同名函数和私有辅助函数。同一路径可取多个别名。可以写 `let a = m;` 或 `let plus = m.add;`。标准库也支持 `let s = import! std; let i = s.numeric.int;`。单独的目录不能充当普通模块。旧短路径须改为[目录中的完整路径](../../stdlib/README.md)。函数名保持不变，例如导入 `std.collections.vec` 后仍写 `vec.len xs`。
+用 `let m = import!(math.full);` 把模块绑定到文件、函数或块中，只通过 `m.add` 等限定名访问公开成员。不同的绑定模块可以各有同名函数和私有辅助函数。同一路径可取多个别名。可以写 `let a = m;` 或 `let plus = m.add;`。标准库也支持 `let s = import!(std); let i = s.numeric.int;`。单独的目录不能充当普通模块。旧短路径须改为[目录中的完整路径](../../stdlib/README.md)。函数名保持不变，例如导入 `std.collections.vec` 后仍写 `vec.len(xs)`。
 
 参数 `m: Module` 只在编译期使用。调用时一次给齐实参，编译器按模板和模块路径组合生成函数，别名复用同一实例。实例数受 `--l2-instances` 限制。运行时不能传递、储存或返回模块。见[按模块选择加法](../../examples/module-values/src/main.ac)。
 
@@ -94,9 +94,9 @@ lake exe accord --trace examples/modules/src/main.ac
 import std.numeric.int;
 
 fn main = () -> i32 {
-    let r = checked_add 7 35;
+    let r = checked_add(7, 35);
     match r {
-        Sum x => { return x; }
+        Sum(x) => { return x; }
         Overflow => { return 0; }
     }
 }
@@ -110,10 +110,10 @@ fn main = () -> i32 {
 - [双任务与分段并行](parallel.md)。`std.concurrency.parallel` 将任务组成一对并按输入顺序汇总。
 - [三角函数与数值转换](math89.md)。`std.numeric.math` 和 `std.numeric.num` 提供有限范围的三角函数、取整、转换和 binary32 舍入。
 - [std.numeric.math](../../stdlib/numeric/math.ac) 提供 `math.abs`、`math.floor`、`math.sqrt`、`math.atan2`、`math.tan_reduced`、`math.exp` 和 `math.log`。这些纯标量函数可在工作线程使用。近似函数不保证正确舍入。`math.tan_reduced` 的输入为绝对值不超过 `1.0471975511965979` 的弧度，超出范围返回 NaN。见[工作线程示例](../../Tests/fixtures/math-task.ac)和[浮点误差对照](../../Tests/Checks/CheckMath.lean)。
-- [std.numeric.int](../../stdlib/numeric/int.ac) 的 `checked_add` 接受两个 `i32`，返回 `CheckedI32`。溢出得到 `Overflow`，成功得到 `Sum n`。调用者要在取值时覆盖两种结果。
-- [std.memory.mem](../../stdlib/memory/mem.ac) 的 `let old = exchange a b;` 接受两个已绑定的 `Owned i32`。b 移入 a，原对象交给 old。此后原名 b 失效。`exchange a a` 报 `ALIAS`。要[交换两个对象](../../examples/mut-swap.ac)，可以写 `b = exchange a b;`，在同一条语句中补齐 b。见[组合示例](../../examples/stdlib.ac)。
-- [std.core.option](../../stdlib/core/option.ac) 提供 `Option T`，用 `Some` 或 `None` 表达有值与无值。
-- [std.core.result](../../stdlib/core/result.ac) 提供 `Result T E`，用 `Ok` 和 `Err` 分别交付成功值与错误值。见[两条路径归还同一个堆对象](../../examples/result.ac)。
+- [std.numeric.int](../../stdlib/numeric/int.ac) 的 `checked_add` 接受两个 `i32`，返回 `CheckedI32`。溢出得到 `Overflow`，成功得到 `Sum(n)`。调用者要在取值时覆盖两种结果。
+- [std.memory.mem](../../stdlib/memory/mem.ac) 的 `let old = exchange(a, b);` 接受两个已绑定的 `Owned(i32)`。b 移入 a，原对象交给 old。此后原名 b 失效。`exchange(a, a)` 报 `ALIAS`。要[交换两个对象](../../examples/mut-swap.ac)，可以写 `b = exchange(a, b);`，在同一条语句中补齐 b。见[组合示例](../../examples/stdlib.ac)。
+- [std.core.option](../../stdlib/core/option.ac) 提供 `Option(T)`，用 `Some` 或 `None` 表达有值与无值。
+- [std.core.result](../../stdlib/core/result.ac) 提供 `Result(T, E)`，用 `Ok` 和 `Err` 分别交付成功值与错误值。见[两条路径归还同一个堆对象](../../examples/result.ac)。
 - [std.memory.alloc](../../stdlib/memory/alloc.ac) 提供 `Allocator` 和 `HeapAlloc`，并导入 std.core.result。
 - [std.core.release](../../stdlib/core/release.ac) 允许结构体实现[自动清理](#自动清理)。
 - [std.runtime.identity](../../stdlib/runtime/identity.ac) 提供 `runtime_id`。可能互传句柄的池要共用同一个递增编号源。
@@ -122,7 +122,7 @@ fn main = () -> i32 {
 - [std.experiments.collections.slotmap](../../stdlib/experiments/collections/slotmap.ac) 和 [std.experiments.collections.graph](../../stdlib/experiments/collections/graph.ac) 提供可重用的槽位和[图与节点 ID](#图与节点-id)。
 - [std.lang.reflect](../../stdlib/lang/reflect.ac) 与 [std.lang.oop](../../stdlib/lang/oop.ac) 提供[编译期反射、派生和方法转发](#l2-声明生成器)。
 - [std.concurrency.task](../../stdlib/concurrency/task.ac) 提供任务句柄、启动和等待。[std.experiments.concurrency.par](../../stdlib/experiments/concurrency/par.ac) 生成两个任务共享输入的普通函数，见[任务与等待](#任务与等待)。
-- [std.collections.vec](../../stdlib/collections/vec.ac) 提供可扩容的 `Vec T`，见[动态向量](#动态向量)。
+- [std.collections.vec](../../stdlib/collections/vec.ac) 提供可扩容的 `Vec(T)`，见[动态向量](#动态向量)。
 - [std.memory.arena](../../stdlib/memory/arena.ac) 导入 `std.memory.owned`，提供固定容量的 `Arena` 和 `arena.try_new`。见[父子一同返回](../../examples/arena.ac)。
 - [std.memory.owned](../../stdlib/memory/owned.ac) 导入 std.memory.alloc，提供[可失败的构造函数](#分配与初始化) `try_new`。
 
@@ -132,29 +132,29 @@ fn main = () -> i32 {
 
 [SICP 求值器实验](../../examples/SICP.md)用普通函数表示 Lisp 的表、闭包和环境。同一份 eval/apply 分别在 L1 与 L2 运行，另有一份用 Lisp 表达的一元求值器。
 
-[接口示例](../../examples/specialize.ac)为 `Owned i32` 选中一个会写回的实现。同一份源码中的 `score x` 两次调用共用一个对象，读到 21 和 22。接口、实现与调用者都要提供匹配的权限。`impl` 的形参修饰必须与接口一致。
+[接口示例](../../examples/specialize.ac)为 `Owned(i32)` 选中一个会写回的实现。同一份源码中的 `score(x)` 两次调用共用一个对象，读到 21 和 22。接口、实现与调用者都要提供匹配的权限。`impl` 的形参修饰必须与接口一致。
 
 ```accord
 import std.lang.contract;
 
 interface Score { fn score: mut Self -> i32; }
-impl Score for Owned i32 {
-    fn score = x: mut Owned i32 -> i32 { x.write (add (x.read ()) 1); x.read () }
+impl Score for Owned(i32) {
+    fn score = x: mut Owned(i32) -> i32 { x.write(add(x.read(), 1)); x.read() }
 }
-pub fn twice = x: mut T -> i32 restrict! Score T {
-    let a = score x;
-    let b = score x;
-    add a b
+pub fn twice = x: mut T -> i32 restrict!(Score, T) {
+    let a = score(x);
+    let b = score(x);
+    add(a, b)
 }
 ```
 
-- 函数可以省略由值参数确定的类型形参。例如 `fn id = x: T -> T { x }` 可以直接调用 `id 42`。当前原型把入参类型中未声明的单个大写字母当作类型变量。同模块已声明的结构体和枚举优先。较长的变量名可以通过接口约束或显式类型形参引入。
-- L2 先匹配 `Vec T`、`Result T E`、`Option (Owned T)` 等数据类型，再用裸形参补齐其余变量。每个变量必须对应同一种类型。数字字面量按特化后的形参类型检查。只出现在返回值里的类型仍须显式声明和传入，类型构造器参数也保留显式写法。
-- 当前原型在调用点给齐特化所需的各组实参。可以从以 `Self` 为第一参数的方法调用推导简单约束。接口重名、重复实现、签名不符、缺失实现和歧义都须处理。复杂约束请写 `restrict! Score T`。也可写显式类型参数，如 `fn id = T: Type -> x: T -> T { x }` 与 `id i32 42`。
+- 函数可以省略由值参数确定的类型形参。例如 `fn id = x: T -> T { x }` 可以直接调用 `id(42)`。当前原型把入参类型中未声明的单个大写字母当作类型变量。同模块已声明的结构体和枚举优先。较长的变量名可以通过接口约束或显式类型形参引入。
+- L2 先匹配 `Vec(T)`、`Result(T, E)`、`Option(Owned(T))` 等数据类型，再用裸形参补齐其余变量。每个变量必须对应同一种类型。数字字面量按特化后的形参类型检查。只出现在返回值里的类型仍须显式声明和传入，类型构造器参数也保留显式写法。
+- 当前原型在调用点给齐特化所需的各组实参。可以从以 `Self` 为第一参数的方法调用推导简单约束。接口重名、重复实现、签名不符、缺失实现和歧义都须处理。复杂约束请写 `restrict!(Score, T)`。也可写显式类型参数，如 `fn id = T: Type -> x: T -> T { x }` 与 `id(i32, 42)`。
 - [高阶类型示例](../../examples/hkt.ac)把 `Both` 与 `Left` 作为不同的 `Type -> Type` 实参。两者在 i32 上都用已有的具体 Pair 结构，分别更新两个字段或仅左侧字段。经高阶形参传递时仍只接受这种一元构造器对 i32 的应用。类型实参在进入普通调用前消去。实例先登记再处理函数体，相同的递归实例可以回到已登记的过程。
-- [语法展开](../../Accord/Frontend/Syntax.lean)使用 `fn sq = x: Expr -> Expr { quote { mul #x #x } }` 和 `sq! (tick c)`。调用参数按语法插入，tick 会执行两次。若只想执行一次，先用 let 绑定值。Stmt 插入时带独立作用域，Decl 生成一项声明，Decls 可以生成多项。[生成实现的例子](../../examples/generated.ac)先展开再选择实现。每次展开给模板中的单名 let 分配独立名字。暂不支持完整的定义处名字解析、跨模块卫生、导出模板或任意代码操作语法树。同名的普通 Expr 结构可以单独使用，与语法模板同时声明时拒绝。
-- [静态长度示例](../../examples/staging.ac)在 `let A = make_array n` 需要长度，会沿直接调用回溯到 `let n = bump 31`。编译期解释 bump 一次，把整数结果带回生成物。L2 用 `Array i32 n` 和 `array_len A` 检验静态长度。该布局求值路径只传递整数。无法确认写回或分支后的值时保守拒绝。L2 辅助函数限可独立检查的普通函数，允许自身的循环、递归和临时堆。L2 不允许执行外部调用，L1 的授权不会传给编译器。
-- L1 的 [`Array u8 4096`](../../Tests/fixtures/arrays.ac) 是定长整数数组。用 `array_repeat` 初始化，`array_get` 读取，`array_set` 返回写入后的数组。下标可以用十六进制字面量，读取的整数可直接参与[位运算](../../Tests/fixtures/bits/chip8.ac)。
+- [语法展开](../../Accord/Frontend/Syntax.lean)使用 `fn sq = x: Expr -> Expr { quote { mul(#x, #x) } }` 和 `sq!(tick(c))`。调用参数按语法插入，tick 会执行两次。若只想执行一次，先用 let 绑定值。Stmt 插入时带独立作用域，Decl 生成一项声明，Decls 可以生成多项。[生成实现的例子](../../examples/generated.ac)先展开再选择实现。每次展开给模板中的单名 let 分配独立名字。暂不支持完整的定义处名字解析、跨模块卫生、导出模板或任意代码操作语法树。同名的普通 Expr 结构可以单独使用，与语法模板同时声明时拒绝。
+- [静态长度示例](../../examples/staging.ac)在 `let A = make_array(n)` 需要长度，会沿直接调用回溯到 `let n = bump(31)`。编译期解释 bump 一次，把整数结果带回生成物。L2 用 `Array(i32, n)` 和 `array_len(A)` 检验静态长度。该布局求值路径只传递整数。无法确认写回或分支后的值时保守拒绝。L2 辅助函数限可独立检查的普通函数，允许自身的循环、递归和临时堆。L2 不允许执行外部调用，L1 的授权不会传给编译器。
+- L1 的 [`Array(u8, 4096)`](../../Tests/fixtures/arrays.ac) 是定长整数数组。用 `array_repeat` 初始化，`array_get` 读取，`array_set` 返回写入后的数组。下标可以用十六进制字面量，读取的整数可直接参与[位运算](../../Tests/fixtures/bits/chip8.ac)。
 - [检查入口](../../Accord/Frontend/Stage.lean)将具体程序交给既有的调用、所有权和投影检查。`--check` 和 `--api` 都会执行所需的 L2 计算，运行期的 main 只在执行模式调用。
 
 ```sh
@@ -165,45 +165,56 @@ lake env lean --run Main.lean --l2-steps 100000 --l2-heap 1 --l2-instances 1 --h
 
 ### 类型函数与类型查询
 
-`Type` 是 L2 保留字。普通函数的参数、返回值和局部标注里可以写类型函数调用。用类型函数选择表示方式，用 `restrict! Copy T` 限制合法输入。
+`Type` 是 L2 保留字。普通函数的参数、返回值和局部标注里可以写类型函数调用。用类型函数选择表示方式，用 `restrict!(Copy, T)` 限制合法输入。
 
 ```accord
 fn Container = T: Type -> Type {
-    if implements T Copy { return T; }
-    return Owned T;
+    if implements(T, Copy) { return T; }
+    return Owned(T);
 }
 
-fn pass = x: Container T -> Container T { x }
+fn pass = x: Container(T) -> Container(T) { x }
 ```
 
-[完整程序](../../examples/type-flow.ac)中，传入 `i32` 得到 `i32`，传入 `Owned Frame` 得到 `Owned Frame`。后者推得 `T = Frame`。这只决定签名，调用者仍须自行构造实参。类型函数不会隐式分配内存。
+[完整程序](../../examples/type-flow.ac)中，传入 `i32` 得到 `i32`，传入 `Owned(Frame)` 得到 `Owned(Frame)`。后者推得 `T = Frame`。这只决定签名，调用者仍须自行构造实参。类型函数不会隐式分配内存。
 
-- 私有类型函数接收一个或多个 `Type`，支持类型绑定、数据类型应用、嵌套类型函数和有返回值的条件分支。条件可以使用 `implements T Copy`、`equal T i32` 及 `not`、`and`、`or`。不同结构体即使字段相同也不相等。别名保留原类型身份，泛型数据还比较每个实参。
-- 可以写 `let A = type_of (heap.new 42);`，随后用 `A` 标注一个 `Owned i32`。也可把 `type_of x` 传到显式类型参数位置。查询需要表达式本身能确定类型，检查名字、类型和可用性，运行时不执行表达式。已移交的名字和缺少上下文的 `None` 都会被拒绝。空结构体名也能构造值，取类型时用 `let A: Type = Empty;`。
-- `keep None n` 中，若形参为 `Option T`、`T`，后面的 `n` 能为 `None` 提供类型。绑定标注、赋值目标和函数返回类型也能为直接调用补足信息。没有依据时不会从后续语句猜测。两个分支即使产生相同布局，也可能对应不同的类型参数，见[歧义反例](../../examples/invalid/ambiguous-type.ac)。
+- 私有类型函数接收一个或多个 `Type`，支持类型绑定、数据类型应用、嵌套类型函数和有返回值的条件分支。条件可以使用 `implements(T, Copy)`、`equal(T, i32)` 及 `not`、`and`、`or`。不同结构体即使字段相同也不相等。别名保留原类型身份，泛型数据还比较每个实参。
+- 可以写 `let A = type_of(heap.new(42));`，随后用 `A` 标注一个 `Owned(i32)`。也可把 `type_of(x)` 传到显式类型参数位置。查询需要表达式本身能确定类型，检查名字、类型和可用性，运行时不执行表达式。已移交的名字和缺少上下文的 `None` 都会被拒绝。空结构体可以用 `Empty()` 构造，取类型时用 `let A: Type = Empty;`。
+- `keep(None, n)` 中，若形参为 `Option(T)`、`T`，后面的 `n` 能为 `None` 提供类型。绑定标注、赋值目标和函数返回类型也能为直接调用补足信息。没有依据时不会从后续语句猜测。两个分支即使产生相同布局，也可能对应不同的类型参数，见[歧义反例](../../examples/invalid/ambiguous-type.ac)。
 - 当前只解释上述类型表达式子集。递归类型函数被拒绝，条件展开消耗 L2 步数。泛型数据声明的字段、任意 L2 过程和高阶类型构造器没有全部接入这条路径。带载荷的复合实参仍建议先单独绑定。
 
 
+### 后缀模板
+
+本地模板的第一个参数为 `Expr`、结果为 `Expr` 或 `Stmt` 时，可将第一个实参写在点号前。下面的 `main` 等价于直接返回 `plus!(add(38, 3), 1)`，结果为 42。
+
+```accord
+fn plus = x: Expr -> n: Expr -> Expr { quote { add(#x, #n) } }
+fn main = () -> i32 { add(38, 3).plus!(1) }
+```
+
+模板按语法插入接收者。若模板多次使用 `#x`，接收者也可能多次求值。需要保证只求值一次时先用 `let` 绑定。内置的 `.try!()` 有独立的[错误传播规则](#错误传播)。
+
 ### 声明与模块模板
 
-[示例前缀](../../examples/modules/src/default.ach)里的模板接收后续声明。`#source` 把它们插回生成的函数之后。对应的[主文件](../../examples/modules/src/main.ac)只写 `fn main = () -> i32 { square 6 }`。
+[示例前缀](../../examples/modules/src/default.ach)里的模板接收后续声明。`#source` 把它们插回生成的函数之后。对应的[主文件](../../examples/modules/src/main.ac)只写 `fn main = () -> i32 { square(6) }`。
 
 ```accord
 import std.lang.contract;
 
 fn provide_square = source: Decls -> Decls {
     quote {
-        pub fn square = x: i32 -> i32 requires! (x > 0) { mul x x }
+        pub fn square = x: i32 -> i32 requires!(x > 0) { mul(x, x) }
         #source
     }
 }
 
-provide_square!
+provide_square!();
 ```
 
-- 显式传入单条声明可以写 `fn expose = item: Decl -> Decl { quote { pub #item } }`，然后调用 `expose! (fn value = () -> i32 {42});`。`Decl` 只接受一条声明，`Decls` 可以接收多条。
-- 对只有一个 `Decls` 参数且返回 `Decls` 的模板，顶层 `name!` 或 `name!;` 使用余下的声明序列。已处理的导入、已收集的语法模板定义和调用之前的普通声明不包含在内。
-- 连续的 `first!; second!;` 依次处理同一段后续声明，second 接收 first 的输出。模板可用 `#source` 保留输入，也可替换整个片段。每次变换消耗 L2 展开次数和词元预算，最终程序仍须通过常规检查。
+- 显式传入单条声明可以写 `fn expose = item: Decl -> Decl { quote { pub #item } }`，然后调用 `expose!(fn value = () -> i32 {42});`。`Decl` 只接受一条声明，`Decls` 可以接收多条。
+- 对只有一个 `Decls` 参数且返回 `Decls` 的模板，顶层 `name!()` 或 `name!();` 使用余下的声明序列。已处理的导入、已收集的语法模板定义和调用之前的普通声明不包含在内。
+- 连续的 `first!(); second!();` 依次处理同一段后续声明，second 接收 first 的输出。模板可用 `#source` 保留输入，也可替换整个片段。每次变换消耗 L2 展开次数和词元预算，最终程序仍须通过常规检查。
 
 ## L2 声明生成器
 
@@ -212,95 +223,140 @@ import std.lang.reflect;
 import std.core.eq;
 
 struct Point { x: i32, y: i32 }
-derive! Copy Point;
-derive! Eq Point;
+derive!(Copy, Point);
+derive!(Eq, Point);
 ```
 
-[运行派生示例](../../examples/derive.ac)。`Copy` 生成普通空实现，字段必须能复制。`Eq` 遍历字段并生成逐项比较。可写 `derive! (Copy, Point);`，带类型实参时写 `derive! (Copy, Pair i32);`。类型反射的快照包含导入项和调用点之前的声明。
+[运行派生示例](../../examples/derive.ac)。`Copy` 生成普通空实现，字段必须能复制。`Eq` 遍历字段并生成逐项比较。带类型实参时写 `derive!(Copy, Pair(i32));`。类型反射的快照包含导入项和调用点之前的声明。
 
 [自定义生成器](../../examples/reflect.ac)的形参可用 `Type`、`Interface` 或 `Identifier`，返回 `Decl` 或 `Decls`。在顶层用 `!` 调用。`quote { ... }` 构造语法片段，`#name` 插入已绑定的名称、类型或片段。可以先拼出若干语句，再返回完整声明。返回的声明需重新通过普通检查。本阶段不执行目标程序的函数和 FFI。
 
 | 查询 | 可读内容 |
 | --- | --- |
-| `fields_of T` | 结构体的只读字段视图。用 `for f in fields_of T` 依次取得 `f.name`、`f.ty`。 |
-| `methods_of T` | 已匹配接口的只读方法视图。用 `for f in methods_of T` 取得 `name`、`owner`、`signature`、`result` 和 `unary`。 |
-| `implements T I` | 当前具体类型是否已有满足条件的实现。返回 Bool。 |
+| `fields_of(T)` | 结构体的只读字段视图。用 `for f in fields_of(T)` 依次取得 `f.name`、`f.ty`。 |
+| `methods_of(T)` | 已匹配接口的只读方法视图。用 `for f in methods_of(T)` 取得 `name`、`owner`、`signature`、`result` 和 `unary`。 |
+| `implements(T, I)` | 当前具体类型是否已有满足条件的实现。返回 Bool。 |
 
-视图有 `len`，用 `field_at view i` 或 `method_at view i` 访问，下标越界中止展开。模块变换还可遍历下文的声明视图。导入 `std.collections.vec` 后可在生成器中使用 `Vec Field`。只读句柄不能手工构造或传给 L1。宏生成的代码不能再次请求展开。
+视图有 `len`，用 `field_at(view, i)` 或 `method_at(view, i)` 访问，下标越界中止展开。模块变换还可遍历下文的声明视图。导入 `std.collections.vec` 后可在生成器中使用 `Vec(Field)`。只读句柄不能手工构造或传给 L1。宏生成的代码不能再次请求展开。
 
-[静态方法复用](../../examples/oop.ac)通过 `import std.lang.oop;` 同时获得反射能力。先提供 `Dog` 的 `base: Animal` 字段，再写 `inherit! (Dog, base, Age);`。已有的接口实现优先，其余方法通过该字段转发。当前仅支持单接收者、非函数返回值的静态转发。简单接收者可用 `d.greet ()` 调用 `greet d`。见[派生示例](../../examples/derive.ac)和[方法转发模板](../../stdlib/lang/oop.ac)。
+[静态方法复用](../../examples/oop.ac)通过 `import std.lang.oop;` 同时获得反射能力。先提供 `Dog` 的 `base: Animal` 字段，再写 `inherit!(Dog, base, Age);`。已有的接口实现优先，其余方法通过该字段转发。当前仅支持单接收者、非函数返回值的静态转发。[方法调用](#方法调用) `d.greet()` 等价于 `greet(d)`。见[派生示例](../../examples/derive.ac)和[方法转发模板](../../stdlib/lang/oop.ac)。
 
 ### 声明反射与依赖注入
 
-[std.lang.di](../../stdlib/lang/di.ac) 提供 `inject! (名字, 类型);`。在调用点之前定义依赖的类型。调用后面每个普通顶层函数都增加一个同名 `mut` 参数，只有 `main` 保留入口签名。调用处自动传入当前词法作用域里的同名绑定。缺少绑定、移交后继续使用或重复独占都要通过和手写参数相同的检查。
+[std.lang.di](../../stdlib/lang/di.ac) 提供 `inject!(name, T);`。在调用点之前定义依赖的类型。调用后面每个普通顶层函数都增加一个同名 `mut` 参数，只有 `main` 保留入口签名。调用处自动传入当前词法作用域里的同名绑定。缺少绑定、移交后继续使用或重复独占都要通过和手写参数相同的检查。
 
 ```accord
 import std.lang.di;
 
-inject! (base, i32);
+inject!(base, i32);
 
-fn plus = x: i32 -> i32 { add base x }
+fn plus = x: i32 -> i32 { add(base, x) }
 
 fn main = () -> i32 {
     let base = 35;
-    plus 7
+    plus(7)
 }
 ```
 
-这里的 `plus` 等价于 `fn plus = base: mut i32 -> x: i32 -> i32 { add base x }`，调用变为 `plus base 7`。公开函数的 API 摘要也会包含新增参数。把宏放进 `default.ach` 就能覆盖使用这份前缀的源码文件。带堆资源的[完整示例](../../examples/inject.ac)在两个作用域里分别提供计数器。
+这里的 `plus` 等价于 `fn plus = base: mut i32 -> x: i32 -> i32 { add(base, x) }`，调用变为 `plus(base, 7)`。公开函数的 API 摘要也会包含新增参数。把宏放进 `default.ach` 就能覆盖使用这份前缀的源码文件。带堆资源的[完整示例](../../examples/inject.ac)在两个作用域里分别提供计数器。
 
 作者也可以导入 `std.lang.reflect`，让生成器的最后一个参数为 `source: Decls`，返回 `Decls`。普通参数仍写在调用点，最后的声明序列由编译器补齐。连续的此类调用按书写顺序处理同一段后续源码。普通声明生成器调用应放在它们之前，词元模板先展开。
 
-- `for d in declarations_of source` 遍历声明。也可用 `decl_at view i` 读取第 i 项。
-- `match d` 可解构 `Function f` 或 `Other raw`。后者保留整段声明，包含结构体、枚举、接口、实现和外部声明等。
+- `for d in declarations_of(source)` 遍历声明。也可用 `decl_at(view, i)` 读取第 i 项。
+- `match d` 可解构 `Function(f)` 或 `Other(raw)`。后者保留整段声明，包含结构体、枚举、接口、实现和外部声明等。
 - 函数视图有 `name`、`empty`（零参数）、`raw`（整条声明）、`head`（含等号）、`params`、`result`（含契约）和 `body`（含花括号）。可以把字段绑定到局部变量，使用 `quote { #head #params -> #result #body }` 重建函数。
-- `name_is f.name (quote { main })` 比较名称。`prepend_calls f.raw names dep` 返回改写后的函数体。目标 `names` 是用 quote 拼出的空格分隔名称序列，`dep` 是待插入的标识符。改写只匹配直接调用，跳过被局部绑定遮蔽的函数。把选定函数直接当值传递时拒绝改写。
+- `name_is(f.name, quote { main })` 比较名称。`prepend_calls(f.raw, names, dep)` 返回改写后的函数体。目标 `names` 是用 quote 拼出的空格分隔名称序列，`dep` 是待插入的标识符。改写只匹配直接调用，跳过被局部绑定遮蔽的函数。把选定函数直接当值传递时拒绝改写。
 
 直线函数另有三种[只读视图](../../stdlib/lang/declarations.ac)，都可用 `for` 或下标读取。
 
-- `parameters_of f.raw` 提供未分组按值参数的 name 和 ty。用 `syntax_is` 比较两个片段的词元序列。
-- `statements_of f.body` 仅接收无标注 let 和返回。binding 是绑定名，返回语句的 binding 为空。result 指向最后一个计算步骤。
-- `expressions_of s` 按从左到右、先实参后调用的顺序提供 target、op 和 args。literal 表示整数，call 表示直接调用，两者都为假时为变量。args 中的名字来自此前的 target，无参调用保留 ()。这些是定型前的语法信息。生成器负责决定如何使用临时值，尤其要考虑 Move 和参数写回。
+- `parameters_of(f.raw)` 提供未分组按值参数的 name 和 ty。用 `syntax_is` 比较两个片段的词元序列。
+- `statements_of(f.body)` 仅接收无标注 let 和返回。binding 是绑定名，返回语句的 binding 为空。result 指向最后一个计算步骤。
+- `expressions_of(s)` 按从左到右、先实参后调用的顺序提供 target、op 和 args。literal 表示整数，call 表示直接调用，两者都为假时为变量。args 中的名字来自此前的 target，无参调用保留 ()。这些是定型前的语法信息。生成器负责决定如何使用临时值，尤其要考虑 Move 和参数写回。
 
 当前注入策略并不分析每个函数是否真正需要写权限。若全量注入导致多余的借用冲突，可以将无关声明移到宏之前或手写更精确的参数。见[计数器注入示例](../../examples/inject.ac)。
 
 ### 用模块宏管理整数对象
 
-[std.forbidden.gc](../../stdlib/forbidden/gc.ac) 提供实验性的整数对象管理。只导入模块不会启动收集。把 `summon_garbage_collector!;` 放在私有函数组前，提供 `program` 作为入口。
+[std.forbidden.gc](../../stdlib/forbidden/gc.ac) 提供实验性的整数对象管理。只导入模块不会启动收集。把 `summon_garbage_collector!();` 放在私有函数组前，提供 `program` 作为入口。
 
 ```accord
 import std.forbidden.gc;
 
-summon_garbage_collector!;
+summon_garbage_collector!();
 
-fn program = () -> i32 { add 40 2 }
+fn program = () -> i32 { add(40, 2) }
 ```
 
 宏生成 `main`，改写整数字面量和 `add`，并传递名为 `gc` 的池。`program` 返回后，生成的入口以返回值为唯一的根收集一次，读出结果后随作用域清理池。当前限于按值 `i32`、无标注 `let`、直接调用和末尾返回。请避免使用注入名 `gc`。见[可运行示例](../../examples/godhood.ac)和[入口与回收测试](../../Tests/Checks/CheckGodhood.lean)。
 
 ## 参数组与调用
 
-[groups.ac](../../examples/groups.ac) 和 [curry.ac](../../examples/curry.ac) 都返回 42。入口为 `fn main = () -> i32`。一组实参必须一次交齐，可以跨多个完整组连续应用。
+[groups.ac](../../examples/groups.ac)、[curry.ac](../../examples/curry.ac) 和 [calls.ac](../../examples/calls.ac) 都返回 42。入口为 `fn main = () -> i32`。调用写成 `f(a, b)`，括号内的逗号分隔实参。函数声明用 `->` 划分参数组。一次调用可以传入一组或多组完整的实参。
 
 ```accord
 fn add = x: i32 -> y: i32 -> i32 { x + y }
 fn pair = (x: i32, y: i32) -> i32 { x + y }
-fn offset = x: i32 -> (i32 -> i32) { add x }
+fn offset = x: i32 -> (i32 -> i32) { add(x) }
 fn main = () -> i32 {
-    let inc = add 1;
-    pair 1 2;
-    inc 41
+    let inc = add(1);
+    pair(1, 2);
+    inc(41)
 }
 ```
 
-- `add 1` 保存已求值的 1。调用 `inc 41` 才执行函数体。`pair 1` 缺少同组实参，报 `ARITY`。混合写法 `x: i32 -> (y: i32, z: i32) -> i32` 只允许在交接 x 以后暂停。
-- 形参具名，普通函数只写返回类型。返回或接收函数值时把函数类型括起来。当前原型用 `(i32, i32 -> i32)` 表示同组双参回调，`(i32 -> (i32 -> i32))` 表示可分两次应用，`(() -> i32)` 表示零参回调。没有汇编命名输出语法。
-- 零参调用写 `f ()`。空值写 `()`。负数实参写 `f (-1)`，`f -1` 仍按减法解析。嵌套调用加括号。
-- `f x;` 求值后丢弃结果，拒绝丢弃未完全应用的函数值。`return expr;` 和块尾无分号表达式都从函数返回。包括 `()` 在内，每条正常结束的路径都要返回值。支持递归、局部块、`if`、`else`、`while`、`break;`、`continue;` 和赋值。同层已移交的名字可以重新声明，内层可以遮蔽外层。
+- `add(1)` 保存已求值的 1。调用 `inc(41)` 才执行函数体。`add(1)(41)` 分两次调用，`add(1, 41)` 一次传入两组，结果相同。`pair(1)` 缺少同组实参，报 `ARITY`，即使写 `pair(1)(41)` 也一样。混合写法 `x: i32 -> (y: i32, z: i32) -> i32` 只允许在交接 x 以后暂停。
+- 形参具名，末尾的 `->` 后写返回类型。返回或接收函数值时把函数类型括起来。当前原型用 `(i32, i32 -> i32)` 表示同组双参回调，`(i32 -> (i32 -> i32))` 表示可分两次应用，`(() -> i32)` 表示零参回调。
+- `f` 取函数值，`f()` 调用零参函数。`()` 本身表示单位值，`Ok(())` 将它作为一个实参。`f(-1)` 传入负数，`f - 1` 表示减法。
+- `pair(inc(2), 39)` 先计算 `inc(2)`，再求第二个实参，最后调用 `pair`。同一套括号写法也用于类型应用 `Result((), E)`、构造 `Some(42)` 和宏调用 `derive!(Copy, Point)`。
+- `f(x);` 求值后丢弃结果，拒绝丢弃未完全应用的函数值。`return expr;` 和块尾无分号表达式都从函数返回。包括 `()` 在内，每条正常结束的路径都要返回值。支持递归、局部块、`if`、`else`、`while`、`break;`、`continue;` 和赋值。同层已移交的名字可以重新声明，内层可以遮蔽外层。
+
+旧版的空格调用和 `|?` 已移除。迁移宏时，`derive! Copy Point` 写成 `derive!(Copy, Point)`。迁移时要区分零参函数与带单位载荷的构造器。零参调用 `f ()` 写成 `f()`，构造 `Result((), E)` 的成功值 `Ok ()` 写成 `Ok(())`。具名形参仍不接受 `x: ()`。枚举的构造与匹配都写成 `Some(x)`，无载荷的 `None` 可以保留原样。错误传播的适用位置见[错误传播](#错误传播)。
+
+### 方法调用
+
+点号左边的值充当首个实参，后续调用接收上一步的结果。下面的 `x.plus(1)` 等价于 `plus(x, 1)`，整条链得到 42。
+
+```accord
+fn plus = x: i32 -> n: i32 -> i32 { x + n }
+fn twice = x: i32 -> i32 { x * 2 }
+
+fn main = () -> i32 {
+    let x = 19;
+    x.plus(1).twice().plus(2)
+}
+```
+
+这种写法不要求导入 `std.lang.oop`。已定义的限定名仍按原名解析，例如 `vec.len(xs)` 直接调用库函数。若方法要通过 `mut` 写回，请用可写的绑定作实参。
+
+[连续移交示例](../../Tests/fixtures/calls-owned.ac)中，`package(start()).bump().bump().take()` 只创建一份堆数据。对于带所有权的复合值，编译器会沿 `let` 绑定、返回值或独立调用语句最左侧的调用链保存中间结果。若把这种链嵌在其他实参或循环条件里，请先用 `let` 绑定中间结果。
+
+### 匿名函数
+
+表达式里的 `fn` 省去函数名和等号，参数组和返回类型沿用具名函数的写法。下面的闭包读取外层的 `offset`，同时把累加结果写回 `n`。
+
+```accord
+fn main = () -> i32 {
+    let offset = 2;
+    let n = 0;
+    {
+        let accumulate = fn x: i32 -> () {
+            n = n + x + offset;
+            ()
+        };
+        accumulate(19);
+        accumulate(19);
+    }
+    n
+}
+```
+
+每次调用都给 `n` 加上 21。离开内层块后读取 `n` 得到 42。如果在块内紧接着读取 `n`，会报 `CAPTURE_BUSY`，因为闭包仍独占这个绑定。
+
+[捕获分析](../../Accord/Frontend/Lambdas.lean)按定义位置识别外层名字。只出现在赋值左侧的名字也会被捕获。闭包不能保存外层的 `ref` 形参，否则报 `CAPTURE_REF`。需要借读时，可以给匿名函数声明形参，例如 `let f = fn x: ref Owned(i32) -> i32 { x.read() };`，调用 `f(n)` 时再传入对象。堆资源的移交与归还见[资源闭包](#捕获与归还)。
 
 ### 直接调用与自动归还
 
-[原位修改](../../examples/bump.ac)使用 `a = bump a;` 显式接收所有权。[替换与读取](../../examples/resource-calls.ac)使用 `renew a;` 自动写回，再用 `sum a a` 两次共享读取。调用点只写实参。函数和接口的形参可以写 `ref` 或 `mut`，结构字段、局部类型和结果类型均不能使用这两个修饰词。
+[原位修改](../../examples/bump.ac)使用 `a = bump(a);` 显式接收所有权。[替换与读取](../../examples/resource-calls.ac)使用 `renew(a);` 自动写回，再用 `sum(a, a)` 两次共享读取。调用点只写实参。函数和接口的形参可以写 `ref` 或 `mut`，结构字段、局部类型和结果类型均不能使用这两个修饰词。
 
 默认按值传入。可复制的值在函数内修改只影响副本，其余值即使在函数里只读也会移交。需要保留原绑定时，用 `ref` 借读或用 `mut` 独占并写回。后者可以改字段或换成完整的新实例，提前返回和返回 `Err` 也必须归还。
 
@@ -309,9 +365,9 @@ fn main = () -> i32 {
 | `x: i32` | `i32` | 按值复制，修改局部副本 |
 | `x: ref i32` | `shared i32` | 只读 |
 | `x: mut i32` | `update i32` | 修改写回实参绑定 |
-| `x: ref Owned i32` | `shared Owned i32` | 调用者继续持有，允许重复实参 |
-| `x: mut Owned i32` | `writeback Owned i32` | 调用者持有当前对象，允许更换实例 |
-| `x: Owned i32` | `move Owned i32` | 原名失效，结果的接收者或被调者负责清理 |
+| `x: ref Owned(i32)` | `shared Owned(i32)` | 调用者继续持有，允许重复实参 |
+| `x: mut Owned(i32)` | `writeback Owned(i32)` | 调用者持有当前对象，允许更换实例 |
+| `x: Owned(i32)` | `move Owned(i32)` | 原名失效，结果的接收者或被调者负责清理 |
 
 普通表达式按从左到右的顺序求值，备齐后再交接实参。堆实参和写回目标须为已绑定的名字。同一对象同时共享和独占、重复独占均报 `ALIAS`。若一条返回路径交回形参、另一条移出，报 `BALANCE`。右侧刚移走目标时允许在本条赋值内写回。下一条语句不能再给已失效的名字赋值。
 
@@ -323,15 +379,15 @@ fn main = () -> i32 {
 
 ```accord
 let x: u16 = 297;
-let r = as_overflow u8 x;     // r.value 为 u8 的 41，r.overflow 为 true
-let s = add_overflow r.value 215;  // s.value 为 0，s.overflow 为 true
+let r = as_overflow(u8, x);     // r.value 为 u8 的 41，r.overflow 为 true
+let s = add_overflow(r.value, 215);  // s.value 为 0，s.overflow 为 true
 ```
 
-- `as_overflow 目标整数类型 源表达式` 不改变源表达式的类型。目标类型只用于转换，降级后没有类型实参。先绑定结果，再通过 `.value` 和 `.overflow` 读取。这个临时结果类型目前不能写在源码签名里。
+- `as_overflow(T, x)` 将源表达式 `x` 的值转换到目标整数类型 `T`。`x` 保留原类型，降级后没有类型实参。先绑定结果，再通过 `.value` 和 `.overflow` 读取。这个临时结果类型目前不能写在源码签名里。
 - 支持[九种整数](../architecture/integers.md#类型在绑定处确定)。CLI 的默认整数为 `i32`，`usize` 采用运行 Lean 的宿主字长。Lean 的 `checkSource`、`runSource` 和 `Api.snapshot` 接受 `target` 参数。例如 `(target := {defaultInt := .i64, wordSize := .bits32})`。摘要保留类型名，不编码目标配置。
-- 同类型整数可直接调用 `add sub mul div mod eq ne lt le gt ge`。已有的 `+ - * / %` 和比较符号仍可用。默认运算检查溢出，除法向零截断。除零、最小有符号整数除以 −1 或对 −1 取余均报错。`Bool` 仅支持相等与不等比较，条件必须是布尔值。
+- 同类型整数可直接调用 `add`、`sub`、`mul`、`div`、`mod`、`eq`、`ne`、`lt`、`le`、`gt` 和 `ge`。已有的 `+ - * / %` 和比较符号仍可用。默认运算检查溢出，除法向零截断。除零、最小有符号整数除以 −1 或对 −1 取余均报错。`Bool` 仅支持相等与不等比较，条件必须是布尔值。
 - 显式加法策略有 `wrapping_add`、`saturating_add` 和 `add_overflow`。这些内建调用须一次传齐参数。同名用户函数、局部名称和构造器优先，用户定义的 `add` 仍可按签名部分应用。显式导入[标准库](#标准库)后，`checked_add` 可将 i32 加法的溢出交给调用者处理。
-- `main` 返回 `i32`。未标注类型的整数堆分配默认得到 `Owned i32`。整数类型之间不做隐式转换，包括扩宽。
+- `main` 返回 `i32`。未标注类型的整数堆分配默认得到 `Owned(i32)`。整数类型之间不做隐式转换，包括扩宽。
 
 ## Copy 和堆对象
 
@@ -347,53 +403,53 @@ impl Copy for Edge {}
 
 `struct` 只列字段。旧写法 `struct Point: Copy` 需改为单独的 `impl Copy for Point {}`。内置接口 `Copy` 没有方法，不能重定义。整数、`Bool` 和 `()` 默认满足它。
 
-[条件实现示例](../../examples/interfaces.ac)用 `impl Copy for Pair T restrict! Copy T {}` 让整数对可以复制，持有堆对象的对仍按 Move 交接。函数也可写 `restrict! Copy T`。导入 `std.core.eq` 后，可以用 `equal a b` 比较同类型整数或布尔值，也可以为自己的类型实现 `Eq`。泛型实现头沿用声明中的全部形参，条件写在实现上，不能与具体实现重叠。见[不满足 Copy 要求的反例](../../examples/invalid/copy-required.ac)。
+[条件实现示例](../../examples/interfaces.ac)用 `impl Copy for Pair(T) restrict!(Copy, T) {}` 让整数对可以复制，持有堆对象的对仍按 Move 交接。函数也可写 `restrict!(Copy, T)`。导入 `std.core.eq` 后，可以用 `equal(a, b)` 比较同类型整数或布尔值，也可以为自己的类型实现 `Eq`。泛型实现头沿用声明中的全部形参，条件写在实现上，不能与具体实现重叠。见[不满足 Copy 要求的反例](../../examples/invalid/copy-required.ac)。
 
-按声明顺序构造，如 `let u = NodeId 20 1;`。可写 `Edge u u`，随后仍可读 `u.index`。检查器核对每个嵌套字段，拒绝借 Copy 复制堆所有权、未标记结构或按值递归。没有声明 Copy 的普通值结构在局部绑定时仍然移交。资源字段可用于 Move 结构，函数字段暂不支持。原型保留 `write` 用作堆写入方法。纯值结构按值传入时同样由 `Copy` 决定是否保留原绑定。
+按声明顺序构造，如 `let u = NodeId(20, 1);`。可写 `Edge(u, u)`，随后仍可读 `u.index`。检查器核对每个嵌套字段，拒绝借 Copy 复制堆所有权、未标记结构或按值递归。没有声明 Copy 的普通值结构在局部绑定时仍然移交。资源字段可用于 Move 结构，函数字段暂不支持。原型保留 `write` 用作堆写入方法。纯值结构按值传入时同样由 `Copy` 决定是否保留原绑定。
 
-`Owned T` 表示对一个间接存储的 T 的唯一所有权。分配入口决定存储来源。旧源码中的 `Heap T` 统一改写为 `Owned T`，`heap.new`、`heap.try_new` 和 `heap.clone` 保持原名。公开 API 摘要也使用新拼写，迁移时需要重新导出。
+`Owned(T)` 表示对一个间接存储的 T 的唯一所有权。分配入口决定存储来源。旧源码中的 `Heap` 类型构造器已更名为 `Owned`，`heap.new`、`heap.try_new` 和 `heap.clone` 保持原名。公开 API 摘要也使用新拼写，迁移时需要重新导出。
 
-`let a = heap.new 7;` 创建 `Owned i32`，通过 `a.read ()` 和 `a.write expr;` 访问。`let b = a;` 移交堆对象。内层顺序块可改写外层对象的内容，也可以把新对象写回原绑定。
+`let a = heap.new(7);` 创建 `Owned(i32)`，通过 `a.read()` 和 `a.write(expr);` 访问。`let b = a;` 移交堆对象。内层顺序块可改写外层对象的内容，也可以把新对象写回原绑定。
 
 ### 分配与初始化
 
-[预置标准库](../../stdlib/core/prelude.ac)提供 `Owned T`，沿用 `heap.new` 的程序无需导入。要选择分配器并处理失败，可写成下面这样。
+[预置标准库](../../stdlib/core/prelude.ac)提供 `Owned(T)`，沿用 `heap.new` 的程序无需导入。要选择分配器并处理失败，可写成下面这样。
 
 ```accord
 import std.memory.owned;
 
 fn main = () -> i32 {
-    let r = heap.try_new 42;
+    let r = heap.try_new(42);
     match r {
-        Ok item => { return item.read (); }
-        Err _ => { return -1; }
+        Ok(item) => { return item.read(); }
+        Err(_) => { return -1; }
     }
 }
 ```
 
-- `heap.try_new value` 选择默认堆，`pool.try_new value` 选择绑定到 `pool` 的分配器。两者从初值推导载荷类型，返回 `Result (Owned T) AllocError`。也可以用 `try_new T allocator value` 显式指定类型。整数、`Bool` 和非空的扁平 `Copy` 结构可用，结构中的字段须为整数或 `Bool`。见[分配 Point](../../examples/allocator.ac)。支持 `.read ()`、`.write`、移交和显式 `clone`。
-- `Buffer` 是编译器内建的不透明资源类型。需要原始存储时，导入 `std.memory.alloc`，用 `let l = Layout 32 8;` 和 `let r = allocate allocator l;` 得到 `Result Buffer AllocError`。大小按字节计且须为正，对齐须为 2 的幂。错误变体为 `InvalidLayout` 和 `OutOfMemory`。
-- 成功分支里，`buffer_size block` 和 `buffer_align block` 返回 `usize`。`buffer_byte block i` 在边界内读出新块的零字节。`Buffer` 不支持直接读写类型值或克隆。用 `let item: Owned i32 = init_buffer block 42;` 在同一槽完成初始化，旧名立即失效。直接初始化会检查实际布局，建议优先用能返回错误的 `try_new`。
-- 选择 Arena 时，只需导入 `std.memory.arena`。用 `match arena.try_new 8` 申请 8 字节的池，匹配到 `Ok pool` 后可用 `pool.try_new 42` 在池内构造对象。局部绑定优先于同名模块。见[混合分配示例](../../examples/try-new-result.ac)。同一实例按对齐顺序分配，失败不推进游标。退出时先清理子对象，整块空间在 Arena 退出时收回。配额分别计入后备块和每个活子块。
+- `heap.try_new(value)` 选择默认堆，`pool.try_new(value)` 选择绑定到 `pool` 的分配器。两者从初值推导载荷类型，返回 `Result(Owned(T), AllocError)`。也可以用 `try_new(T, allocator, value)` 显式指定类型。整数、`Bool` 和非空的扁平 `Copy` 结构可用，结构中的字段须为整数或 `Bool`。见[分配 Point](../../examples/allocator.ac)。支持 `.read()`、`.write`、移交和显式 `clone`。
+- `Buffer` 是编译器内建的不透明资源类型。需要原始存储时，导入 `std.memory.alloc`，用 `let l = Layout(32, 8);` 和 `let r = allocate(allocator, l);` 得到 `Result(Buffer, AllocError)`。大小按字节计且须为正，对齐须为 2 的幂。错误变体为 `InvalidLayout` 和 `OutOfMemory`。
+- 成功分支里，`buffer_size(block)` 和 `buffer_align(block)` 返回 `usize`。`buffer_byte(block, i)` 在边界内读出新块的零字节。`Buffer` 不支持直接读写类型值或克隆。用 `let item: Owned(i32) = init_buffer(block, 42);` 在同一槽完成初始化，旧名立即失效。直接初始化会检查实际布局，建议优先用能返回错误的 `try_new`。
+- 选择 Arena 时，只需导入 `std.memory.arena`。用 `match arena.try_new(8)` 申请 8 字节的池，匹配到 `Ok(pool)` 后可用 `pool.try_new(42)` 在池内构造对象。局部绑定优先于同名模块。见[混合分配示例](../../examples/try-new-result.ac)。同一实例按对齐顺序分配，失败不推进游标。退出时先清理子对象，整块空间在 Arena 退出时收回。配额分别计入后备块和每个活子块。
 - 作用域内可以移动 Arena 或其子对象。要把局部 Arena 分配的值交给调用方，须一同返回原 Arena。若使用调用者提供的 Arena，可以单独返回子对象。见[父子一同返回](../../examples/arena.ac)和[子对象单独逃逸的反例](../../examples/invalid/arena-escape.ac)。
 
 ### 动态向量
 
-导入 [std.collections.vec](../../stdlib/collections/vec.ac) 后，创建向量时写明元素类型。其余操作从向量推导元素类型，旧调用如 `vec.pop i32 v` 改写为 `vec.pop v`。原型支持整数、`Bool`、由标量字段组成的非空 `Copy` 结构（字段也可用一层普通单标量 `Copy` 包装），以及持有单个标量的 `Owned`。下列调用以 [Vec i32](../../examples/vec.ac) 为例。
+导入 [std.collections.vec](../../stdlib/collections/vec.ac) 后，创建向量时写明元素类型。其余操作从向量推导元素类型，例如弹出末尾元素只需写 `vec.pop(v)`。原型支持整数、`Bool`、由标量字段组成的非空 `Copy` 结构（字段也可用一层普通单标量 `Copy` 包装），以及持有单个标量的 `Owned`。下列调用以 [Vec(i32)](../../examples/vec.ac) 为例。
 
 | 调用 | 结果 |
 | --- | --- |
-| `vec.try_new i32 1` | 申请一个元素的容量，返回 `Result (Vec i32) AllocError`。容量为零或总字节数超过 `usize` 时返回 `InvalidLayout`。 |
-| `vec.try_push v x` | 成功时写回向量并返回 `Ok 新长度`。扩容失败返回 `Err OutOfMemory`，原有元素和容量不变。 |
-| `vec.len v`、`vec.capacity v` | 读取已构造元素数和可容纳的元素数，单位都是元素。 |
-| `vec.get v i` | 返回 `Some 值` 或 `None`。只支持可复制的元素，下标须小于长度。 |
-| `vec.set v i x` | 只允许覆写 Copy 元素。下标小于长度时写入并返回 `true`，否则返回 `false`，不增加长度。 |
-| `vec.pop v` | 移出最后一个元素并写回长度，空向量返回 `None`。 |
-| `vec.replace v i x` | 接管新值并用 `Ok` 交回旧值。越界返回 `Err InvalidLayout`，封箱失败返回 `Err OutOfMemory`，两种失败都保留原向量并清理传入值。 |
+| `vec.try_new(i32, 1)` | 申请一个元素的容量，返回 `Result(Vec(i32), AllocError)`。容量为零或总字节数超过 `usize` 时返回 `InvalidLayout`。 |
+| `vec.try_push(v, x)` | 成功时写回向量并返回新长度 `Ok(len)`。扩容失败返回 `Err(OutOfMemory)`，原有元素和容量不变。 |
+| `vec.len(v)`、`vec.capacity(v)` | 读取已构造元素数和可容纳的元素数，单位都是元素。 |
+| `vec.get(v, i)` | 返回 `Some(x)` 或 `None`。只支持可复制的元素，下标须小于长度。 |
+| `vec.set(v, i, x)` | 只允许覆写 Copy 元素。下标小于长度时写入并返回 `true`，否则返回 `false`，不增加长度。 |
+| `vec.pop(v)` | 移出最后一个元素并写回长度，空向量返回 `None`。 |
+| `vec.replace(v, i, x)` | 接管新值并用 `Ok` 交回旧值。越界返回 `Err(InvalidLayout)`，封箱失败返回 `Err(OutOfMemory)`，两种失败都保留原向量并清理传入值。 |
 
 [复合所有者](../../Tests/fixtures/vec-document.ac)可以包含多个向量，也可以用枚举包裹。每个这样的 Move 元素用一个独占槽封箱，支持移入、弹出和替换，仍不能用 `get` 或 `set` 复制。带自定义 `Release` 的复合载荷暂不允许封箱。详见[复合元素的存储与清理](../../Tests/Checks/CheckVecRecords.lean)。
 
-[独占元素](../../examples/vec-owned.ac)使用 `vec.try_push v x`。调用接管 `x`，扩容失败也会清理本次传入的对象。需要取走对象时用 `vec.pop v`。`get` 不能复制所有权。向量退出时只清理仍留在其中的对象。
+[独占元素](../../examples/vec-owned.ac)使用 `vec.try_push(v, x)`。调用接管 `x`，扩容失败也会清理本次传入的对象。需要取走对象时用 `vec.pop(v)`。`get` 不能复制所有权。向量退出时只清理仍留在其中的对象。
 
 本版使用默认堆。向量内部字段、构造和解构仅向库实现开放，用户可整体移交。[扩容](../../stdlib/collections/vec.ac)通常把容量翻倍，接近上限时只扩到可表示的最大元素数。新块分配成功后才移交原有元素。
 
@@ -403,12 +459,12 @@ fn main = () -> i32 {
 
 | 调用 | 行为 |
 | --- | --- |
-| `graph.try_new 2` | 分别为节点和边申请初始容量 2，返回 `Result Graph AllocError`。容量必须为正。 |
-| `graph.try_add g 35` | 优先复用空槽，返回 `Result NodeId AllocError`。 |
-| `graph.get g id` | 返回 `Option i32`。越界、空槽和世代不符均返回 `None`。 |
-| `graph.try_connect g a b` | 新增有向边返回 `Ok true`，重复边或无效端点返回 `Ok false`，扩容失败返回 `Err`。允许自环。 |
-| `graph.has_edge g a b`、`graph.edge_count g` | 分别查询指定方向的边是否存在，以及边的总数。 |
-| `graph.remove g id` | 成功返回 `Some 旧值` 并清掉关联边。无效 ID 返回 `None`，图保持不变。 |
+| `graph.try_new(2)` | 分别为节点和边申请初始容量 2，返回 `Result(Graph, AllocError)`。容量必须为正。 |
+| `graph.try_add(g, 35)` | 优先复用空槽，返回 `Result(NodeId, AllocError)`。 |
+| `graph.get(g, id)` | 返回 `Option(i32)`。越界、空槽和世代不符均返回 `None`。 |
+| `graph.try_connect(g, a, b)` | 新增有向边返回 `Ok(true)`，重复边或无效端点返回 `Ok(false)`，扩容失败返回 `Err`。允许自环。 |
+| `graph.has_edge(g, a, b)`、`graph.edge_count(g)` | 分别查询指定方向的边是否存在，以及边的总数。 |
+| `graph.remove(g, id)` | 成功时返回旧值 `Some(old)` 并清掉关联边。无效 ID 返回 `None`，图保持不变。 |
 
 只需要保存带 ID 的值时，可直接导入 `std.experiments.collections.slotmap`，使用 `slotmap.try_new`、`slotmap.try_insert`、`slotmap.get` 和 `slotmap.remove`。见[复用槽位](../../examples/slotmap.ac)和[删除环中的节点](../../examples/graph.ac)。
 
@@ -421,50 +477,50 @@ import std.runtime.rc;
 
 fn main = () -> i32 {
     let serial = 0;
-    let pool = rc_runtime serial;
-    let first = rc_new pool 42;
+    let pool = rc_runtime(serial);
+    let first = rc_new(pool, 42);
     {
-        let shared = rc_share pool first;
+        let shared = rc_share(pool, first);
         match shared {
             None => { return -1; }
-            Some second => {
+            Some(second) => {
                 let moved = second;
-                if rc_count pool moved != 2 { return -2; }
+                if rc_count(pool, moved) != 2 { return -2; }
             }
         }
     }
-    if rc_count pool first != 1 { return -3; }
-    let answer = rc_read pool first;
-    match answer { Some x => { return x; } None => { return -4; } }
+    if rc_count(pool, first) != 1 { return -3; }
+    let answer = rc_read(pool, first);
+    match answer { Some(x) => { return x; } None => { return -4; } }
 }
 ```
 
-`Strong` 按值移交。`rc_share pool first` 返回 `Option Strong`，成功时增加一份。退出作用域会调用发行池的归还方法。需要提前归还时调用 `rc_return pool first`，错池会退回 `Some first`，这份句柄仍归原池。`rc_weak` 得到可复制的 `Weak`，最后一份强句柄归还后再用 `rc_upgrade` 会得到 `None`。
+`Strong` 按值移交。`rc_share(pool, first)` 返回 `Option(Strong)`，成功时增加一份。退出作用域会调用发行池的归还方法。需要提前归还时调用 `rc_return(pool, first)`，错池会退回 `Some(first)`，这份句柄仍归原池。`rc_weak` 得到可复制的 `Weak`，最后一份强句柄归还后再用 `rc_upgrade` 会得到 `None`。
 
-从[函数返回份额](../../examples/rc-return.ac)时，在签名上用 `parent! pool` 指定发行者。运行 `lake exe accord --trace examples/rc-return.ac`，原件在函数退出时归还，最后一份在调用者退出时归还。重建链表节点也会产生释放事件，其中 `F value` 对应载荷本身。
+从[函数返回份额](../../examples/rc-return.ac)时，在签名上用 `parent!(pool)` 指定发行者。运行 `lake exe accord --trace examples/rc-return.ac`，原件在函数退出时归还，最后一份在调用者退出时归还。重建链表节点也会产生释放事件，其中 `F value` 对应载荷本身。
 
-从旧版迁移时，将计数池导入改为 `std.runtime.rc`。旧的 `Rc T` 和 `rc.try_new` 接口已移除。请显式建立池，用 `rc_new` 创建、`rc_read` 读取、`rc_share` 增持。当前版本不提供任意标量载荷或可恢复分配失败的构造函数。
+从旧版迁移时，将计数池导入改为 `std.runtime.rc`。旧的单独 `Rc` 类型和 `rc.try_new` 接口已移除。请显式建立池，用 `rc_new` 创建、`rc_read` 读取、`rc_share` 增持。当前版本不提供任意标量载荷或可恢复分配失败的构造函数。
 
 ### 嵌套所有权
 
 ```accord
-struct Audio { volume: i32, samples: Owned i32 }
+struct Audio { volume: i32, samples: Owned(i32) }
 
 fn main = () -> i32 {
-    let samples = heap.new 35;
-    let audio = Audio 7 samples;
-    let box = heap.new audio;
+    let samples = heap.new(35);
+    let audio = Audio(7, samples);
+    let box = heap.new(audio);
     let moved = box;
-    let Audio volume data = moved;
-    add volume (data.read ())
+    let Audio(volume, data) = moved;
+    add(volume, data.read())
 }
 ```
 
-`heap.new audio` 消费已绑定的初值，`samples` 随整棵树移交。[标准库示例](../../examples/owned-audio.ac)使用 `heap.try_new audio`，失败时自动清理已移入的初值。`match heap.try_new audio` 也按此规则处理。两条错误路径都不能继续访问旧名。
+`heap.new(audio)` 消费已绑定的初值，`samples` 随整棵树移交。[标准库示例](../../examples/owned-audio.ac)使用 `heap.try_new(audio)`，失败时自动清理已移入的初值。`match heap.try_new(audio)` 也按此规则处理。两条错误路径都不能继续访问旧名。
 
-`let Audio volume data = moved;` 整体解构对象，移出字段并回收空壳，之后可以独立使用 `data`。不解构时，作用域按子先父后清理整棵树。不能以 `.read ()`、`.write` 或按槽 `clone` 复制含有所有权的结构。外部句柄、任务、`Strong` 和原始 `Buffer` 不支持作为打包的直接资源字段。
+`let Audio(volume, data) = moved;` 整体解构对象，移出字段并回收空壳，之后可以独立使用 `data`。不解构时，作用域按子先父后清理整棵树。不能以 `.read()`、`.write` 或按槽 `clone` 复制含有所有权的结构。外部句柄、任务、`Strong` 和原始 `Buffer` 不支持作为打包的直接资源字段。
 
-[递归节点](../../examples/owned-list.ac)使用 `Option (Owned Node)` 保存后继。每个节点占一份堆配额。`None` 不占用后继槽。解构只移出一层，离开作用域时由显式工作表清理剩余节点。用户编写的递归函数仍受解释器调用深度限制。
+[递归节点](../../examples/owned-list.ac)使用 `Option(Owned(Node))` 保存后继。每个节点占一份堆配额。`None` 不占用后继槽。解构只移出一层，离开作用域时由显式工作表清理剩余节点。用户编写的递归函数仍受解释器调用深度限制。
 
 ### 泛型数据和构造
 
@@ -472,49 +528,55 @@ fn main = () -> i32 {
 import std.core.option;
 import std.core.result;
 
-struct Pair T { a: T, b: T }
+struct Pair(T) { a: T, b: T }
 
 fn main = () -> i32 {
-    let pair: Pair (Option i32) = Pair None (Some 42);
-    let Pair _ value = pair;
-    let r: Result (Option i32) Bool = Ok value;
+    let pair: Pair(Option(i32)) = Pair(None, Some(42));
+    let Pair(_, value) = pair;
+    let r: Result(Option(i32), Bool) = Ok(value);
     match r {
-        Ok item => {
-            match item { Some n => { return n; } None => { return 0; } }
+        Ok(item) => {
+            match item { Some(n) => { return n; } None => { return 0; } }
         }
-        Err _ => { return -1; }
+        Err(_) => { return -1; }
     }
 }
 ```
 
-类型参数按声明顺序给出，嵌套应用用括号分组。已知绑定或返回类型时可写短变体名。无目标类型时用 `let a = Option.Some 42;`。仅写 `let a = Some 42;` 缺少枚举归属，`let r = Result.Ok 42;` 缺少错误类型。各实参独立推导，不能用另一个实参或后续语句补全缺失的类型。
+类型声明 `struct Pair(T)` 和 `enum Option(T)` 把类型参数写在名字后。应用时按声明顺序给出实参，嵌套时每层都有自己的括号，如 `Pair(Option(i32))`。已知绑定或返回类型时可写短变体名。无目标类型时用 `let a = Option.Some(42);`。仅写 `let a = Some(42);` 缺少枚举归属，`let r = Result.Ok(42);` 缺少错误类型。此处 `Ok(42)` 只提供成功类型，须用标注等上下文给出错误类型。
 
-数据特化复用具体类型，数量也受 `--l2-instances` 限制，与函数实例分别计数。`--api` 会显示具体身份和布局，例如 `Option[i32]`。`struct Node T { next: Option (Owned (Node T)) }` 允许间接递归，构造示例见[嵌套所有权](#嵌套所有权)。
+数据特化复用具体类型，数量也受 `--l2-instances` 限制，与函数实例分别计数。`--api` 会显示具体身份和布局，例如 `Option[i32]`。`struct Node(T) { next: Option(Owned(Node(T))) }` 允许间接递归，构造示例见[嵌套所有权](#嵌套所有权)。
 
 ### 复合数据和资源闭包
 
-[Pair 示例](../../examples/pair.ac)把两个堆对象移入字段，再把整个值移交给 q。读取可写 `q.left.read ()` 或把字段传给共享形参。要取走字段，写 `let Pair x _ = q;`，下划线对应的字段由当前作用域清理。原绑定 q 随整体解构失效。允许 `q.left = normalize q.left;` 在同一条语句内归还字段，禁止先把左边取走、下一条语句才补回。复合形参需整体移交或保持完整，直接调用须传齐参数，含资源的实参先绑定到名字。
+[Pair 示例](../../examples/pair.ac)把两个堆对象移入字段，再把整个值移交给 q。读取可写 `q.left.read()` 或把字段传给共享形参。要取走字段，写 `let Pair(x, _) = q;`，下划线对应的字段由当前作用域清理。原绑定 q 随整体解构失效。允许 `q.left = normalize(q.left);` 在同一条语句内归还字段，禁止先把左边取走、下一条语句才补回。复合形参需整体移交或保持完整，直接调用须传齐参数，含资源的实参通常先绑定到名字。首参是复合接收者时也可使用[方法调用](#方法调用)。
 
 ```accord
-enum Outcome { Ok Owned i32, Err Owned i32, Empty }
+enum Outcome { Ok(Owned(i32)), Err(Owned(i32)), Empty }
 
 fn main = () -> i32 {
-    let r: Outcome = Ok (heap.new 42);
+    let r: Outcome = Ok(heap.new(42));
     match r {
-        Ok x => { return x.read (); }
-        Err _ => { return 1; }
+        Ok(x) => { return x.read(); }
+        Err(_) => { return 1; }
         Empty => { return 0; }
     }
 }
 ```
 
-变体名在各自枚举内唯一。每个变体带零个或一个载荷。对 `Option ()`，`None` 没有参数，`Some ()` 有一个单位值参数，模式写 `None` 和 `Some x` 或 `Some _`。按名字匹配并覆盖所有变体，臂内通过模式绑定访问载荷。只读或原位写回允许再次匹配。任一臂移走载荷时，整个匹配接管 r，其他路径也不能再用 r。只有激活变体实际持有堆对象。
+变体名在各自枚举内唯一。每个变体带零个或一个载荷。对 `Option(())`，`None` 没有参数，`Some(())` 有一个单位值参数，模式写 `None` 和 `Some(x)` 或 `Some(_)`。`Some(_)` 只忽略这一个载荷。按名字匹配并覆盖所有变体，臂内通过模式绑定访问载荷。只读或原位写回允许再次匹配。任一臂移走载荷时，整个匹配接管 r，其他路径也不能再用 r。只有激活变体实际持有堆对象。
 
-[逐项绑定](../../examples/try-bind.ac)写成 `let x = source |?;` 或 `let x: T = f arg |?;`。右侧提供标准库的 `Result T E`，函数须返回 `Result U E`。右侧只求值一次。`Ok` 把载荷绑定到当前作用域，后续语句遵守普通 `let` 的重名和移动规则。`Err` 将错误载荷交给调用者，按提前返回清理局部资源。要转换错误类型或自行恢复时使用 `match`。
+#### 错误传播
 
-[写回后传播](../../examples/update.ac)沿用 `q.left = normalize q.left true |?;`。右侧限定为直接调用，要求成功载荷为 `Owned i32`。接管旧值时，失败载荷用结构体按顺序装入 i32 错误码和归还的堆对象，先写回再从当前函数返回错误码。旧值没有移出时允许只返回错误码。当前以返回 i32 的调用者验收。
+[逐项绑定](../../examples/try-bind.ac)写成 `let x = source.try!();` 或 `let x: T = f(arg).try!();`。右侧提供标准库的 `Result(T, E)`，函数须返回 `Result(U, E)`。右侧只求值一次。`Ok` 把载荷绑定到当前作用域，后续语句遵守普通 `let` 的重名和移动规则。`Err` 将错误载荷交给调用者，按提前返回清理局部资源。要转换错误类型或自行恢复时使用 `match`。
 
-[闭包示例](../../examples/capture.ac)用 `let f = step a;` 捕获堆对象。这里 `step` 的首参为 `mut Owned i32`。每次调用先写回环境，离开作用域时再按绑定编号归还给 `a`。未调用、局部换名和提前退出也遵守此规则。归还前读写 `a` 报 `CAPTURE_BUSY`，返回该闭包报 `CAPTURE_ESCAPE`。[捕获 ref](../../examples/invalid/capture-ref.ac) 报 `CAPTURE_REF`，可以给齐实参立即调用。按值捕获的资源在调用时被接管，重复调用报 `MOVED`。已知接收函数可以特化一个这样的回调。部分应用必须停在参数组边界，堆参数须在捕获时给齐。暂不支持把资源闭包作为返回值、存入字段或交给未知目标。只含标量的 Move 结构按值捕获后可直接调用一次，暂不支持把这种闭包交给高阶函数。
+若成功类型是 `()`，可将带 `.try!()` 的调用单独写成一条语句。例如[格式化](format.md)中的 `display(n, bytes).try!();` 在写入成功后继续执行，失败时返回 `Err(e)`。成功值为整数等其他类型时仍须绑定。传播写在语句末尾，嵌套表达式要先提取为局部绑定。
+
+[写回后传播](../../examples/update.ac)使用 `q.left = normalize(q.left, true).try!();`。右侧限定为直接调用，要求成功载荷为 `Owned(i32)`。接管旧值时，失败载荷用结构体按顺序装入 i32 错误码和归还的堆对象，先写回再从当前函数返回错误码。旧值没有移出时允许只返回错误码。当前以返回 i32 的调用者验收。
+
+#### 捕获与归还
+
+[闭包示例](../../examples/capture.ac)用 `let f = step(a);` 捕获堆对象。这里 `step` 的首参为 `mut Owned(i32)`。每次调用先写回环境，离开作用域时再按绑定编号归还给 `a`。未调用、局部换名和提前退出也遵守此规则。归还前读写 `a` 报 `CAPTURE_BUSY`，返回该闭包报 `CAPTURE_ESCAPE`。[捕获 ref](../../examples/invalid/capture-ref.ac) 报 `CAPTURE_REF`，可以给齐实参立即调用。按值捕获的资源在调用时被接管，重复调用报 `MOVED`。已知接收函数可以特化一个这样的回调。部分应用必须停在参数组边界，堆参数须在捕获时给齐。暂不支持把资源闭包作为返回值、存入字段或交给未知目标。只含标量的 Move 结构按值捕获后可直接调用一次，暂不支持把这种闭包交给高阶函数。
 
 [展开器](../../Accord/Frontend/Expand.lean)为叶子生成源码无法拼写的内部名。标签和普通值参与计算，E 检查各叶子的资源投影。未激活的堆位置只保留形状，移交、克隆和清理均不创建真实对象。轨迹里 `#` 后的编号可随程序变化。展开有规模限制，每遍最多生成 65536 个内部名和 256 个不同的回调特化。递归转发同一回调复用已登记的过程，捕获对象由各次调用传入。
 
@@ -538,9 +600,9 @@ fn main = () -> i32 {
 ```accord
 impl Release for Audio {
     fn release = self: Audio -> () {
-        let Audio volume samples scratch = self;
+        let Audio(volume, samples, scratch) = self;
         if volume == 0 { return (); }
-        handoff samples;
+        handoff(samples);
         ()
     }
 }
@@ -549,7 +611,7 @@ impl Release for Audio {
 - 整体移动时，清理义务随值移交。作用域退出、丢弃调用结果或替换旧值时，编译器为仍持有的对象调用一次方法。枚举只触发当前变体的清理。
 - 方法接管完整对象，可以在内部解构。提前返回时两个缓冲区都由编译器清理。执行 `handoff` 后，只剩 `scratch` 需要清理。方法调用的外部契约和能力会传给调用者。
 - 禁止手动调用、在方法外解构该对象、在方法内再次移交或整体替换正在清理的对象。读取字段仍然允许。
-- 上面这种自行处理字段的方法要求具体结构体含资源字段且未实现 `Copy`。支持具体的泛型实例，暂不支持对所有类型参数统一实现。字段可以是 `Owned T`，但实现了自定义清理的结构体暂不能再作为 `Owned` 的载荷。
+- 上面这种自行处理字段的方法要求具体结构体含资源字段且未实现 `Copy`。支持具体的泛型实例，暂不支持对所有类型参数统一实现。字段可以是 `Owned(T)`，但实现了自定义清理的结构体暂不能再作为 `Owned` 的载荷。
 
 ### 把凭证归还给发行者
 
@@ -561,9 +623,9 @@ import std.core.release;
 struct Pool { count: i32 }
 struct Ticket { id: i32 }
 
-fn issue = p: mut Pool -> Ticket parent! p {
+fn issue = p: mut Pool -> Ticket parent!(p) {
     p.count = p.count + 1;
-    Ticket 7
+    Ticket(7)
 }
 
 fn give_back = (p: mut Pool, h: Ticket) -> () {
@@ -572,21 +634,21 @@ fn give_back = (p: mut Pool, h: Ticket) -> () {
 }
 
 impl Release for Ticket {
-    fn release = self: Ticket -> () { parent.give_back self; }
+    fn release = self: Ticket -> () { parent.give_back(self); }
 }
 
 fn main = () -> i32 {
-    let p = Pool 0;
-    { let original = issue p; let moved = original; }
+    let p = Pool(0);
+    { let original = issue(p); let moved = original; }
     p.count
 }
 ```
 
-运行结果为 0。`parent! p` 指定本次调用的可写父参数。`parent.give_back self` 指定清理时调用的普通函数。例中的内层块只补一次 `give_back p moved`。父对象和凭证都可以换名，编译器跟踪具体绑定，凭证中无需保存父指针。处理计数、校验编号和决定何时销毁载荷仍由库负责。
+运行结果为 0。`parent!(p)` 指定本次调用的可写父参数。`parent.give_back(self)` 指定清理时调用的普通函数。例中的内层块只补一次 `give_back(p, moved)`。父对象和凭证都可以换名，编译器跟踪具体绑定，凭证中无需保存父指针。处理计数、校验编号和决定何时销毁载荷仍由库负责。
 
 - `parent` 只在上述直接委托中表示归还目标。接收函数与实现位于同一模块，签名为 `(mut 父类型, Self) -> ()`。父类型和凭证都是不可隐式复制的结构体。凭证允许仅含标量字段，不能用 `clone` 复制。
 - 发行函数可以直接返回凭证，或返回恰有一个变体直接携带凭证的枚举。只清理活动变体。丢弃结果、替换凭证、退出块、提前返回和循环跳转均会处理离开作用域的凭证。返回表达式先求值。
-- 本版要求能确定唯一来源和一个可写的父绑定。归还前可更新父对象的字段，不能整体替换该对象。请单独绑定发行结果，用 `match` 分支。任意嵌套容器、闭包捕获、不同父对象在分支后合并，以及持有凭证期间的 `|?` 暂不支持。
+- 本版要求能确定唯一来源和一个可写的父绑定。归还前可更新父对象的字段，不能整体替换该对象。请单独绑定发行结果，用 `match` 分支。任意嵌套容器、闭包捕获、不同父对象在分支后合并，以及持有凭证期间的 `.try!()` 暂不支持。
 - [前端](../../Accord/Frontend/Parent.lean)在字段展开前插入调用，随后进入普通权限与资源检查。解释器和 C11 后端执行相同的调用，无需运行时父表。早期的 [ScopedRelease 实验](../../Accord/Interpreter/ScopedRelease.lean)仍可单独运行。
 
 ### 绑定与整体替换
@@ -595,12 +657,12 @@ fn main = () -> i32 {
 
 | 写法 | 运行行为 |
 | --- | --- |
-| `a.write 35;` | 写入现有对象，保留原槽。 |
-| `a = heap.new 35;` | 先创建 `#new`，把旧对象移给 `#old`，写回 a 后立即清理 `#old`。 |
+| `a.write(35);` | 写入现有对象，保留原槽。 |
+| `a = heap.new(35);` | 先创建 `#new`，把旧对象移给 `#old`，写回 a 后立即清理 `#old`。 |
 | `a = b;` | 按类型复制值或移交 b。目标 a 必须仍然可用且类型相符。 |
-| `let b = replace a (clone a);` | 克隆一次，把原对象交给 b，再把副本移给 a。两个对象分别清理。 |
+| `let b = replace(a, clone(a));` | 克隆一次，把原对象交给 b，再把副本移给 a。两个对象分别清理。 |
 
-当前只在 `let b = replace a expr;` 形式下展开标准库写回，用户定义的同名函数、构造器或局部名字优先。独占对象的 `replace a a` 无法同时交还两个所有者，报 `MOVED`。跨调用的写回遵循[直接调用规则](#直接调用与自动归还)。
+当前只在 `let b = replace(a, expr);` 形式下展开标准库写回，用户定义的同名函数、构造器或局部名字优先。独占对象的 `replace(a, a)` 无法同时交还两个所有者，报 `MOVED`。跨调用的写回遵循[直接调用规则](#直接调用与自动归还)。
 
 [自赋值样例](../../examples/self-move.ac)中，合法的同层 `let a = a;` 移交和 `a = a;` 分别产生 `SELF_MOVE` 和 `SELF_ASSIGN` 警告。检查与运行时警告写入标准错误，允许继续执行。[遮蔽反例](../../examples/invalid/shadow-moved.ac)则在检查时报告访问、声明和移交三处位置。
 
@@ -609,9 +671,9 @@ fn main = () -> i32 {
 [示例](../../examples/clone.ac)先隐式复制整数，再克隆堆对象。`Copy` 只用于结构体声明。显式克隆可用于绑定、赋值和 `replace` 的新值，参数为已有局部名字。
 
 - `let y = x;` 对基本值和实现了 `Copy` 的结构体隐式复制，其余结构体和堆对象默认移交。
-- `let y = clone x;` 对普通值和当前支持的纯值结构保留源值，即使结构体没有声明 Copy。这个操作不产生堆分配，也不会给公开契约增加 Alloc。
-- `let b = clone a;` 和 `let b = heap.clone a;` 深拷贝标量或扁平 Copy 载荷的 `Owned T`。读出 a 的内容并在默认堆上创建独立对象，两个对象分别清理。结构体和枚举的整体克隆沿字段递归。`Owned` 叶子各自分配。`Strong` 不能用 `clone` 复制，增持时显式调用 `rc_share`。
-- 已移除内置 `copy a`。旧的浅复制写成 `let b = a;`，明确要保留原值时可用 `let b = clone a;`。旧的堆深拷贝 `heap.copy a` 改为 `heap.clone a`。小写 `copy` 可用作普通标识符。
+- `let y = clone(x);` 对普通值和当前支持的纯值结构保留源值，即使结构体没有声明 Copy。这个操作不产生堆分配，也不会给公开契约增加 Alloc。
+- `let b = clone(a);` 和 `let b = heap.clone(a);` 深拷贝标量或扁平 Copy 载荷的 `Owned(T)`。读出 a 的内容并在默认堆上创建独立对象，两个对象分别清理。结构体和枚举的整体克隆沿字段递归。`Owned` 叶子各自分配。`Strong` 不能用 `clone` 复制，增持时显式调用 `rc_share`。
+- 小写 `copy` 可用作普通标识符。浅复制写成 `let b = a;`，明确要保留原值时可用 `let b = clone(a);`。默认堆上的深拷贝写成 `heap.clone(a)`。
 
 ## 分配失败
 
@@ -623,7 +685,7 @@ lake env lean --run Main.lean --heap-limit 0 examples/try-new.ac
 lake env lean --run Main.lean --heap-limit 0 examples/move.ac
 ```
 
-上述命令依次输出 42、-1、OOM。参数限制所有活跃调用帧合计可同时持有的对象数，释放后归还配额，移交不改变配额。省略时不限。此处模拟资源耗尽，不拦截宿主进程的实际内存故障。按 `Ok x`、`Err _` 两臂顺序直接匹配 `heap.try_new` 时仍可省略导入。绑定结果或读取错误值时需要导入 `std.memory.owned`，也可以通过 `std.memory.arena` 间接导入。自定义枚举另有专用的赋值传播写法。可以在两臂内构造 std.core.result 的通用 `Result`。通过接口选择分配器见[分配与初始化](#分配与初始化)。
+上述命令依次输出 42、-1、OOM。参数限制所有活跃调用帧合计可同时持有的对象数，释放后归还配额，移交不改变配额。省略时不限。此处模拟资源耗尽，不拦截宿主进程的实际内存故障。按 `Ok(x)`、`Err(_)` 两臂顺序直接匹配 `heap.try_new` 时仍可省略导入。绑定结果或读取错误值时需要导入 `std.memory.owned`，也可以通过 `std.memory.arena` 间接导入。自定义枚举另有专用的赋值传播写法。可以在两臂内构造 std.core.result 的通用 `Result`。通过接口选择分配器见[分配与初始化](#分配与初始化)。
 
 ## 进程与字节 I/O
 
@@ -631,7 +693,7 @@ lake env lean --run Main.lean --heap-limit 0 examples/move.ac
 
 常规用法见[命令行示例](../Quickstart.md#接真实输入)。[标准库接口](../../stdlib/platform/io.ac)和[平台实现](../../Accord/Backend/C11/Process.h)有以下约定。
 
-- `io.arg i` 从 0 开始读取用户参数，结果不含字符串结束符。`io.open bytes start stop` 以半开区间 `[start, stop)` 指定路径，拒绝空路径和内嵌 NUL。逐字节读取用 0 至 255 表示数据、−1 表示结束、−2 表示错误。见[读取与路径测试](../../Tests/Checks/CheckProcess.lean)。
+- `io.arg(i)` 从 0 开始读取用户参数，结果不含字符串结束符。`io.open(bytes, start, stop)` 以半开区间 `[start, stop)` 指定路径，拒绝空路径和内嵌 NUL。逐字节读取用 0 至 255 表示数据、−1 表示结束、−2 表示错误。见[读取与路径测试](../../Tests/Checks/CheckProcess.lean)。
 - `io.create` 成功时会截断已有文件，`io.create_new` 要求目标尚不存在。`io.open_append` 保留原有内容，多块追加不保证原子性。`io.write_file` 先检查整个区间，再分块写入，报错时可能已写入部分数据。
 - `io.sync` 同步文件并保留句柄。`io.close` 即使失败也会消耗句柄。提前退出时的隐式关闭不返回错误。需要确认写入结果时，请按[文件发布示例](../../Tests/fixtures/file-commit.ac)显式同步、关闭，再用 `io.replace` 替换同目录下的另一文件。目录部分按路径字节比较，不解析别名，也不保证突然断电后的目录持久性。见[文件操作测试](../../Tests/Checks/CheckFileIO.lean)。
 
@@ -688,7 +750,7 @@ extern "C" fn set_level: (writeback Device, i32) -> () with Audio mock write;
 | `const n`、`add`、`identity` | 返回 i32 常量、两数相加或原样返回。句柄原样返回需要 move |
 | `open n`、`read`、`write`、`release` | 用一个模型槽模拟句柄及其整数状态。创建占用一份堆配额 |
 | `consume` | 模拟外部接管并立即回收槽位，原所有者不再调用清理 |
-| `register`、`unregister` | 复用移入的 Owned i32 槽位，模拟注销完成后回收 |
+| `register`、`unregister` | 复用移入的 `Owned(i32)` 槽位，模拟注销完成后回收 |
 | `serial`、`concurrent` | [同步回调](../../examples/ffi-serial.ac)接收 `(i32 -> i32)` 和初值，连续调用两次。两种模式都禁止消费捕获环境，后者额外拒绝独占捕获 |
 
 回调约定暂由模拟模式指定，执行器始终顺序运行。尚未模拟回调逃逸、真实线程或异步注销。授权和资源检查依赖作者提供的声明，无法验证外部代码是否保留地址或履行承诺。见[移交后重用堆对象](../../examples/invalid/ffi-moved.ac)和[并发回调独占捕获](../../examples/invalid/ffi-concurrent.ac)两个反例。
@@ -698,10 +760,10 @@ extern "C" fn set_level: (writeback Device, i32) -> () with Audio mock write;
 导入 `std.concurrency.task` 后，具名工作函数可按普通签名收取多项参数。用 `--allow Thread` 授权。
 
 ```accord
-let a = task.spawn weighted left right first mid;
-let b = task.spawn weighted left right mid stop;
-let y = task.result b;
-let x = task.result a;
+let a = task.spawn(weighted, left, right, first, mid);
+let b = task.spawn(weighted, left, right, mid, stop);
+let y = task.result(b);
+let x = task.result(a);
 ```
 
 [完整程序](../../Tests/fixtures/typed-task-shared.ac)中，两个任务都借读 `left` 和 `right`。必须等两个任务都结束，才能写入任一向量。区间由工作函数解释，检查器保护整个借读资源。若要把资源交给工作函数，用 `task.spawn_owned`，仍可混合传入 `ref` 参数。两种形式都拒绝 `mut` 工作参数。
@@ -715,33 +777,33 @@ let x = task.result a;
 ```accord
 import std.concurrency.task;
 
-fn inspect = x: i32 -> i32 { add x 2 }
+fn inspect = x: i32 -> i32 { add(x, 2) }
 
 fn main = () -> i32 {
-    let data = heap.new 40;
-    let t = spawn inspect data;
-    let n = result t;
-    data.write n;
-    data.read ()
+    let data = heap.new(40);
+    let t = spawn(inspect, data);
+    let n = result(t);
+    data.write(n);
+    data.read()
 }
 ```
 
 | 调用 | 交接与等待 |
 |---|---|
-| `spawn inspect data` | 共享读取，所有相关任务都等待完毕后才能写入或移交 data。 |
-| `spawn_owned inspect data` | 输入随任务移走，原名失效。 |
-| `result t` | 消费句柄，等待并取走结果。 |
-| `join t` | 消费句柄，提前等待并丢弃结果。 |
+| `spawn(inspect, data)` | 共享读取，所有相关任务都等待完毕后才能写入或移交 data。 |
+| `spawn_owned(inspect, data)` | 输入随任务移走，原名失效。 |
+| `result(t)` | 消费句柄，等待并取走结果。 |
+| `join(t)` | 消费句柄，提前等待并丢弃结果。 |
 
 作用域退出时，仍持有的任务会自动等待。把句柄移出作用域，等待义务也随之转移。[标准库源码](../../stdlib/concurrency/task.ac)里的 `join` 只把句柄移入自己的局部作用域。底层的 `wait_task` 只供清理调用。
 
-[两个任务合并结果](../../examples/par.ac)导入 `std.experiments.concurrency.par`，自动引入 `std.concurrency.task`。`par! (both, lower, upper, add);` 在 L2 生成函数 `both`。调用 `both data` 时，两个工作函数共享读取同一个输入，各启动一次，随后按声明顺序取结果，最后由调用方执行 `add`。生成器参数是静态名称，工作函数限定为 `i32 -> i32`。模板暂未提供完整的名称卫生，避免让传入的名称与模板中的局部名重合。
+[两个任务合并结果](../../examples/par.ac)导入 `std.experiments.concurrency.par`，自动引入 `std.concurrency.task`。`par!(both, lower, upper, add);` 在 L2 生成函数 `both`。调用 `both(data)` 时，两个工作函数共享读取同一个输入，各启动一次，随后按声明顺序取结果，最后由调用方执行 `add`。生成器参数是静态名称，工作函数限定为 `i32 -> i32`。模板暂未提供完整的名称卫生，避免让传入的名称与模板中的局部名重合。
 
 平台契约沿用以下规则。
 
-- `depends input` 表示返回句柄仍然借读 input。来源须为具名的 `shared Owned i32` 形参。移动、跨函数返回和封装到活动枚举载荷都保留这项依赖。等完一个任务只解除该任务的依赖。若借的是即将销毁的局部资源，拒绝返回。
-- `sync` 表示平台承诺返回前完成同步，消费任务并结束外部访问。任务清理必须声明同步。`result t` 等待并取走 i32 结果，再次使用 t 会报 MOVED。未消费时，编译器沿正常和提前退出路径插入清理。任务形参若要换掉原任务，需要明确移交和返回。
-- [移入输入](../../examples/task-owned.ac)的 `spawn_owned` 用 `move Owned i32`，不写 depends，原绑定随即失效。模拟器复用输入槽存放结果。共享版本新建独立的结果槽。
+- `depends input` 表示返回句柄仍然借读 input。来源须为具名的 `shared Owned(i32)` 形参。移动、跨函数返回和封装到活动枚举载荷都保留这项依赖。等完一个任务只解除该任务的依赖。若借的是即将销毁的局部资源，拒绝返回。
+- `sync` 表示平台承诺返回前完成同步，消费任务并结束外部访问。任务清理必须声明同步。`result(t)` 等待并取走 i32 结果，再次使用 t 会报 MOVED。未消费时，编译器沿正常和提前退出路径插入清理。任务形参若要换掉原任务，需要明确移交和返回。
+- [移入输入](../../examples/task-owned.ac)的 `spawn_owned` 用 `move Owned(i32)`，不写 depends，原绑定随即失效。模拟器复用输入槽存放结果。共享版本新建独立的结果槽。
 - `mock spawn` 先读取传入的整数，若提供工作函数则调用一次。工作函数限静态可知的普通 `i32 -> i32` 函数，不能继承启动方的外部授权。省略工作函数时直接以输入值为结果。`mock result` 和 `mock release` 分别模拟取结果和自动清理。`mock available` 用整数报告是否仍有模型配额，便于测试[启动失败](../../examples/task-failure.ac)。
 - 任务按活跃的句柄槽登记和等待，同时记录可选的借读输入槽。`--trace` 中的 Start 和 Join 额外显示参考堆世代，方便辨认同槽复用。计算结果已经可用时，仍需等待才能解除借读。解释器为回放保留尚未汇合的实例，不启动系统线程。
 
@@ -765,9 +827,9 @@ lake exe accord --allow Thread --host examples/hosts/admission.c --native exampl
 
 [std.lang.contract](../../stdlib/lang/contract.ac) 提供五个约束宏。使用它们的文件需要显式导入，其他模块内部的导入不会把宏带到当前作用域。函数返回类型后可以连续附加多条约束。实现头只接受类型限制。
 
-[泛型示例](../../examples/contract.ac)先用 `restrict! Copy T` 筛选类型，具体化后再检查 `requires! (x > 0)` 与 `ensures! (out == old(x))`。如果实参是布尔值，虽然满足 Copy，比较仍会在具体实例中报类型错误。值条件不参与选择 T。
+[泛型示例](../../examples/contract.ac)先用 `restrict!(Copy, T)` 筛选类型，具体化后再检查 `requires!(x > 0)` 与 `ensures!(out == old(x))`。如果实参是布尔值，虽然满足 Copy，比较仍会在具体实例中报类型错误。值条件不参与选择 T。
 
-旧源码迁移时，接口要求写成 `restrict! Score T`，值条件写成 `requires! (positive n)`。原先逗号分隔的接口和顶层 `&&` 分隔的条件分别写成多次宏调用，见 [Pair](../../examples/interfaces.ac) 和 [clamp](../../examples/clamp.ac)。四个旧逻辑关键字现在可以用作普通标识符。
+旧源码迁移时，接口要求写成 `restrict!(Score, T)`，值条件写成 `requires!(positive(n))`。原先逗号分隔的接口和顶层 `&&` 分隔的条件分别写成多次宏调用，见 [Pair](../../examples/interfaces.ac) 和 [clamp](../../examples/clamp.ac)。四个旧逻辑关键字现在可以用作普通标识符。
 
 ```accord
 import std.lang.contract;
@@ -775,29 +837,29 @@ import std.lang.contract;
 total fn positive = n: i32 -> Bool { n > 0 }
 
 fn use = n: i32 -> i32
-    requires! (positive n)
-    ensures! (out == old(n))
+    requires!(positive(n))
+    ensures!(out == old(n))
 {
     n
 }
 
 fn guarded = n: i32 -> i32 {
     if n <= 0 { return 0; }
-    use n
+    use(n)
 }
 
-fn main = () -> i32 { guarded 42 }
+fn main = () -> i32 { guarded(42) }
 ```
 
-调用 use 前必须证明实参大于 0。这里提前返回排除了非正数。直接写 `use 0` 会报「已证违反」，删掉 guarded 内的分支会报「无法证明」。两者都在执行前拒绝。诊断中的数字符号指当前检查路径上的值，不一定对应同名变量的最新值。
+调用 use 前必须证明实参大于 0。这里提前返回排除了非正数。直接写 `use(0)` 会报「已证违反」，删掉 guarded 内的分支会报「无法证明」。两者都在执行前拒绝。诊断中的数字符号指当前检查路径上的值，不一定对应同名变量的最新值。
 
 | 写法 | 检查位置 |
 | --- | --- |
-| `restrict! I T` | 泛型特化时检查 T 是否实现 I |
-| `requires! (P)` | 调用点证明，函数入口假设。main 的前提必须自行成立 |
-| `ensures! (P)` | 每个正常返回出口，含早退与沿途清理。out 指结果，old(x) 指入口形参 |
-| `maintains! (P)` | 同时要求入口和出口满足 P，允许中间短暂改变 |
-| `preserves! x` | 出口证明 x 等于 old(x)，即使入口为 false 也须保持原值 |
+| `restrict!(I, T)` | 泛型特化时检查 T 是否实现 I |
+| `requires!(P)` | 调用点证明，函数入口假设。main 的前提必须自行成立 |
+| `ensures!(P)` | 每个正常返回出口，含早退与沿途清理。out 指结果，old(x) 指入口形参 |
+| `maintains!(P)` | 同时要求入口和出口满足 P，允许中间短暂改变 |
+| `preserves!(x)` | 出口证明 x 等于 old(x)，即使入口为 false 也须保持原值 |
 
 - 契约接受整数或 Bool 的比较、布尔值及已验证的 total 谓词。带逻辑契约的函数和 total 谓词采用直接调用，暂不作为函数值传递。普通类型模板可附加值契约，待使用的实例有具体类型后检查。类型函数、消去静态值参数的模板和泛型 total 谓词仍受限。
 - `total fn` 暂限整数或 Bool 形参、单个 Bool 返回表达式且没有额外契约。按允许的操作检查函数体。拒绝递归、循环、可失败算术、堆操作和其他函数调用。执行预算不能证明终止。旧例的局部变量 `total` 仍合法。
@@ -810,14 +872,14 @@ fn main = () -> i32 { guarded 42 }
 import std.lang.contract;
 
 fn positive_copy = A: Type -> n: Identifier -> Constraints {
-    quote { restrict! Copy #A requires! (#n > 0) ensures! (out == old (#n)) }
+    quote { restrict!(Copy, #A) requires!(#n > 0) ensures!(out == old(#n)) }
 }
 
-fn keep = x: T -> T positive_copy! T x { x }
-fn main = () -> i32 { keep 42 }
+fn keep = x: T -> T positive_copy!(T, x) { x }
+fn main = () -> i32 { keep(42) }
 ```
 
-`Constraint` 生成一项，`Constraints` 生成至少一项。可以组合已有的宏，也可以在 `quote` 里直接写 `implements I T`、`precondition P` 和 `postcondition P`，多条原始条件用分号分隔。宏只交付约束，不能插入声明或改写函数体。调用可以用 `restrict! Copy T` 或 `restrict! (Copy,T)`。复杂表达式请加括号。约束模板里的 `Interface`、`Type`、`Identifier` 各接收一个名字，`Expr` 接收表达式。语法展开和嵌套调用沿用模板预算。
+`Constraint` 生成一项，`Constraints` 生成至少一项。可以组合已有的宏，也可以在 `quote` 里直接写 `implements(I, T)`、`precondition(P)` 和 `postcondition(P)`，多条原始条件用分号分隔。宏只交付约束，不能插入声明或改写函数体。原始约束 `implements(I, T)` 先写接口，类型函数中的布尔查询 `implements(T, I)` 先写类型。约束模板里的 `Interface`、`Type`、`Identifier` 各接收一个名字，`Expr` 接收表达式。语法展开和嵌套调用沿用模板预算。
 
 类型选择仍有歧义时，作者可以在函数签名显式声明 `T: Type`，由调用者传入类型。对照[可推导的类型](../../examples/type-flow.ac)和[有歧义的调用](../../examples/invalid/ambiguous-type.ac)。公开摘要按实例记录接口、入口条件和出口保证。
 
@@ -838,7 +900,7 @@ lake env lean --run Main.lean --api-diff before.json after.json
 
 ## 检查和执行的边界
 
-[解析器](../../Accord/Frontend/Parser.lean)保留行列位置。[降级](../../Accord/IR/Lower.lean)在同一棵控制流树上安排值计算和整槽操作。创建和移交经过 `Owner.Creation.step`，`L1.Unwind.unwind` 清理替换出的旧对象和沿途各层的局部对象。`closeScopes` 在目标处核对外层绑定，无法交回时报 `SCOPE`。每个函数独立检查。跨帧传递堆资源时使用调用者的默认堆根，返回时保留该根。轨迹中的 `F heap` 结束建根帧的模型记录。解释器不会销毁系统分配器。
+[词元和语法树](../../Accord/Frontend/Surface.lean)保留行列位置。[解析器](../../Accord/Frontend/Parser.lean)用括号和逗号确定实参边界。[降级](../../Accord/IR/Lower.lean)在同一棵控制流树上安排值计算和整槽操作。创建和移交经过 `Owner.Creation.step`，`L1.Unwind.unwind` 清理替换出的旧对象和沿途各层的局部对象。`closeScopes` 在目标处核对外层绑定，无法交回时报 `SCOPE`。每个函数独立检查。跨帧传递堆资源时使用调用者的默认堆根，返回时保留该根。轨迹中的 `F heap` 结束建根帧的模型记录。解释器不会销毁系统分配器。
 
 [降级器](../../Accord/IR/Lower.lean)用 [CheckedState](../../Accord/IR/CheckedState.lean) 记录创建、移交和作用域退出。执行检查时，选空槽和按槽查所有者使用已证明等价的实现。已验证且没有待交接字段的出口还可复用创建顺序，仍按原依赖检查清理后的父资源。通用出口保留完整检查。见[整槽清理证明](../../SHITalgebra/Derived/L1/L1Unwind.lean)。
 
@@ -856,7 +918,7 @@ lake env lean --run Main.lean --api-diff before.json after.json
 
 [整槽单步证明](../../Accord/Interpreter/Memory.lean)覆盖读取、写入、移交和释放。目标对象被任务借读时不能写、移交或释放。写入与释放还要求该对象本身没有未履行的等待义务。无关任务可以继续。未激活位置可以移交或清理，读写会被拒绝。活跃位置和未激活位置可能有相同的资源投影，证明可读还需核对变体标签。单帧对应关系要求不同绑定独占各自的槽。
 
-[共享形参证明](../../Accord/IR/SharedCall.lean)单独记录从子帧形参到暂停帧实参的链接。两个活跃堆实参同槽时，仅两个共享参数可以同时进入。对 `sum a a`，两次读取都能映回调用者的同一名字，堆数据和世代保持不变。证明覆盖双堆参数入口和读取。
+[共享形参证明](../../Accord/IR/SharedCall.lean)单独记录从子帧形参到暂停帧实参的链接。两个活跃堆实参同槽时，仅两个共享参数可以同时进入。对 `sum(a, a)`，两次读取都能映回调用者的同一名字，堆数据和世代保持不变。证明覆盖双堆参数入口和读取。
 
 [返回检查](../../Accord/Proof/ReturnSlots.lean)验证未移交的旧活槽数据相同且无腾空记录，新建或已移交且仍存活的槽在扫描范围内恰有一个接收名。共享堆的子调用归还时合并腾空记录。`Records.guard_eq` 给出与参考世代比较等价的条件，要求各槽世代单调，未腾空当且仅当世代不变。对两帧有界、堆实参名在调用帧范围内且共享堆返回成功的调用，`leave_handoff` 已覆盖任意数量的实参与结果列。`mut` 和按值 Move 对堆槽承担相同的接管义务。具体接收名仍取决于写回位置和结果布局。
 
@@ -912,7 +974,7 @@ C11 后端可将一至四个整数、布尔或浮点字段放入已有的普通�
 | `--trace examples/self-move.ac` | 同样两条警告，对象仅释放一次，返回 42 | 0 |
 | `--trace examples/clone.ac` | 修改 b 后 a 仍为 7，b 为 35，依次清理 b、a 和默认堆根，返回 42 | 0 |
 | `--heap-limit 1 examples/clone.ac` | 克隆时报告 b 分配失败，报 OOM | 1 |
-| `--check examples/invalid/copy-owner.ac` | 第 3 行第 13 列报 UNBOUND，提示直接绑定 Copy 值或使用 `clone a` | 1 |
+| `--check examples/invalid/copy-owner.ac` | 第 3 行第 13 列报 UNBOUND，提示直接绑定 Copy 值或使用 `clone(a)` | 1 |
 | `--trace examples/scope.ac` | 三轮各清理一次 step。最后一轮清理顺序为 saved、step、total、heap，返回 6 | 0 |
 | `--check examples/invalid/moved.ac` | 即使分支条件恒假，仍在第 5 行第 16 列拒绝读取已移交的 a，报 MOVED | 1 |
 | `--check examples/invalid/div-zero.ac` | OK | 0 |

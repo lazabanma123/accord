@@ -1,6 +1,6 @@
-extern "C" fn send: (move Owned i32) -> () with IO mock consume;
+extern "C" fn send: (move Owned(i32)) -> () with IO mock consume;
 fn main = () -> i32 {
-    let x = heap.new 42;
-    send x;
-    x.read ()
+    let x = heap.new(42);
+    send(x);
+    x.read()
 }

@@ -1,65 +1,65 @@
 import std.collections.vec;
 
-struct Document { bytes: Vec u8, nodes: Vec i32 }
+struct Document { bytes: Vec(u8), nodes: Vec(i32) }
 
-fn document = n: i32 -> Result Document AllocError {
-    let bytes = vec.try_new u8 1 |?;
-    let nodes = vec.try_new i32 1 |?;
-    let b = vec.try_push bytes 7 |?;
-    let a = vec.try_push nodes n |?;
-    let d = Document bytes nodes;
-    Ok d
+fn document = n: i32 -> Result(Document, AllocError) {
+    let bytes = vec.try_new(u8, 1).try!();
+    let nodes = vec.try_new(i32, 1).try!();
+    let b = vec.try_push(bytes, 7).try!();
+    let a = vec.try_push(nodes, n).try!();
+    let d = Document(bytes, nodes);
+    Ok(d)
 }
 
 fn score = d: ref Document -> i32 {
-    if vec.len d.bytes != 1 { return -5; }
-    let h = vec.get d.nodes 0;
-    match h { Some n => { return n; } None => { return -6; } }
+    if vec.len(d.bytes) != 1 { return -5; }
+    let h = vec.get(d.nodes, 0);
+    match h { Some(n) => { return n; } None => { return -6; } }
 }
 
-fn top = docs: mut Vec Document -> i32 {
-    let back = vec.pop docs;
-    match back { Some doc => { return score doc; } None => { return -7; } }
+fn top = docs: mut Vec(Document) -> i32 {
+    let back = vec.pop(docs);
+    match back { Some(doc) => { return score(doc); } None => { return -7; } }
 }
 
-fn run = () -> Result i32 AllocError {
-    let docs = vec.try_new Document 1 |?;
-    let a = document 10 |?;
-    let count = vec.try_push docs a |?;
-    let b = document 12 |?;
-    let grow = vec.try_push docs b;
+fn run = () -> Result(i32, AllocError) {
+    let docs = vec.try_new(Document, 1).try!();
+    let a = document(10).try!();
+    let count = vec.try_push(docs, a).try!();
+    let b = document(12).try!();
+    let grow = vec.try_push(docs, b);
     match grow {
-        Ok _ => {}
-        Err _ => {
-            if vec.capacity docs != 1 { return Ok 0; }
-            let keep = top docs;
-            return Ok keep;
+        Ok(_) => {}
+        Err(_) => {
+            if vec.capacity(docs) != 1 { return Ok(0); }
+            let keep = top(docs);
+            return Ok(keep);
         }
     }
-    let d = document 20 |?;
-    let exchanged = vec.replace docs 0 d;
+    let d = document(20).try!();
+    let exchanged = vec.replace(docs, 0, d);
     match exchanged {
-        Err e => {
-            let n = top docs;
-            let m = top docs;
+        Err(e) => {
+            let n = top(docs);
+            let m = top(docs);
             let sum = n + m;
             match e {
-                InvalidLayout => { return Ok (sum + 100); }
-                OutOfMemory => { return Ok sum; }
+                InvalidLayout => { return Ok(sum + 100); }
+                OutOfMemory => { return Ok(sum); }
             }
         }
-        Ok old => {
-            let x = score old;
-            let y = top docs;
-            let z = top docs;
-            if x != 10 { return Ok 0; }
-            if y != 12 { return Ok 0; }
-            return Ok (x + y + z);
+        Ok(old) => {
+            let x = score(old);
+            let y = top(docs);
+            let z = top(docs);
+            if x != 10 { return Ok(0); }
+            if y != 12 { return Ok(0); }
+            return Ok(x + y + z);
         }
     }
 }
 
 fn main = () -> i32 {
-    let r = run ();
-    match r { Ok n => { return n; } Err _ => { return -1; } }
+    let r = run();
+    match r { Ok(n) => { return n; } Err(_) => { return -1; } }
 }

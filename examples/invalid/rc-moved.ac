@@ -2,8 +2,8 @@ import std.runtime.rc;
 
 fn main = () -> i32 {
     let serial = 0;
-    let pool = rc_runtime serial;
-    let first = rc_new pool 42;
+    let pool = rc_runtime(serial);
+    let first = rc_new(pool, 42);
     let moved = first;
-    rc_count pool first
+    rc_count(pool, first)
 }

@@ -1,30 +1,30 @@
 import std.platform.dir;
 
-fn show = () -> Result () IoError {
-    let path = io.arg 0 |?;
-    if process_argc () == 2 {
-        let child = io.arg 1 |?;
-        let created = dir.create child |?;
+fn show = () -> Result((), IoError) {
+    let path = io.arg(0).try!();
+    if process_argc() == 2 {
+        let child = io.arg(1).try!();
+        let created = dir.create(child).try!();
     }
-    let cursor = dir.open path |?;
+    let cursor = dir.open(path).try!();
     while true {
-        let entry = dir.next cursor |?;
+        let entry = dir.next(cursor).try!();
         match entry {
             None => { break; }
-            Some item => {
+            Some(item) => {
                 let prefix = 70;
                 if item.directory { prefix = 68; }
-                if process_write 1 prefix != 0 { return Err WriteFailed; }
-                let written = io.write_bytes 1 item.name 0 (vec.len item.name) |?;
-                if process_write 1 10 != 0 { return Err WriteFailed; }
+                if process_write(1, prefix) != 0 { return Err(WriteFailed); }
+                let written = io.write_bytes(1, item.name, 0, vec.len(item.name)).try!();
+                if process_write(1, 10) != 0 { return Err(WriteFailed); }
             }
         }
     }
-    let end = dir.next cursor |?;
-    match end { Some _ => { return Err ReadFailed; } None => { return Ok (); } }
+    let end = dir.next(cursor).try!();
+    match end { Some(_) => { return Err(ReadFailed); } None => { return Ok(()); } }
 }
 
 fn main = () -> i32 {
-    let result = show ();
-    match result { Ok _ => { return 0; } Err _ => { return 2; } }
+    let result = show();
+    match result { Ok(_) => { return 0; } Err(_) => { return 2; } }
 }

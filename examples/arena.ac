@@ -1,34 +1,34 @@
 import std.memory.arena;
 
-fn pass = x: Owned i32 -> Owned i32 { x }
+fn pass = x: Owned(i32) -> Owned(i32) { x }
 
-struct Pair { child: Owned i32, parent: Arena }
+struct Pair { child: Owned(i32), parent: Arena }
 
-fn build = () -> Result Pair AllocError {
-    let made = arena.try_new 8;
+fn build = () -> Result(Pair, AllocError) {
+    let made = arena.try_new(8);
     match made {
-        Ok pool => {
-            let result = pool.try_new 42;
+        Ok(pool) => {
+            let result = pool.try_new(42);
             match result {
-                Ok x => {
-                    let y = pass x;
-                    let pair = Pair y pool;
-                    return Ok pair;
+                Ok(x) => {
+                    let y = pass(x);
+                    let pair = Pair(y, pool);
+                    return Ok(pair);
                 }
-                Err e => { return Err e; }
+                Err(e) => { return Err(e); }
             }
         }
-        Err e => { return Err e; }
+        Err(e) => { return Err(e); }
     }
 }
 
 fn main = () -> i32 {
-    let r = build ();
+    let r = build();
     match r {
-        Ok pair => {
-            let Pair item pool = pair;
-            return item.read ();
+        Ok(pair) => {
+            let Pair(item, pool) = pair;
+            return item.read();
         }
-        Err _ => { return -1; }
+        Err(_) => { return -1; }
     }
 }

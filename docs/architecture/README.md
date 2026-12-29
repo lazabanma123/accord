@@ -33,13 +33,13 @@
 
 ## 三个视角共用什么
 
-以 `let b = a; b.write 42;` 为例。前端只决定一次 a 和 b 各指哪个绑定、赋值采用 Move 还是 Copy、先求哪个值、在哪个出口做清理。三个视角从**同一份已消除这些歧义的程序**取得事实。每个视角只保留自己需要的部分。逻辑验证可以读取计算的值关系和资源检查给出的事实，使用时须保留前提和适用路径。
+以 `let b = a; b.write(42);` 为例。前端只决定一次 a 和 b 各指哪个绑定、赋值采用 Move 还是 Copy、先求哪个值、在哪个出口做清理。三个视角从**同一份已消除这些歧义的程序**取得事实。每个视角只保留自己需要的部分。逻辑验证可以读取计算的值关系和资源检查给出的事实，使用时须保留前提和适用路径。
 
 顺序子集沿用[降级器](../../Accord/IR/Lower.lean)的 `Code` 作共同的控制流骨架。降级时已经有绑定和类型，日后若契约需要这些信息，应在丢弃前提取。单独增加一棵带类型的 AST 能保留更多源级事实，但仍要把展开出的移交和清理对应回原操作。本轮先规定对应关系，保留以后引入这种表示的选择。
 
 ### 类型从哪里确定
 
-[Ty.builtin?](../../Accord/Frontend/Parser.lean) 识别仅凭名字即可确定的类型。解析器、类型函数和别名处理共用这张表。带参数的 `Owned T` 和带长度的数组仍有自己的构造规则。
+[Ty.builtin?](../../Accord/Frontend/Surface.lean) 识别仅凭名字即可确定的类型。解析器、类型函数和别名处理共用这张表。带参数的 `Owned(T)` 和带长度的数组仍有自己的构造规则。
 
 [原语表](../../Accord/IR/Plan.lean)提供文本操作和浮点操作的结果类型。特化和复合数据展开可以提前使用这个结果。[降级器](../../Accord/IR/Lower.lean)仍要检查导入、访问权限、实参个数与类型。例如知道 `str_byte_at` 返回 `u8` 并不授予读取内部字节的权限。
 
@@ -57,7 +57,7 @@
 
 ### 控制流如何配平
 
-[语句解析器](../../Accord/Frontend/Parser.lean)把块内控制流交给共用的 `Stmt`。直接匹配分配调用时，`Stmt.matchOnce` 将结果绑定一次再匹配。`Stmt.directAttempt?` 仅对同一绑定的指定调用和 `Ok x`、`Err _` 两臂提取直接分配路径。具名错误仍保留完整的 `Result`。默认堆和 [Vec 元素特化](../../Accord/Frontend/Stage.lean)共用判断，各自选择分配策略。
+[语句解析器](../../Accord/Frontend/Parser.lean)把块内控制流交给共用的 [Stmt](../../Accord/Frontend/Surface.lean)。直接匹配分配调用时，`Stmt.matchOnce` 将结果绑定一次再匹配。`Stmt.directAttempt?` 仅对同一绑定的指定调用和 `Ok(x)`、`Err(_)` 两臂提取直接分配路径。具名错误仍保留完整的 `Result`。默认堆和 [Vec 元素特化](../../Accord/Frontend/Stage.lean)共用判断，各自选择分配策略。
 
 [生成器](../../Accord/Frontend/Generators.lean)里的 `for` 只遍历编译期反射视图。`lowerViewLoops` 跳过 `quote`，在执行循环体前推进下标。运行期的[游标遍历](../../Tests/fixtures/iter-control.ac)使用 `while` 和 `match`，由[降级器](../../Accord/IR/Lower.lean)根据每个出口安排清理。
 

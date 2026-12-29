@@ -512,9 +512,12 @@ private def make? (m : Module) (ms : Modes) (env : Env) (t : Token) (expr : Expr
   if let some e := alt? m ctor.text then
     return some (← build m ms env t t.text (.named e.name.text) (some expr))
   let some f := function? m ctor.text | return none
-  if compound m f.result && args.size == f.params.size then
+  if (expr matches .var ..) && ctor.text.startsWith "#lambda" && f.direct ms then
+    return some (.closure ctor f.signature #[])
+  let closing := f.captures > 0 && args.size == f.captures
+  if !closing && compound m f.result && args.size == f.params.size then
     return some (← receive m ms env t expr f.result).1
-  if args.isEmpty || args.size ≥ f.params.size then return none
+  if args.isEmpty || (!closing && args.size ≥ f.params.size) then return none
   for (p,_) in f.params.extract 0 args.size do
     if f.intents.lookup p.text == some .readOnly then
       throw (ctor.error "CAPTURE_REF: 闭包不能保存 ref，请给齐实参或传入拥有的共享句柄")
@@ -717,7 +720,7 @@ private def propagate (m : Module) (ms : Modes) (env : Env) (p dst : Token) (e :
   let target ← place env dst
   let (v,args) ← receive m ms env p e f.result (some target) [target]
   let .choice _ tag arms := v | throw (p.error "RESULT: 需要枚举")
-  let .leaf ok .ownedI32 := arms[i]! | throw (p.error "RESULT: 需要 Owned i32 成功载荷")
+  let .leaf ok .ownedI32 := arms[i]! | throw (p.error "RESULT: 需要 Owned(i32) 成功载荷")
   let xs := v.owners
   let yes := #[Stmt.ports xs true, .assign target (.var ok)]
   let no ← isolate do
@@ -742,9 +745,9 @@ private def propagate (m : Module) (ms : Modes) (env : Env) (p dst : Token) (e :
 -- let 的成功路径继续使用原来的词法作用域。只给提前返回的一臂建立局部环境。
 private def bindOk (m : Module) (ms : Modes) (env : Env) (p x : Token)
     (ann : Option Ty) (rhs : Expr) : Gen Env := do
-  unless m.libraries.contains "core.result" do throw (p.error "RESULT: |? 需要 std.core.result")
+  unless m.libraries.contains "core.result" do throw (p.error "RESULT: .try!() 需要 std.core.result")
   let some (.choice n tag arms) ← make? m ms env x rhs
-    | throw (p.error "RESULT: |? 需要 Result 绑定或直接调用")
+    | throw (p.error "RESULT: .try!() 需要 Result 绑定或直接调用")
   let (i,j) ← resultIndices m p n
   let ok := arms[i]!
   let err := arms[j]!
@@ -762,9 +765,39 @@ private def bindOk (m : Module) (ms : Modes) (env : Env) (p x : Token)
   let value ← if (plans m ok).isEmpty then pure ok else transfer ok x x.text
   install m env x value
 
+-- 只沿语句最左边的调用链展开。复合接收者需要名字才能移交各字段，
+-- 最先求值的实参可在这里绑定一次。不要把循环条件或其余参数提到语句前面。
+private partial def bindReceiver (m : Module) (ms : Modes) (env : Env) (e : Expr) :
+    Gen (Env × Expr) := do
+  let .call k args := e | return (env,e)
+  let some base := args[0]? | return (env,e)
+  let .call site _ := base | return (env,e)
+  if (env.lookup k.text).isSome then return (env,e)
+  let some target := function? m k.text | return (env,e)
+  let some (formal,ty) := target.params[0]? | return (env,e)
+  if !compound m ty || target.intents.lookup formal.text == some .writeback then
+    return (env,e)
+  let (env,base) ← bindReceiver m ms env base
+  let raw ← fresh site "receiver"
+  let x := {raw with text := raw.text.replace "." "_"}
+  let some v ← make? m ms env x base | return (env,.call k (args.set! 0 base))
+  requireType x (some ty) v.ty
+  let env ← install m env x v
+  return (env,.call k (args.set! 0 (.var x)))
+
 private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array Stmt) : Gen Unit := do
   let mut env := start
-  for s in body do
+  for stmt in body do
+    let prepare := fun (e : Expr) (wrap : Expr → Stmt) => do
+      let (env,e) ← bindReceiver m ms env e
+      pure (env,wrap e)
+    let (inner,s) ← match stmt with
+      | .bind x ann e => prepare e (.bind x ann)
+      | .bindOk p x ann e => prepare e (.bindOk p x ann)
+      | .ret p e => prepare e (.ret p)
+      | .discard p e => prepare e (.discard p)
+      | _ => pure (env,stmt)
+    env := inner
     match s with
     | .bind x ann e =>
       if let some ty := ann then

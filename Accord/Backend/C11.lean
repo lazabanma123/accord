@@ -224,8 +224,15 @@ private def asValue : Item → Emit String
     modify fun s => {s with adapters := i :: s.adapters}
     let fn := s!"ac_function(ac_adapter{i}, {n})"
     let name ← freshName
-    let value := if bound.isEmpty then fn else s!"ac_apply({fn}, {arrayArgs bound})"
-    line s!"ac_value {name} = {value};"
+    if !bound.isEmpty && n == bound.length then
+      -- ac_apply 会立即执行实参已满的函数。零参闭包仅在随后调用时执行。
+      line s!"ac_value {name} = ac_record_new({n});"
+      line s!"{name}.record->code = ac_adapter{i};"
+      line s!"{name}.record->arity = {n};"
+      for x in bound, j in [:n] do line s!"{name}.record->items[{j}] = {x};"
+    else
+      let value := if bound.isEmpty then fn else s!"ac_apply({fn}, {arrayArgs bound})"
+      line s!"ac_value {name} = {value};"
     return name
 
 private def value : Emit String := pop >>= asValue
@@ -625,9 +632,9 @@ private def ops (ps : Array Procedure) (p : Procedure) (xs : List Op) (exiting :
         if safe then snapshot s!"ac_i64_unchecked(ac_float_read({b}))" true
         else snapshot s!"ac_f64_to_i64({b})" true
       | .finite => snapshot s!"ac_f64_finite({b})" true
-    | .function name =>
+    | .function name count =>
       let i ← resolve ps name
-      push (.fnRef i ps[i]!.arity [])
+      push (.fnRef i ps[i]!.arity (← takeArgs count))
     | .apply t n => applyFn ps t n
     | .invoke t args dst outputs => invoke ps p t args dst outputs
     | .ret =>

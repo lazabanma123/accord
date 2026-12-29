@@ -1,13 +1,13 @@
 pub fn next = input: u8 -> u8 {
-    saturating_add input 1
+    saturating_add(input, 1)
 }
 
 fn main = () -> i32 {
     let n: u16 = 297;
-    let byte = as_overflow u8 n;
+    let byte = as_overflow(u8, n);
     if byte.overflow {
         // 这个例子有意取低八位，再扩宽到入口的返回类型。
-        let answer = as_overflow i32 (next byte.value);
+        let answer = as_overflow(i32, next(byte.value));
         return answer.value;
     }
     0

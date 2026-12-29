@@ -64,22 +64,22 @@ private def rejectCases : IO Unit := IO.FS.withTempDir fun dir => do
     rejected file why
   rejected (fixture "shared") "CAPABILITY" false
   let arena ← IO.FS.readFile (fixture "arena")
-  reject arena "let n = task.result job;\n    pool = another;"
-    "pool = another;\n    let n = task.result job;" "ARENA_ESCAPE"
+  reject arena "let n = task.result(job);\n    pool = another;"
+    "pool = another;\n    let n = task.result(job);" "ARENA_ESCAPE"
   -- 已经等待 y，还需等待改名后的 x，两个借读输入必须分别受保护。
-  let take := "let one = task.result moved;"
+  let take := "let one = task.result(moved);"
   for input in ["left","right"] do
-    reject shared take (s!"let conflict = vec.set {input} 0 1; " ++ take) "TASK_BUSY"
-  reject shared take (take ++ " let again = task.result moved;") "MOVED"
+    reject shared take (s!"let conflict = vec.set({input}, 0, 1); " ++ take) "TASK_BUSY"
+  reject shared take (take ++ " let again = task.result(moved);") "MOVED"
   reject shared "weighted = (a: ref" "weighted = (a: mut" "TASK_MODE"
-  reject mixed "task.spawn_owned pair left" "task.spawn pair left" "TASK_MODE"
-  let get := "let res = task.result job;"
-  reject mixed get ("let conflict = vec.set bias 0 0; " ++ get) "TASK_BUSY"
+  reject mixed "task.spawn_owned(pair, left," "task.spawn(pair, left," "TASK_MODE"
+  let get := "let res = task.result(job);"
+  reject mixed get ("let conflict = vec.set(bias, 0, 0); " ++ get) "TASK_BUSY"
   for input in ["left","right"] do
-    reject mixed get (get ++ s!" let after = first {input};") "MOVED"
+    reject mixed get (get ++ s!" let after = first({input});") "MOVED"
   let external := "extern \"C\" fn paint: i32 -> i32 with MainThread mock identity;\n"
   let ffi ← change shared "fn weighted =" (external ++ "fn weighted =")
-  reject ffi "let x = read_at a i;" "let x = paint (read_at a i);" "TASK_CAPABILITY"
+  reject ffi "let x = read_at(a, i);" "let x = paint(read_at(a, i));" "TASK_CAPABILITY"
 
 def main (args : List String) : IO Unit := do
   let tool ← match args with

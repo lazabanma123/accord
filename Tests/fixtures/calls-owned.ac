@@ -1,0 +1,25 @@
+// 每个接收者只求值一次。连续移交的始终是同一个堆对象。
+struct Parcel { data: Owned(i32) }
+
+fn package = n: i32 -> Parcel {
+    let x = heap.new(n);
+    Parcel(x)
+}
+
+fn bump = p: Parcel -> Parcel {
+    p.data.write(p.data.read() + 1);
+    p
+}
+
+fn take = p: Parcel -> i32 { p.data.read() }
+
+// 保存环境不能提前执行除法，unused 从未被调用。
+fn divide = divisor: i32 -> (() -> i32) {
+    fn () -> i32 { 40 / divisor }
+}
+
+fn main = () -> i32 {
+    let unused = divide(0);
+    let start = divide(1);
+    package(start()).bump().bump().take()
+}

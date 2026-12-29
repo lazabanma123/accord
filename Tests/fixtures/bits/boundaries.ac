@@ -1,34 +1,34 @@
 fn bump = x: mut i32 -> i32 {
-    x = add x 1;
+    x = add(x, 1);
     x
 }
 
 fn main = () -> i32 {
     let byte: u8 = 0xff;
-    if shl byte 1 != 0xfe { return -1; }
-    if shr byte 7 != 1 { return -2; }
-    if bit_not byte != 0 { return -3; }
+    if shl(byte, 1) != 0xfe { return -1; }
+    if shr(byte, 7) != 1 { return -2; }
+    if bit_not(byte) != 0 { return -3; }
     let neg: i8 = -3;
-    if shr neg 1 != -2 { return -4; }
-    if shl neg 7 != -0X80 { return -5; }
-    if bit_or neg 2 != -1 { return -6; }
-    if bit_and neg 3 != 1 { return -7; }
-    if bit_not neg != 2 { return -8; }
+    if shr(neg, 1) != -2 { return -4; }
+    if shl(neg, 7) != -0X80 { return -5; }
+    if bit_or(neg, 2) != -1 { return -6; }
+    if bit_and(neg, 3) != 1 { return -7; }
+    if bit_not(neg) != 2 { return -8; }
     let hi: u64 = 0x8000000000000000;
-    if shr hi 63 != 1 { return -9; }
-    if shl hi 1 != 0 { return -10; }
-    if bit_xor hi (bit_not hi) != 0xffffffffffffffff { return -11; }
+    if shr(hi, 63) != 1 { return -9; }
+    if shl(hi, 1) != 0 { return -10; }
+    if bit_xor(hi, bit_not(hi)) != 0xffffffffffffffff { return -11; }
     let lo: i64 = -0x8000000000000000;
-    if shr lo 63 != -1 { return -12; }
-    if shl lo 0 != lo { return -13; }
-    if bit_not lo != 0X7FFFFFFFFFFFFFFF { return -14; }
+    if shr(lo, 63) != -1 { return -12; }
+    if shl(lo, 0) != lo { return -13; }
+    if bit_not(lo) != 0X7FFFFFFFFFFFFFFF { return -14; }
     let count = 0;
-    let inverted = bit_not (bump count);
+    let inverted = bit_not(bump(count));
     if inverted != -2 { return -15; }
     if count != 1 { return -16; }
     let one: i64 = 1;
-    if shl one 63 != lo { return -17; }
-    let bits: u16 = bit_not 0;
+    if shl(one, 63) != lo { return -17; }
+    let bits: u16 = bit_not(0);
     if bits != 0xFFFF { return -18; }
     42
 }

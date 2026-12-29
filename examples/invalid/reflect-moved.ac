@@ -1,6 +1,6 @@
 import std.lang.reflect;
 
-struct Payload { value: Owned i32 }
+struct Payload { value: Owned(i32) }
 
 fn bad = T: Type -> Decl {
     quote {
@@ -12,5 +12,5 @@ fn bad = T: Type -> Decl {
     }
 }
 
-bad! Payload;
+bad!(Payload);
 fn main = () -> i32 { 0 }

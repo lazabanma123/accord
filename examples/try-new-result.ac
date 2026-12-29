@@ -1,18 +1,18 @@
 import std.memory.arena;
 fn main = () -> i32 {
-    match arena.try_new 8 {
-        Ok pool => {
-            match pool.try_new 35 {
-                Ok x => {
-                    let other = heap.try_new 7;
+    match arena.try_new(8) {
+        Ok(pool) => {
+            match pool.try_new(35) {
+                Ok(x) => {
+                    let other = heap.try_new(7);
                     match other {
-                        Ok y => { return add (x.read ()) (y.read ()); }
-                        Err _ => { return -3; }
+                        Ok(y) => { return add(x.read(), y.read()); }
+                        Err(_) => { return -3; }
                     }
                 }
-                Err _ => { return -2; }
+                Err(_) => { return -2; }
             }
         }
-        Err _ => { return -1; }
+        Err(_) => { return -1; }
     }
 }

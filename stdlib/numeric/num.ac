@@ -1,62 +1,62 @@
 import std.core.option;
 
 pub fn num.from_i32 = x: i32 -> f64 {
-    let n = as_overflow i64 x;
-    i64_to_f64 n.value
+    let n = as_overflow(i64, x);
+    i64_to_f64(n.value)
 }
 
 // 高低两段都能精确表示。仅最后的加法可能舍入，最高位为 1 时也不经负数。
 pub fn num.from_u64 = x: u64 -> f64 {
-    let hi = as_overflow i64 (x >> 32);
-    let lo = as_overflow i64 (x & 0xffffffff);
-    i64_to_f64 hi.value * 4294967296.0 + i64_to_f64 lo.value
+    let hi = as_overflow(i64, x >> 32);
+    let lo = as_overflow(i64, x & 0xffffffff);
+    i64_to_f64(hi.value) * 4294967296.0 + i64_to_f64(lo.value)
 }
 
 pub fn num.from_usize = x: usize -> f64 {
-    let n = as_overflow u64 x;
-    num.from_u64 n.value
+    let n = as_overflow(u64, x);
+    num.from_u64(n.value)
 }
 
 // 向零截断。先排除非有限值，避免进入会报告 OVERFLOW 的原语。
-pub fn num.try_i64 = x: f64 -> Option i64 {
-    if f64_is_finite x == false { return None; }
+pub fn num.try_i64 = x: f64 -> Option(i64) {
+    if f64_is_finite(x) == false { return None; }
     if x < (-9223372036854775808.0) { return None; }
     if x >= 9223372036854775808.0 { return None; }
-    Some (f64_to_i64 x)
+    Some(f64_to_i64(x))
 }
 
-pub fn num.try_i32 = x: f64 -> Option i32 {
-    let wide = num.try_i64 x;
+pub fn num.try_i32 = x: f64 -> Option(i32) {
+    let wide = num.try_i64(x);
     match wide {
-        Some n => {
-            let k = as_overflow i32 n;
+        Some(n) => {
+            let k = as_overflow(i32, n);
             if k.overflow { return None; }
-            return Some k.value;
+            return Some(k.value);
         }
         None => { return None; }
     }
 }
 
 // 无符号目标拒绝任何严格负数。高半区先精确减去 2^63。
-pub fn num.try_u64 = x: f64 -> Option u64 {
-    if f64_is_finite x == false { return None; }
+pub fn num.try_u64 = x: f64 -> Option(u64) {
+    if f64_is_finite(x) == false { return None; }
     if x < 0.0 { return None; }
     if x >= 18446744073709551616.0 { return None; }
     if x >= 9223372036854775808.0 {
-        let hi = as_overflow u64 (f64_to_i64 (x - 9223372036854775808.0));
-        return Some (hi.value + 0x8000000000000000);
+        let hi = as_overflow(u64, f64_to_i64(x - 9223372036854775808.0));
+        return Some(hi.value + 0x8000000000000000);
     }
-    let lo = as_overflow u64 (f64_to_i64 x);
-    Some lo.value
+    let lo = as_overflow(u64, f64_to_i64(x));
+    Some(lo.value)
 }
 
-pub fn num.try_usize = x: f64 -> Option usize {
-    let wide = num.try_u64 x;
+pub fn num.try_usize = x: f64 -> Option(usize) {
+    let wide = num.try_u64(x);
     match wide {
-        Some n => {
-            let k = as_overflow usize n;
+        Some(n) => {
+            let k = as_overflow(usize, n);
             if k.overflow { return None; }
-            return Some k.value;
+            return Some(k.value);
         }
         None => { return None; }
     }
@@ -64,17 +64,17 @@ pub fn num.try_usize = x: f64 -> Option usize {
 
 // 在 f64 中模拟一次 binary32 舍入。中点取偶，结果仍是 f64。
 pub fn num.round_f32 = x: f64 -> f64 {
-    if f64_is_finite x == false { return x; }
-    let bits = f64_to_bits x;
+    if f64_is_finite(x) == false { return x; }
+    let bits = f64_to_bits(x);
     let a = bits & 0x7fffffffffffffff;
     let sign = bits & 0x8000000000000000;
-    if a >= 0x47effffff0000000 { return f64_from_bits (sign | 0x7ff0000000000000); }
+    if a >= 0x47effffff0000000 { return f64_from_bits(sign | 0x7ff0000000000000); }
     if a < 0x3810000000000000 {
         // 平移到 2^-97 附近，binary64 的间距恰好等于 2^-149。
-        let bias = f64_from_bits 0x39e0000000000000;
-        let y = (bias + f64_from_bits a) - bias;
-        return f64_from_bits (sign | f64_to_bits y);
+        let bias = f64_from_bits(0x39e0000000000000);
+        let y = (bias + f64_from_bits(a)) - bias;
+        return f64_from_bits(sign | f64_to_bits(y));
     }
     let odd = (a >> 29) & 1;
-    f64_from_bits ((bits + 0x0fffffff + odd) & 0xffffffffe0000000)
+    f64_from_bits((bits + 0x0fffffff + odd) & 0xffffffffe0000000)
 }

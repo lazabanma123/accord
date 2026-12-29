@@ -24,39 +24,39 @@ private def writeBack (x : Nat) := Op.mem (.write x 0) "buf"
 
 private def exampleSrc := r#"
 import std.collections.vec;
-fn exercise = () -> Result i32 AllocError {
-    let rows = vec.try_new i64 1 |?;
-    let n = vec.try_push rows (-13) |?;
-    let saved = vec.get rows 0;
-    if vec.set rows 1 88 { return Ok 1; }
-    if vec.set rows 0 42 == false { return Ok 2; }
-    let missing = vec.get rows 1;
-    match missing { Some x => { return Ok 3; } None => {} }
+fn exercise = () -> Result(i32, AllocError) {
+    let rows = vec.try_new(i64, 1).try!();
+    let n = vec.try_push(rows, -13).try!();
+    let saved = vec.get(rows, 0);
+    if vec.set(rows, 1, 88) { return Ok(1); }
+    if vec.set(rows, 0, 42) == false { return Ok(2); }
+    let missing = vec.get(rows, 1);
+    match missing { Some(x) => { return Ok(3); } None => {} }
     match saved {
-        Some x => {
-            if x / 5 != (-2) { return Ok 4; }
-            if x % 5 != (-3) { return Ok 5; }
-            if x / (-5) != 2 { return Ok 6; }
-            if x % (-5) != (-3) { return Ok 7; }
+        Some(x) => {
+            if x / 5 != (-2) { return Ok(4); }
+            if x % 5 != (-3) { return Ok(5); }
+            if x / (-5) != 2 { return Ok(6); }
+            if x % (-5) != (-3) { return Ok(7); }
         }
-        None => { return Ok 8; }
+        None => { return Ok(8); }
     }
     let low: i64 = -9223372036854775808;
     let high: i64 = 9223372036854775807;
-    if low + high != (-1) { return Ok 9; }
-    if low / 1 != low { return Ok 10; }
-    if low % 1 != 0 { return Ok 11; }
-    let payload = f64_from_bits 0xfff8000000000042;
-    if f64_to_bits (payload + 1.0) != 0x7ff8000000000000 { return Ok 12; }
-    let current = vec.get rows 0;
+    if low + high != (-1) { return Ok(9); }
+    if low / 1 != low { return Ok(10); }
+    if low % 1 != 0 { return Ok(11); }
+    let payload = f64_from_bits(0xfff8000000000042);
+    if f64_to_bits(payload + 1.0) != 0x7ff8000000000000 { return Ok(12); }
+    let current = vec.get(rows, 0);
     match current {
-        Some x => { let answer = as_overflow i32 x; return Ok answer.value; }
-        None => { return Ok 13; }
+        Some(x) => { let answer = as_overflow(i32, x); return Ok(answer.value); }
+        None => { return Ok(13); }
     }
 }
 fn main = () -> i32 {
-    let result = exercise ();
-    match result { Ok n => { return n; } Err _ => { return -1; } }
+    let result = exercise();
+    match result { Ok(n) => { return n; } Err(_) => { return -1; } }
 }
 "#
 
@@ -96,7 +96,7 @@ def main (args : List String) : IO Unit := do
       ("low / (-1)","OVERFLOW"), ("low % (-1)","OVERFLOW"),
       ("low / 0","DIV_ZERO"), ("high % 0","DIV_ZERO")] do
     let src := "fn check = (low: i64, high: i64) -> i64 { " ++ expr ++
-      " } fn main = () -> i32 { let n = check (-9223372036854775808) 9223372036854775807; " ++
+      " } fn main = () -> i32 { let n = check(-9223372036854775808, 9223372036854775807); " ++
       "if n == 0 { return 1; } 0 }"
     discard (compare tool src (some tag))
   IO.println "Buffer access OK: get/set, snapshots, signed i64, NaN and error paths"

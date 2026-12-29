@@ -24,30 +24,30 @@ fn end_write = state: mut i32 -> Bool {
     true
 }
 
-fn try_add = state: mut i32 -> data: mut Owned i32 -> delta: i32 -> Bool {
-    if try_write state {
-        data.write ((data.read ()) + delta);
-        return end_write state;
+fn try_add = state: mut i32 -> data: mut Owned(i32) -> delta: i32 -> Bool {
+    if try_write(state) {
+        data.write(data.read() + delta);
+        return end_write(state);
     }
     false
 }
 
 fn main = () -> i32 {
-    let data = heap.new 7;
+    let data = heap.new(7);
     let state = 0;
-    if try_read state {} else { return -1; }
-    if try_read state {} else { return -2; }
-    if try_add state data 1 { return -3; }
-    if end_read state {} else { return -4; }
-    if try_add state data 1 { return -5; }
-    if data.read () != 7 { return -6; }
-    if end_read state {} else { return -7; }
-    if end_read state { return -8; }
-    if try_write state {} else { return -9; }
-    if try_read state { return -11; }
-    if try_write state { return -12; }
-    if end_write state {} else { return -13; }
-    if try_add state data 35 {} else { return -14; }
+    if try_read(state) {} else { return -1; }
+    if try_read(state) {} else { return -2; }
+    if try_add(state, data, 1) { return -3; }
+    if end_read(state) {} else { return -4; }
+    if try_add(state, data, 1) { return -5; }
+    if data.read() != 7 { return -6; }
+    if end_read(state) {} else { return -7; }
+    if end_read(state) { return -8; }
+    if try_write(state) {} else { return -9; }
+    if try_read(state) { return -11; }
+    if try_write(state) { return -12; }
+    if end_write(state) {} else { return -13; }
+    if try_add(state, data, 35) {} else { return -14; }
     if state != 0 { return -10; }
-    data.read ()
+    data.read()
 }

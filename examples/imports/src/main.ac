@@ -1,5 +1,5 @@
 import math.digits;
 
 fn main = () -> i32 {
-    combine 4 2
+    combine(4, 2)
 }

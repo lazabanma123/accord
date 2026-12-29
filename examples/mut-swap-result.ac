@@ -1,28 +1,28 @@
 import std.memory.mem;
 import std.core.result;
 
-fn rotate = (x: mut Owned i32, y: mut Owned i32, fail: Bool) -> Result i32 (Owned i32) {
+fn rotate = (x: mut Owned(i32), y: mut Owned(i32), fail: Bool) -> Result(i32, Owned(i32)) {
     if fail {
-        y = exchange x y;
-        let old = replace y (heap.new 21);
-        return Err old;
+        y = exchange(x, y);
+        let old = replace(y, heap.new(21));
+        return Err(old);
     }
-    Ok 0
+    Ok(0)
 }
 
 fn main = () -> i32 {
-    let a = heap.new 7;
-    let b = heap.new 35;
-    let r = rotate a b true;
+    let a = heap.new(7);
+    let b = heap.new(35);
+    let r = rotate(a, b, true);
     match r {
-        Ok n => {
-            if (a.read ()) != 7 { return -1; }
-            return b.read ();
+        Ok(n) => {
+            if a.read() != 7 { return -1; }
+            return b.read();
         }
-        Err old => {
-            if (a.read ()) != 35 { return -2; }
-            if (b.read ()) != 21 { return -3; }
-            return old.read ();
+        Err(old) => {
+            if a.read() != 35 { return -2; }
+            if b.read() != 21 { return -3; }
+            return old.read();
         }
     }
 }

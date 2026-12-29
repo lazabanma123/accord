@@ -1,11 +1,11 @@
 import std.lang.contract;
 interface Score { fn score: Self -> i32; }
-impl Score for Owned i32 {
-    fn score = x: Owned i32 -> i32 { let y = x; y.read () }
+impl Score for Owned(i32) {
+    fn score = x: Owned(i32) -> i32 { let y = x; y.read() }
 }
-pub fn twice = x: T -> i32 restrict! Score T {
-    let a = score x;
-    let b = score x;
-    add a b
+pub fn twice = x: T -> i32 restrict!(Score, T) {
+    let a = score(x);
+    let b = score(x);
+    add(a, b)
 }
-fn main = () -> i32 { let v = heap.new 20; twice v }
+fn main = () -> i32 { let v = heap.new(20); twice(v) }

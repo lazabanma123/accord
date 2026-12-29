@@ -6,8 +6,8 @@
 
 ```accord
 let x: u8 = 7;
-let y = add x 1;
-let z = add (add 1 2) y;
+let y = add(x, 1);
+let z = add(add(1, 2), y);
 ```
 
 三者都是 `u8`。整数先以数学值读入。显式类型、形参、字段、赋值目标、返回类型和运算中的已知类型可以约束当前表达式内的字面量。没有约束时使用目标指定的默认类型。字面量超出选定值域即拒绝，不尝试更宽类型。
@@ -27,11 +27,11 @@ let z = add (add 1 2) y;
 
 | 当 x 为 u8 的 255，y 为 1 | 策略 | 结果 |
 | --- | --- | --- |
-| `add_overflow x y` | 同时交付值和标记 | 0 和 true |
-| `add x y` | 遇到溢出报告错误并停止本次执行 | `OVERFLOW` |
-| `wrapping_add x y` | 取回绕值 | 0 |
-| `saturating_add x y` | 溢出时按方向取边界 | 255 |
-| `checked_add x y` | 交给调用方处理失败 | Lean 模型返回 `none` |
+| `add_overflow(x, y)` | 同时交付值和标记 | 0 和 true |
+| `add(x, y)` | 遇到溢出报告错误并停止本次执行 | `OVERFLOW` |
+| `wrapping_add(x, y)` | 取回绕值 | 0 |
+| `saturating_add(x, y)` | 溢出时按方向取边界 | 255 |
+| `checked_add(x, y)` | 交给调用方处理失败 | Lean 模型返回 `none` |
 
 默认加法和显式策略可以由标准库组合。具体哪些操作由后端直接提供，留待实现成本和性能数据决定。完整的源码支持范围见[解释器说明](../language/README.md#整数计算)。
 

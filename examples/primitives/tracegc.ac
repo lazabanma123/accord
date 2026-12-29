@@ -3,19 +3,19 @@ import std.core.option;
 // next 只串起所有者。left / right 是图上的边，0 表示空边。
 struct Node {
     id: i32, left: i32, right: i32, marked: Bool,
-    value: Owned i32, next: Option (Owned Node)
+    value: Owned(i32), next: Option(Owned(Node))
 }
 struct Visit { id: i32, left: i32, right: i32 }
 struct Stats { kept: i32, freed: i32, sum: i32 }
 
-fn push = tail: Option (Owned Node) -> id: i32 -> left: i32 -> right: i32 -> n: i32 -> Owned Node {
-    let item = Node id left right false (heap.new n) tail;
-    heap.new item
+fn push = tail: Option(Owned(Node)) -> id: i32 -> left: i32 -> right: i32 -> n: i32 -> Owned(Node) {
+    let item = Node(id, left, right, false, heap.new(n), tail);
+    heap.new(item)
 }
 
 // 重建遍历过的链表外壳，载荷本身只 Move。已标记的节点不再展开出边。
-fn visit = head: Owned Node -> q: mut Visit -> Owned Node {
-    let Node id left right marked value next = head;
+fn visit = head: Owned(Node) -> q: mut Visit -> Owned(Node) {
+    let Node(id, left, right, marked, value, next) = head;
     if id == q.id {
         if marked == false {
             marked = true;
@@ -24,74 +24,74 @@ fn visit = head: Owned Node -> q: mut Visit -> Owned Node {
         }
     } else {
         match next {
-            Some tail => {
-                let rest = visit tail q;
-                let item = Node id left right marked value (Some rest);
-                return heap.new item;
+            Some(tail) => {
+                let rest = visit(tail, q);
+                let item = Node(id, left, right, marked, value, Some(rest));
+                return heap.new(item);
             }
             None => {
-                let item = Node id left right marked value None;
-                return heap.new item;
+                let item = Node(id, left, right, marked, value, None);
+                return heap.new(item);
             }
         }
     }
-    let item = Node id left right marked value next;
-    heap.new item
+    let item = Node(id, left, right, marked, value, next);
+    heap.new(item)
 }
 
-fn mark = head: Owned Node -> key: i32 -> Owned Node {
+fn mark = head: Owned(Node) -> key: i32 -> Owned(Node) {
     if key == 0 { return head; }
-    let q = Visit key 0 0;
-    head = visit head q;
-    if q.left != 0 { head = mark head q.left; }
-    if q.right != 0 { head = mark head q.right; }
+    let q = Visit(key, 0, 0);
+    head = visit(head, q);
+    if q.left != 0 { head = mark(head, q.left); }
+    if q.right != 0 { head = mark(head, q.right); }
     head
 }
 
-fn sweep = head: Owned Node -> stats: mut Stats -> Option (Owned Node) {
-    let Node id left right marked value next = head;
-    let rest = sweep_tail next stats;
+fn sweep = head: Owned(Node) -> stats: mut Stats -> Option(Owned(Node)) {
+    let Node(id, left, right, marked, value, next) = head;
+    let rest = sweep_tail(next, stats);
     if marked {
         stats.kept = stats.kept + 1;
-        stats.sum = stats.sum + (value.read ());
-        let item = Node id left right false value rest;
-        let saved = heap.new item;
-        return Some saved;
+        stats.sum = stats.sum + value.read();
+        let item = Node(id, left, right, false, value, rest);
+        let saved = heap.new(item);
+        return Some(saved);
     }
     stats.freed = stats.freed + 1;
     // value 留在本层，return 时由作用域回收。
     rest
 }
 
-fn sweep_tail = next: Option (Owned Node) -> stats: mut Stats -> Option (Owned Node) {
+fn sweep_tail = next: Option(Owned(Node)) -> stats: mut Stats -> Option(Owned(Node)) {
     match next {
-        Some tail => { return sweep tail stats; }
+        Some(tail) => { return sweep(tail, stats); }
         None => { return None; }
     }
 }
 
 fn main = () -> i32 {
     // 1 → 2 → 1，1 → 3 → 2。4 和 5 互指，5 还指向 3。
-    let nil: Option (Owned Node) = None;
-    let a = push nil 1 2 3 10;
-    let sb: Option (Owned Node) = Some a;
-    let b = push sb 2 1 0 12;
-    let sc: Option (Owned Node) = Some b;
-    let c = push sc 3 2 0 20;
-    let sd: Option (Owned Node) = Some c;
-    let d = push sd 4 5 0 100;
-    let sh: Option (Owned Node) = Some d;
-    let h = push sh 5 4 3 200;
-    h = mark h 1;
-    let first = Stats 0 0 0;
-    let live = sweep h first;
+    let nil: Option(Owned(Node)) = None;
+    let a = push(nil, 1, 2, 3, 10);
+    let sb: Option(Owned(Node)) = Some(a);
+    let b = push(sb, 2, 1, 0, 12);
+    let sc: Option(Owned(Node)) = Some(b);
+    let c = push(sc, 3, 2, 0, 20);
+    let sd: Option(Owned(Node)) = Some(c);
+    let d = push(sd, 4, 5, 0, 100);
+    let sh: Option(Owned(Node)) = Some(d);
+    let h = push(sh, 5, 4, 3, 200);
+    h = mark(h, 1);
+    let first = Stats(0, 0, 0);
+    let live = sweep(h, first);
     if first.kept != 3 { return -1; }
     if first.freed != 2 { return -2; }
 
     // 去掉根，再次清扫。若上轮没清掉标记，这里会失败。
-    let second = Stats 0 0 0;
-    let empty = sweep_tail live second;
-    match empty { Some _ => { return -3; } None => {} }
+    let second = Stats(0, 0, 0);
+    let empty = sweep_tail(live, second);
+    match empty { Some(_) => { return -3; } None => {} }
     if second.freed != 3 { return -4; }
     first.sum
 }

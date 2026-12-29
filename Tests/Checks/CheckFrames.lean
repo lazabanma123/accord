@@ -25,13 +25,13 @@ private def backedge := "
   fn advance = p: mut Pair -> i32 { p.n = p.n + p.step; p.n }
   fn combine = (p: Pair, y: i32) -> i32 { p.n + y }
   fn main = () -> i32 {
-    let p = Pair 7 1;
+    let p = Pair(7, 1);
     let i = 0;
     let total = 0;
     while i < 4 {
       i = i + 1;
       let saved = p;
-      let term = combine p (advance p);
+      let term = combine(p, advance(p));
       if term != saved.n + p.n { return -1; }
       if i == 2 { continue; }
       total = total + term;

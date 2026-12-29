@@ -9,33 +9,33 @@ namespace FloatRangeTest
 
 private def half := r#"
 fn half = x: i64 -> i64 {
-    let n = f64_to_i64 ((i64_to_f64 x) * 0.5);
+    let n = f64_to_i64((i64_to_f64(x)) * 0.5);
     n
 }
 fn main = () -> i32 {
-    if half 9223372036854775807 != 4611686018427387904 { return 1; }
-    if half (-9223372036854775808) != (-4611686018427387904) { return 2; }
-    if half (-3) != (-1) { return 3; }
+    if half(9223372036854775807) != 4611686018427387904 { return 1; }
+    if half(-9223372036854775808) != (-4611686018427387904) { return 2; }
+    if half(-3) != (-1) { return 3; }
     42
 }
 "#
 
 private def arithmetic := r#"
 fn main = () -> i32 {
-    if f64_to_i64 ((10.25 + 0.5 - 0.25) * 4.0) != 42 { return 1; }
-    if f64_to_bits ((-0.0) * 0.5) != 0x8000000000000000 { return 2; }
-    if f64_to_bits (5e-324 * 1.0) != 1 { return 3; }
+    if f64_to_i64((10.25 + 0.5 - 0.25) * 4.0) != 42 { return 1; }
+    if f64_to_bits((-0.0) * 0.5) != 0x8000000000000000 { return 2; }
+    if f64_to_bits(5e-324 * 1.0) != 1 { return 3; }
     42
 }
 "#
 
 private def special := r#"
 fn main = () -> i32 {
-    if f64_to_i64 (-9223372036854775808.0) != (-9223372036854775808) { return 1; }
-    let payload = f64_from_bits 0xfff8000000000042;
-    if f64_to_bits payload != 0xfff8000000000042 { return 2; }
-    if f64_to_bits (payload * 0.5) != 0x7ff8000000000000 { return 3; }
-    if f64_to_bits ((1.0 / 0.0) * 0.0) != 0x7ff8000000000000 { return 4; }
+    if f64_to_i64(-9223372036854775808.0) != (-9223372036854775808) { return 1; }
+    let payload = f64_from_bits(0xfff8000000000042);
+    if f64_to_bits(payload) != 0xfff8000000000042 { return 2; }
+    if f64_to_bits(payload * 0.5) != 0x7ff8000000000000 { return 3; }
+    if f64_to_bits((1.0 / 0.0) * 0.0) != 0x7ff8000000000000 { return 4; }
     42
 }
 "#
@@ -70,10 +70,10 @@ def run : IO Unit := do
   check tool half [1,1,0,0]
   check tool arithmetic [5,1,0,0]
   check tool special [0,0,2,1]
-  let bad := ["9223372036854775808.0", "i64_to_f64 9223372036854775807",
-    "-9223372036854777856.0", "1.0 / 0.0", "0.0 / 0.0", "f64_from_bits 0xfff8000000000042"]
+  let bad := ["9223372036854775808.0", "i64_to_f64(9223372036854775807)",
+    "-9223372036854777856.0", "1.0 / 0.0", "0.0 / 0.0", "f64_from_bits(0xfff8000000000042)"]
   for x in bad do
-    let src := "fn main = () -> i32 { let n = f64_to_i64 (" ++ x ++ "); 42 }"
+    let src := "fn main = () -> i32 { let n = f64_to_i64(" ++ x ++ "); 42 }"
     check tool src [0,0,0,1] true
   IO.println s!"f64 range OK: checked and unchecked calls, signed zero, raw bits, {bad.length} overflows"
 

@@ -6,99 +6,99 @@ impl Copy for Cell {}
 struct Issue { code: i32, offset: i32 }
 impl Copy for Issue {}
 
-fn ascii = (out: mut Vec u8, word: i64) -> Result () Issue {
-    if word >= 256 { let prefix = ascii out (word / 256) |?; }
-    let byte = as_overflow u8 (word % 256);
-    let written = vec.try_push out byte.value;
+fn ascii = (out: mut Vec(u8), word: i64) -> Result((), Issue) {
+    if word >= 256 { let prefix = ascii(out, word / 256).try!(); }
+    let byte = as_overflow(u8, word % 256);
+    let written = vec.try_push(out, byte.value);
     match written {
-        Err _ => { return Err (Issue 9 0); }
-        Ok _ => { return Ok (); }
+        Err(_) => { return Err(Issue(9, 0)); }
+        Ok(_) => { return Ok(()); }
     }
 }
 
-fn node = (nodes: ref Vec Cell, id: usize) -> Result Cell Issue {
-    let found = vec.get nodes (id - 3);
+fn node = (nodes: ref Vec(Cell), id: usize) -> Result(Cell, Issue) {
+    let found = vec.get(nodes, id - 3);
     match found {
-        Some v => { return Ok v; }
-        None => { return Err (Issue 10 0); }
+        Some(v) => { return Ok(v); }
+        None => { return Err(Issue(10, 0)); }
     }
 }
 
-fn render = (nodes: ref Vec Cell, text: ref Vec u8, out: mut Vec u8, id: usize, depth: i32) -> Result () Issue {
-    if depth > 96 { return Err (Issue 7 depth); }
-    if id == 0 { return ascii out 0x2829; }
-    if id == 1 { return ascii out 0x2366; }
-    if id == 2 { return ascii out 0x2374; }
-    let item = node nodes id |?;
+fn render = (nodes: ref Vec(Cell), text: ref Vec(u8), out: mut Vec(u8), id: usize, depth: i32) -> Result((), Issue) {
+    if depth > 96 { return Err(Issue(7, depth)); }
+    if id == 0 { return ascii(out, 0x2829); }
+    if id == 1 { return ascii(out, 0x2366); }
+    if id == 2 { return ascii(out, 0x2374); }
+    let item = node(nodes, id).try!();
     if item.tag == 7 {
-        let prefix = ascii out 0x233c636c6f7375 |?;
-        return ascii out 0x72653e;
+        let prefix = ascii(out, 0x233c636c6f7375).try!();
+        return ascii(out, 0x72653e);
     }
     if item.tag == 6 {
-        let prefix = ascii out 0x233c6275696c74 |?;
-        let middle = ascii out 0x696e20 |?;
-        let name = ascii out item.word |?;
-        return ascii out 62;
+        let prefix = ascii(out, 0x233c6275696c74).try!();
+        let middle = ascii(out, 0x696e20).try!();
+        let name = ascii(out, item.word).try!();
+        return ascii(out, 62);
     }
     if item.tag == 5 {
-        let open = ascii out 40 |?;
-        let first = render nodes text out item.a (depth + 1) |?;
+        let open = ascii(out, 40).try!();
+        let first = render(nodes, text, out, item.a, depth + 1).try!();
         let rest = item.b;
         while rest != 0 {
             if rest < 3 {
-                let dot = ascii out 0x202e20 |?;
-                let tail = render nodes text out rest (depth + 1) |?;
+                let dot = ascii(out, 0x202e20).try!();
+                let tail = render(nodes, text, out, rest, depth + 1).try!();
                 break;
             }
-            let link = node nodes rest |?;
+            let link = node(nodes, rest).try!();
             if link.tag != 5 {
-                let dot = ascii out 0x202e20 |?;
-                let tail = render nodes text out rest (depth + 1) |?;
+                let dot = ascii(out, 0x202e20).try!();
+                let tail = render(nodes, text, out, rest, depth + 1).try!();
                 break;
             }
-            let space = ascii out 32 |?;
-            let next = render nodes text out link.a (depth + 1) |?;
+            let space = ascii(out, 32).try!();
+            let next = render(nodes, text, out, link.a, depth + 1).try!();
             rest = link.b;
         }
-        return ascii out 41;
+        return ascii(out, 41);
     }
     let i = item.a;
     while i < item.b {
-        let byte = vec.get text i;
+        let byte = vec.get(text, i);
         match byte {
-            None => { return Err (Issue 10 0); }
-            Some value => {
-                let code = as_overflow i64 value;
-                let wrote = ascii out code.value |?;
+            None => { return Err(Issue(10, 0)); }
+            Some(value) => {
+                let code = as_overflow(i64, value);
+                let wrote = ascii(out, code.value).try!();
             }
         }
         i = i + 1;
     }
-    Ok ()
+    Ok(())
 }
 
-fn demo = () -> Result i32 AllocError {
-    let nodes = vec.try_new Cell 96 |?;
-    let text = vec.try_new u8 1 |?;
-    let out = vec.try_new u8 194 |?;
+fn demo = () -> Result(i32, AllocError) {
+    let nodes = vec.try_new(Cell, 96).try!();
+    let text = vec.try_new(u8, 1).try!();
+    let out = vec.try_new(u8, 194).try!();
     let id: usize = 0;
     let n = 0;
     while n < 96 {
-        let count = vec.try_push nodes (Cell 5 id 0 0) |?;
+        let count = vec.try_push(nodes, Cell(5, id, 0, 0)).try!();
         id = count + 2;
         n = n + 1;
     }
-    let result = render nodes text out id 0;
+    let result = render(nodes, text, out, id, 0);
     match result {
-        Err _ => { return Ok (-2); }
-        Ok _ => {
-            let size = as_overflow i32 (vec.len out);
-            return Ok size.value;
+        Err(_) => { return Ok(-2); }
+        Ok(_) => {
+            let size = as_overflow(i32, vec.len(out));
+            return Ok(size.value);
         }
     }
 }
 
 fn main = () -> i32 {
-    let result = demo ();
-    match result { Ok n => { return n; } Err _ => { return -1; } }
+    let result = demo();
+    match result { Ok(n) => { return n; } Err(_) => { return -1; } }
 }

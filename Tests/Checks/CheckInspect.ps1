@@ -80,9 +80,9 @@ Assert-Moved (Invoke-Accord @('--inspect',$invalid) 1 | ConvertFrom-Json)
 $source = @'
 extern "C" fn custom: () -> i32 with Alloc mock const 1;
 extern "C" fn unused: () -> i32 with Unused mock const 2;
-fn dormant = () -> i32 { unused () }
-fn ask = () -> i32 { custom () }
-fn main = () -> i32 { ask () }
+fn dormant = () -> i32 { unused() }
+fn ask = () -> i32 { custom() }
+fn main = () -> i32 { ask() }
 '@
 $dir = [IO.Directory]::CreateTempSubdirectory('accord-inspect-')
 $file = Join-Path $dir.FullName 'main.ac'

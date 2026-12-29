@@ -2,19 +2,19 @@ import std.runtime.rc;
 
 fn main = () -> i32 {
     let serial = 0;
-    let pool = rc_runtime serial;
-    let first = rc_new pool 42;
+    let pool = rc_runtime(serial);
+    let first = rc_new(pool, 42);
     {
-        let shared = rc_share pool first;
+        let shared = rc_share(pool, first);
         match shared {
             None => { return -1; }
-            Some second => {
+            Some(second) => {
                 let moved = second;
-                if rc_count pool moved != 2 { return -2; }
+                if rc_count(pool, moved) != 2 { return -2; }
             }
         }
     }
-    if rc_count pool first != 1 { return -3; }
-    let answer = rc_read pool first;
-    match answer { Some x => { return x; } None => { return -4; } }
+    if rc_count(pool, first) != 1 { return -3; }
+    let answer = rc_read(pool, first);
+    match answer { Some(x) => { return x; } None => { return -4; } }
 }

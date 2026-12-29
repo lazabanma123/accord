@@ -3,8 +3,8 @@
 extern "C" capability struct Task { release wait_task; }
 extern "C" fn wait_task: (move Task) -> () sync with Thread mock release;
 extern "C" fn result: (move Task) -> i32 sync with Thread mock result;
-extern "C" fn spawn: ((i32 -> i32), input: shared Owned i32) -> Task depends input with Thread mock spawn;
-extern "C" fn spawn_owned: ((i32 -> i32), input: move Owned i32) -> Task with Thread mock spawn;
+extern "C" fn spawn: ((i32 -> i32), input: shared Owned(i32)) -> Task depends input with Thread mock spawn;
+extern "C" fn spawn_owned: ((i32 -> i32), input: move Owned(i32)) -> Task with Thread mock spawn;
 
 // 提前等待且不取结果。移入本地作用域，沿普通退出路径同步。
 pub fn join = task: Task -> () {

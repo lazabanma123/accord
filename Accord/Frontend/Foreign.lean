@@ -77,7 +77,7 @@ private def validate (m : Module) (f : Func) (s : External) : Except String Func
   if let some i := s.depends then
     unless i > 0 && args[i-1]? == some Ty.ownedI32 && s.modes[i-1]? == some .shared &&
         syncHandle m r && ["","spawn"].contains s.model do
-      throw (err "DEPENDS: 需要 shared Owned i32 来源和带 sync 清理的返回句柄")
+      throw (err "DEPENDS: 需要 shared Owned(i32) 来源和带 sync 清理的返回句柄")
   if s.sync then
     unless consumes && args.any (syncHandle m) && (r == .i32 || r == .unit) &&
         ["","result","release"].contains s.model do

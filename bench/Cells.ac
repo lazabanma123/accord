@@ -4,14 +4,14 @@ import std.collections.vec;
 struct Cell { start: usize, stop: usize, num: i64, real: f64 }
 impl Copy for Cell {}
 
-fn scan = () -> Result i32 AllocError {
+fn scan = () -> Result(i32, AllocError) {
     let size: usize = 1024;
-    let cells = vec.try_new Cell size |?;
+    let cells = vec.try_new(Cell, size).try!();
     let i: usize = 0;
     while i < size {
-        let seed = as_overflow i64 i;
-        let row = Cell i (i + 1) seed.value 0.0;
-        let count = vec.try_push cells row |?;
+        let seed = as_overflow(i64, i);
+        let row = Cell(i, i + 1, seed.value, 0.0);
+        let count = vec.try_push(cells, row).try!();
         i = i + 1;
     }
 
@@ -20,27 +20,27 @@ fn scan = () -> Result i32 AllocError {
     while pass < 768 {
         i = 0;
         while i < size {
-            let found = vec.get cells i;
+            let found = vec.get(cells, i);
             match found {
-                Some c => {
-                    let width = as_overflow i64 (c.stop - c.start);
-                    let value = c.real * 0.5 + (i64_to_f64 c.num) * 0.25;
-                    let num = (c.num + (f64_to_i64 value) + width.value) % 1009;
-                    let next = Cell c.stop (c.stop + 1 + c.start % 13) num value;
-                    if vec.set cells i next == false { return Err InvalidLayout; }
-                    total = total + (f64_to_i64 (value * 4.0));
+                Some(c) => {
+                    let width = as_overflow(i64, c.stop - c.start);
+                    let value = c.real * 0.5 + (i64_to_f64(c.num)) * 0.25;
+                    let num = (c.num + (f64_to_i64(value)) + width.value) % 1009;
+                    let next = Cell(c.stop, c.stop + 1 + c.start % 13, num, value);
+                    if vec.set(cells, i, next) == false { return Err(InvalidLayout); }
+                    total = total + (f64_to_i64(value * 4.0));
                 }
-                None => { return Err InvalidLayout; }
+                None => { return Err(InvalidLayout); }
             }
             i = i + 1;
         }
         pass = pass + 1;
     }
-    let checksum = as_overflow i32 total;
-    Ok checksum.value
+    let checksum = as_overflow(i32, total);
+    Ok(checksum.value)
 }
 
 fn main = () -> i32 {
-    let result = scan ();
-    match result { Ok n => { return n; } Err _ => { return -1; } }
+    let result = scan();
+    match result { Ok(n) => { return n; } Err(_) => { return -1; } }
 }

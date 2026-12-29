@@ -18,7 +18,7 @@ extern "C" fn process_path_byte: (writeback ProcessPath, i32) -> i32 with IO;
 extern "C" fn process_open_path: (shared ProcessPath) -> ProcessFile with IO;
 
 // 写入前在 Accord 验证区间，再按有界块交给平台。count 是最后一块的有效字节数。
-repr(C) struct ProcessChunk { bytes: Array u8 1024 }
+repr(C) struct ProcessChunk { bytes: Array(u8, 1024) }
 impl Copy for ProcessChunk {}
 extern "C" fn process_create_path: (shared ProcessPath, i32) -> ProcessFile with IO;
 extern "C" fn process_append_path: (shared ProcessPath) -> ProcessFile with IO;

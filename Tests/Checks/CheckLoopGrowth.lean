@@ -41,37 +41,37 @@ example : Rounds 3 1 1 := .next (by decide) (.stop 2)
 private def src := r#"
 import std.collections.vec;
 
-fn scan = limit: usize -> Result i32 AllocError {
-    let xs = vec.try_new u8 2 |?;
-    let a = vec.try_push xs 7 |?;
-    let b = vec.try_push xs 249 |?;
+fn scan = limit: usize -> Result(i32, AllocError) {
+    let xs = vec.try_new(u8, 2).try!();
+    let a = vec.try_push(xs, 7).try!();
+    let b = vec.try_push(xs, 249).try!();
     let i: usize = 0;
     let pass = 0;
     while pass < 3 {
         i = 0;
         while i < limit {
-            let found = vec.get xs i;
+            let found = vec.get(xs, i);
             match found {
-                Some x => {
+                Some(x) => {
                     let next = x + 2;
-                    if vec.set xs i next == false { return Ok 1; }
+                    if vec.set(xs, i, next) == false { return Ok(1); }
                 }
-                None => { return Ok 9; }
+                None => { return Ok(9); }
             }
             i = i + 1;
         }
         pass = pass + 1;
     }
-    let last = vec.pop xs;
+    let last = vec.pop(xs);
     match last {
-        Some x => { let n = as_overflow i32 x; return Ok n.value; }
-        None => { return Ok 0; }
+        Some(x) => { let n = as_overflow(i32, x); return Ok(n.value); }
+        None => { return Ok(0); }
     }
 }
 
 fn main = () -> i32 {
-    let result = scan 2;
-    match result { Ok n => { return n; } Err _ => { return -1; } }
+    let result = scan(2);
+    match result { Ok(n) => { return n; } Err(_) => { return -1; } }
 }
 "#
 
@@ -131,26 +131,26 @@ private def altered (p : Executable) (name : String) : IO Unit := do
 
 def test : IO Unit := do
   let tool ← Native.clang
-  let over := src.replace "xs 249" "xs 250"
+  let over := src.replace "xs, 249" "xs, 250"
   compare tool src (some 255) "7 249 probe pass fast 9 251 pass fast 11 253 pass fast 13 255 "
   -- 末项刚超过阈值。必须完成此前五次写入才报错。
   compare tool over none "7 250 probe pass 9 252 pass 11 254 pass 13 "
-  compare tool (over.replace "scan 2" "scan 1") (some 250)
+  compare tool (over.replace "scan(2)" "scan(1)") (some 250)
     "7 250 probe pass fast 9 pass fast 11 pass fast 13 "
-  compare tool (over.replace "scan 2" "scan 3") (some 9) "7 250 probe pass 9 252 "
-  compare tool (over.replace "scan 2" "scan 0") (some 250) "7 250 "
+  compare tool (over.replace "scan(2)" "scan(3)") (some 9) "7 250 probe pass 9 252 "
+  compare tool (over.replace "scan(2)" "scan(0)") (some 250) "7 250 "
   compare tool (over.replace "pass = 0" "pass = 3") (some 250) "7 250 "
   compare tool (over.replace "pass = 0" "pass = 1") (some 254) "7 250 probe pass 9 252 pass 11 254 "
   compare tool (src.replace "pass = 0" "pass = 0 - 1") none
     "7 249 pass 9 251 pass 11 253 pass 13 255 pass 15 "
   -- 计数被修改、读写错位、额外写入、符号或增量不合要求时保留原检查。
   unchanged (src.replace "i = i + 1;" "pass = 0; i = i + 1;")
-  unchanged (src.replace "set xs i next" "set xs (i + 1) next")
-  unchanged (src.replace "let next =" "if vec.set xs i x == false { return Ok 1; } let next =")
-  unchanged (src.replace "set xs i next" "set xs i x")
+  unchanged (src.replace "set(xs, i, next)" "set(xs, i + 1, next)")
+  unchanged (src.replace "let next =" "if vec.set(xs, i, x) == false { return Ok(1); } let next =")
+  unchanged (src.replace "set(xs, i, next)" "set(xs, i, x)")
   unchanged (src.replace "x + 2" "x + x")
   unchanged (src.replace "pass < 3" "pass < 128")
-  unchanged ((src.replace "new u8" "new i32").replace "xs 249" "xs 42")
+  unchanged ((src.replace "new(u8," "new(i32,").replace "xs, 249" "xs, 42")
   unchanged (← IO.FS.readFile "bench/Cells.ac")
   let p ← IO.ofExcept (checkProgram (← IO.FS.readFile "bench/IntegerScan.ac"))
   let c ← IO.ofExcept p.emitC

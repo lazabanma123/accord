@@ -12,24 +12,24 @@ private def modes := [("--emit-header", ".h"), ("--emit-lib", ".c")]
 
 private def reject (path : FilePath) : IO Unit := do
   for (cap,src) in [
-      ("", "fn alloc = x: i32 -> i32 { let b = heap.new x; b.read () }
-            pub fn bad = x: i32 -> i32 { if x > 0 { return alloc x; } 0 }"),
+      ("", "fn alloc = x: i32 -> i32 { let b = heap.new(x); b.read() }
+            pub fn bad = x: i32 -> i32 { if x > 0 { return alloc(x); } 0 }"),
       ("", "repr(C) struct Pair { n: i32 } impl Copy for Pair {}
             pub fn bad = p: Pair -> Pair { p }"),
       ("", "struct R { n: i32 } impl Copy for R {}
-            pub fn bad = x: i32 -> i32 { let r = R x; r.n }"),
+            pub fn bad = x: i32 -> i32 { let r = R(x); r.n }"),
       ("", "fn plus = x: i32 -> y: i32 -> i32 { x + y }
-            fn part = x: i32 -> (i32 -> i32) { plus x }
-            pub fn bad = x: i32 -> i32 { let f = part x; f 1 }"),
+            fn part = x: i32 -> (i32 -> i32) { plus(x) }
+            pub fn bad = x: i32 -> i32 { let f = part(x); f(1) }"),
       ("IO", "extern \"C\" fn readone: i32 -> i32 with IO mock identity;
-              pub fn bad = x: i32 -> i32 { readone x }"),
+              pub fn bad = x: i32 -> i32 { readone(x) }"),
       ("ByteVisit", "import std.platform.bytes;
             extern \"C\" fn visit: (shared ByteView, usize, usize) -> () with ByteVisit;
-            pub fn bad = x: ref ByteView -> () { visit x 0 0; () }"),
+            pub fn bad = x: ref ByteView -> () { visit(x, 0, 0); () }"),
       ("Thread", "import std.concurrency.task;
             fn echo = x: i32 -> i32 { x }
             pub fn bad = x: i32 -> i32 {
-              let b = heap.new x; let t = spawn echo b; result t
+              let b = heap.new(x); let t = spawn(echo, b); result(t)
             }")] do
     IO.FS.writeFile path src
     let grants := if cap.isEmpty then #[] else #["--allow",cap]
@@ -70,17 +70,17 @@ private def strict (tool : Toolchain) (dir src : FilePath) (name entry : String)
 
 private def probe := r#"
 import std.platform.bytes;
-fn unused = x: i32 -> i32 { let b = heap.new x; b.read () }
+fn unused = x: i32 -> i32 { let b = heap.new(x); b.read() }
 pub fn bump = n: mut i32 -> () { n = n + 1; () }
 pub fn quotient = x: i32 -> i32 { 42 / x }
 pub fn flag = x: u8 -> i32 {
-    let sum = add_overflow x 1;
+    let sum = add_overflow(x, 1);
     if sum.overflow { if sum.value == 0 { return 256; } return -1; }
-    let next = as_overflow i32 sum.value;
+    let next = as_overflow(i32, sum.value);
     next.value
 }
 pub fn transfer = (x: ref ByteView, y: mut ByteView, i: usize) -> () {
-    bytes_set y 0 (bytes_get x i);
+    bytes_set(y, 0, bytes_get(x, i));
     ()
 }
 "#

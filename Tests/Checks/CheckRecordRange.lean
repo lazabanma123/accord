@@ -11,39 +11,39 @@ import std.collections.vec;
 struct Pair { a: u8, b: u8 }
 impl Copy for Pair {}
 
-fn scan = limit: usize -> Result i32 AllocError {
-    let xs = vec.try_new Pair 2 |?;
-    let first = Pair 2 2;
-    let second = Pair 245 246;
-    let n = vec.try_push xs first |?;
-    let m = vec.try_push xs second |?;
+fn scan = limit: usize -> Result(i32, AllocError) {
+    let xs = vec.try_new(Pair, 2).try!();
+    let first = Pair(2, 2);
+    let second = Pair(245, 246);
+    let n = vec.try_push(xs, first).try!();
+    let m = vec.try_push(xs, second).try!();
     let total: u8 = 0;
     let pass = 0;
     let i: usize = 0;
     while pass < 3 {
         i = 0;
         while i < limit {
-            let found = vec.get xs i;
+            let found = vec.get(xs, i);
             match found {
-                Some c => {
+                Some(c) => {
                     let width = c.b - c.a;
-                    let next = Pair c.b (c.b + 1 + c.a % 3);
-                    if vec.set xs i next == false { return Ok 1; }
+                    let next = Pair(c.b, c.b + 1 + c.a % 3);
+                    if vec.set(xs, i, next) == false { return Ok(1); }
                     total = total + width;
                 }
-                None => { return Ok 9; }
+                None => { return Ok(9); }
             }
             i = i + 1;
         }
         pass = pass + 1;
     }
-    let result = as_overflow i32 total;
-    Ok result.value
+    let result = as_overflow(i32, total);
+    Ok(result.value)
 }
 
 fn main = () -> i32 {
-    let result = scan 2;
-    match result { Ok n => { return n; } Err _ => { return -1; } }
+    let result = scan(2);
+    match result { Ok(n) => { return n; } Err(_) => { return -1; } }
 }
 "#
 
@@ -103,7 +103,7 @@ private def unchanged (old fresh : String) : IO Unit := do
 def test : IO Unit := do
   let tool ← Native.clang
   let seed := "2 2 245 246 "
-  let over := src.replace "Pair 245 246" "Pair 248 250"
+  let over := src.replace "Pair(245, 246)" "Pair(248, 250)"
   -- 首项宽度 0，末项正好满足 246 = 255 - 3 × 3。
   compare tool src (some 11) (seed ++
     "probe pass fast 2 5 246 249 pass fast 5 8 249 250 pass fast 8 11 250 251 ")
@@ -111,33 +111,33 @@ def test : IO Unit := do
   compare tool (src.replace "total: u8 = 0" "total: u8 = 255") none
     (seed ++ "probe pass fast 2 5 246 249 ")
   -- 第二条记录的宽度恰好为 3、超过 3 或出现负差。
-  compare tool (src.replace "Pair 245 246" "Pair 243 246") (some 11)
+  compare tool (src.replace "Pair(245, 246)" "Pair(243, 246)") (some 11)
     "2 2 243 246 probe pass fast 2 5 246 247 pass fast 5 8 247 248 pass fast 8 11 248 250 "
-  compare tool (src.replace "Pair 245 246" "Pair 240 245") (some 15)
+  compare tool (src.replace "Pair(245, 246)" "Pair(240, 245)") (some 15)
     "2 2 240 245 probe pass 2 5 245 246 pass 5 8 246 249 pass 8 11 249 250 "
-  compare tool (src.replace "Pair 245 246" "Pair 8 7") none
+  compare tool (src.replace "Pair(245, 246)" "Pair(8, 7)") none
     "2 2 8 7 probe pass 2 5 "
   -- 上限仅超 1，实际运算仍可成功。预算不足只决定走哪条路径。
-  compare tool (src.replace "Pair 245 246" "Pair 244 247") (some 13)
+  compare tool (src.replace "Pair(245, 246)" "Pair(244, 247)") (some 13)
     "2 2 244 247 probe pass 2 5 247 249 pass 5 8 249 251 pass 8 11 251 252 "
   -- 末项超过预算，不应在预检时报错。前五次成功写入必须仍可见。
   compare tool over none "2 2 248 250 probe pass 2 5 250 253 pass 5 8 253 255 pass 8 11 "
-  compare tool (over.replace "scan 2" "scan 1") (some 6)
+  compare tool (over.replace "scan(2)" "scan(1)") (some 6)
     "2 2 248 250 probe pass fast 2 5 pass fast 5 8 pass fast 8 11 "
-  compare tool (over.replace "scan 2" "scan 3") (some 9)
+  compare tool (over.replace "scan(2)" "scan(3)") (some 9)
     "2 2 248 250 probe pass 2 5 250 253 "
-  compare tool (over.replace "scan 2" "scan 0") (some 0) "2 2 248 250 "
+  compare tool (over.replace "scan(2)" "scan(0)") (some 0) "2 2 248 250 "
   compare tool (src.replace "pass = 0" "pass = 3") (some 0) seed
   compare tool (src.replace "pass = 0" "pass = 1") (some 7)
     (seed ++ "probe pass fast 2 5 246 249 pass fast 5 8 249 250 ")
   compare tool (src.replace "pass = 0" "pass = 0 - 1") (some 15)
     (seed ++ "pass 2 5 246 249 pass 5 8 249 250 pass 8 11 250 251 pass 11 14 251 253 ")
   -- 相同接口和布局不能代替字段、下标和写回来源的检查。
-  unchanged "Pair c.b (" "Pair c.a ("
+  unchanged "Pair(c.b, " "Pair(c.a, "
   unchanged "c.b + 1" "c.a + 1"
-  unchanged "set xs i next" "set xs i c"
-  unchanged "set xs i next" "set xs (i + 1) next"
-  unchanged "let next =" "if vec.set xs i c == false { return Ok 2; } let next ="
+  unchanged "set(xs, i, next)" "set(xs, i, c)"
+  unchanged "set(xs, i, next)" "set(xs, i + 1, next)"
+  unchanged "let next =" "if vec.set(xs, i, c) == false { return Ok(2); } let next ="
   unchanged "pass < 3" "pass < 86"
   IO.println "Record range OK: feedback, prefix, zero trips, fallback, first error and provenance"
 

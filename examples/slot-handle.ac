@@ -1,20 +1,20 @@
 // 仅验证泛型记录包住平台句柄时的所有权。这里的 Key 没有原子同步能力。
 extern "C" struct Key { release unregister; }
-extern "C" fn register: (move Owned i32) -> Key mock register;
+extern "C" fn register: (move Owned(i32)) -> Key mock register;
 extern "C" fn unregister: (move Key) -> () mock unregister;
 extern "C" fn read_key: (shared Key) -> i32 mock read;
 
-struct Atomic T { key: Key }
+struct Atomic(T) { key: Key }
 
-fn make = n: Owned i32 -> Atomic (Owned i32) {
-    let key = register n;
-    let slot: Atomic (Owned i32) = Atomic key;
+fn make = n: Owned(i32) -> Atomic(Owned(i32)) {
+    let key = register(n);
+    let slot: Atomic(Owned(i32)) = Atomic(key);
     slot
 }
 
 fn main = () -> i32 {
-    let n = heap.new 42;
-    let slot = make n;
+    let n = heap.new(42);
+    let slot = make(n);
     let other = slot;
-    read_key other.key
+    read_key(other.key)
 }

@@ -1,9 +1,9 @@
 import std.forbidden.gc;
 
-summon_garbage_collector!;
+summon_garbage_collector!();
 
-fn increment = x: i32 -> i32 { add x 1 }
+fn increment = x: i32 -> i32 { add(x, 1) }
 fn program = () -> i32 {
     let start = 40;
-    increment (increment start)
+    increment(increment(start))
 }

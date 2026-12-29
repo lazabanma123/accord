@@ -2,47 +2,47 @@ import std.collections.vec;
 import std.concurrency.task;
 
 // 每个 Ok 都携带一个新缓冲区。Err 没有需要释放的缓冲区。
-fn produce = (src: ref Vec i32, index: usize) -> Result (Vec i32) AllocError {
-    let r = vec.get src index;
+fn produce = (src: ref Vec(i32), index: usize) -> Result(Vec(i32), AllocError) {
+    let r = vec.get(src, index);
     match r {
-        None => { return Err InvalidLayout; }
-        Some n => {
-            let out = vec.try_new i32 1 |?;
-            let size = vec.try_push out (add n 1) |?;
-            return Ok out;
+        None => { return Err(InvalidLayout); }
+        Some(n) => {
+            let out = vec.try_new(i32, 1).try!();
+            let size = vec.try_push(out, add(n, 1)).try!();
+            return Ok(out);
         }
     }
 }
 
-fn run = () -> Result i32 AllocError {
-    let src = vec.try_new i32 1 |?;
-    let n = vec.try_push src 41 |?;
+fn run = () -> Result(i32, AllocError) {
+    let src = vec.try_new(i32, 1).try!();
+    let n = vec.try_push(src, 41).try!();
     let zero: usize = 0;
     let one: usize = 1;
-    let a = task.spawn produce src zero;
-    let b = task.spawn produce src one;
+    let a = task.spawn(produce, src, zero);
+    let b = task.spawn(produce, src, one);
     {
-        let ok_drop = task.spawn produce src zero;
-        let err_drop = task.spawn produce src one;
+        let ok_drop = task.spawn(produce, src, zero);
+        let err_drop = task.spawn(produce, src, one);
     }
-    let good = task.result a;
-    let bad = task.result b;
+    let good = task.result(a);
+    let bad = task.result(b);
     match bad {
-        Ok _ => { return Ok 1; }
-        Err e => {
-            match e { InvalidLayout => {} OutOfMemory => { return Ok 2; } }
+        Ok(_) => { return Ok(1); }
+        Err(e) => {
+            match e { InvalidLayout => {} OutOfMemory => { return Ok(2); } }
         }
     }
     match good {
-        Ok v => {
-            let last = vec.pop v;
-            match last { Some x => { return Ok x; } None => { return Ok 3; } }
+        Ok(v) => {
+            let last = vec.pop(v);
+            match last { Some(x) => { return Ok(x); } None => { return Ok(3); } }
         }
-        Err _ => { return Ok 4; }
+        Err(_) => { return Ok(4); }
     }
 }
 
 fn main = () -> i32 {
-    let r = run ();
-    match r { Ok n => { return n; } Err _ => { return -1; } }
+    let r = run();
+    match r { Ok(n) => { return n; } Err(_) => { return -1; } }
 }

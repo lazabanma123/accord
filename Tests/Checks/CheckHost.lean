@@ -54,24 +54,24 @@ private def examples (tool : Toolchain) : IO Unit := do
   IO.FS.withTempDir fun dir => do
     let input ← IO.FS.readFile "examples/ffi-register.ac"
     let src := dir / "inactive.ac"
-    IO.FS.writeFile src (input.replace "register buffer false" "register buffer true")
+    IO.FS.writeFile src (input.replace "register(buffer, false)" "register(buffer, true)")
     compare tool src.toString memory audio 1 []
     -- 同一 C 函数接收三种不同环境，捕获的资源和普通变量均不能相互串用。
     IO.FS.writeFile src "extern \"C\" fn twice: ((i32 -> i32), i32) -> i32 with Audio mock serial;
-      fn step = h: mut Owned i32 -> x: i32 -> i32 {
-        h.write (add (h.read ()) 1);
-        add (h.read ()) x
+      fn step = h: mut Owned(i32) -> x: i32 -> i32 {
+        h.write(add(h.read(), 1));
+        add(h.read(), x)
       }
-      fn count = n: mut i32 -> x: i32 -> i32 { n = add n 1; add n x }
-      fn inc = n: i32 -> i32 { add n 1 }
+      fn count = n: mut i32 -> x: i32 -> i32 { n = add(n, 1); add(n, x) }
+      fn inc = n: i32 -> i32 { add(n, 1) }
       fn main = () -> i32 {
-        let h = heap.new 0;
+        let h = heap.new(0);
         let n = 0;
-        let f = step h;
-        let g = count n;
-        let x = twice f 11;
-        let y = twice g 11;
-        add (add x y) (twice inc 12)
+        let f = step(h);
+        let g = count(n);
+        let x = twice(f, 11);
+        let y = twice(g, 11);
+        add(add(x, y), twice(inc, 12))
       }"
     compare tool src.toString "examples/hosts/serial.c" audio 1 ["twice","twice","twice"]
   IO.println "Host calls OK: 7 examples, inactive handle, three callback environments"
@@ -89,13 +89,13 @@ private def nativeValues (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun d
       let exe ← compile tool build out.stdout (audit := true)
       IO.Process.output {cmd := exe.toString}
   let cell ← test
-    "extern \"C\" fn same: (shared Owned i32, shared Owned i32) -> i32;
-     extern \"C\" fn overwrite: (writeback Owned i32) -> ();
+    "extern \"C\" fn same: (shared Owned(i32), shared Owned(i32)) -> i32;
+     extern \"C\" fn overwrite: (writeback Owned(i32)) -> ();
      fn main = () -> i32 {
-       let n = heap.new (-7);
-       if same n n == 0 { return 0; }
-       overwrite n;
-       n.read ()
+       let n = heap.new(-7);
+       if same(n, n) == 0 { return 0; }
+       overwrite(n);
+       n.read()
      }"
     "int32_t accord_host_same(const int32_t *a, const int32_t *b) { return a == b && *a == -7; }
      void accord_host_overwrite(int32_t *p) { *p = 42; }"
@@ -107,7 +107,7 @@ private def nativeValues (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun d
      fn main = () -> i32 {
        let lo: i64 = -9223372036854775808;
        let hi: u64 = 18446744073709551615;
-       let p = echo (Wide lo hi);
+       let p = echo(Wide(lo, hi));
        if p.lo == lo { if p.hi == hi { return 42; } }
        0
      }"
@@ -120,7 +120,7 @@ private def nativeValues (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun d
     "extern \"C\" struct H { release close_h; }
      extern \"C\" fn new_h: () -> H;
      extern \"C\" fn close_h: (move H) -> ();
-     fn main = () -> i32 { let h = new_h (); 42 }"
+     fn main = () -> i32 { let h = new_h(); 42 }"
     "void *accord_host_new_h(void) { return NULL; }
      void accord_host_close_h(void *h) { (void)h; exit(3); }"
   unless failed.exitCode == 1 && failed.stderr.trimAscii == "FFI_NULL" && failed.stdout.isEmpty do
@@ -149,7 +149,7 @@ private def hostCLI : IO Unit := IO.FS.withTempDir fun dir => do
   -- 有意与模拟器的常量和调用次数不同，防止实际执行混入 mock。
   IO.FS.writeFile host "int32_t accord_host_read_input(void) { return 73; }\n"
   expect generated (← accord (ioGrant ++ opts ++ #["--native",generated])) 73 []
-  IO.FS.writeFile src "extern \"C\" fn read_input: () -> i32 with IO;\nfn main = () -> i32 { read_input () }\n"
+  IO.FS.writeFile src "extern \"C\" fn read_input: () -> i32 with IO;\nfn main = () -> i32 { read_input() }\n"
   rejects (ioGrant.push src.toString) 1 "UNBOUND_FFI:"
   let saved ← accord (build.push src.toString)
   unless saved.exitCode == 0 && saved.stdout.isEmpty do
@@ -168,21 +168,21 @@ private def hostCLI : IO Unit := IO.FS.withTempDir fun dir => do
   -- 能力集合为空的外部函数也可能访问非线程安全的宿主状态。
   IO.FS.writeFile src "import std.concurrency.task;
     extern \"C\" fn external: i32 -> i32 mock identity;
-    fn helper = x: i32 -> i32 { external x }
-    fn work = x: i32 -> i32 { helper x }
-    fn main = () -> i32 { let a = heap.new 42; let t = spawn work a; result t }"
+    fn helper = x: i32 -> i32 { external(x) }
+    fn work = x: i32 -> i32 { helper(x) }
+    fn main = () -> i32 { let a = heap.new(42); let t = spawn(work, a); result(t) }"
   rejects (#["--allow","Thread"] ++ opts ++ #["--emit-c",src.toString]) 1 "TASK_FFI:"
   -- 即使显式授权并手写同样的签名，用户 mock 也不属于内置平台库。
   IO.FS.writeFile src "extern \"C\" capability struct Task { release wait_task; }
     extern \"C\" fn wait_task: (move Task) -> () sync with Thread mock release;
     extern \"C\" fn result: (move Task) -> i32 sync with Thread mock result;
-    extern \"C\" fn spawn: ((i32 -> i32), a: shared Owned i32) -> Task depends a with Thread mock spawn;
+    extern \"C\" fn spawn: ((i32 -> i32), a: shared Owned(i32)) -> Task depends a with Thread mock spawn;
     fn work = x: i32 -> i32 { x }
-    fn main = () -> i32 { let a = heap.new 42; let t = spawn work a; result t }"
+    fn main = () -> i32 { let a = heap.new(42); let t = spawn(work, a); result(t) }"
   rejects (#["--allow","Thread"] ++ opts ++ #["--emit-c",src.toString]) 1 "std.concurrency.task"
   IO.FS.writeFile src "extern \"C\" fn twice: ((i32 -> i32), i32) -> i32 with Audio mock concurrent;
-    fn inc = x: i32 -> i32 { add x 1 }
-    fn main = () -> i32 { twice inc 40 }"
+    fn inc = x: i32 -> i32 { add(x, 1) }
+    fn main = () -> i32 { twice(inc, 40) }"
   rejects (audio ++ opts ++ #["--emit-c",src.toString]) 1 "暂不支持并发回调"
   let reader := dir / (if Platform.isWindows then "read.exe" else "read")
   let res ← accord (ioGrant ++ #["--host","examples/hosts/input.c","--build",reader.toString,generated])

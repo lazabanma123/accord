@@ -743,7 +743,10 @@ def executeOp (ps : Array Procedure) (depth : Nat) (call : Code → Frame → Ch
     f := {rest with stack := field :: rest.stack}
   | .inactive ids =>
     unless ids.all f.vacant.contains do throw "MATCH: 非活动分支含有效资源"
-  | .function n | .worker _ n => f := {f with stack := .closure n [] :: f.stack}
+  | .worker _ n => f := {f with stack := .closure n [] :: f.stack}
+  | .function n count =>
+    let (bound,caller) ← popArgs f count
+    f := {caller with stack := .closure n bound :: caller.stack}
   | .apply t count =>
     let (args,rest) ← popArgs f count
     let (.closure name bound,caller) ← pop rest | throw (t.error "调用目标不是函数")

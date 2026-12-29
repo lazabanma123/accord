@@ -1,10 +1,10 @@
-fn put = (dst: mut Owned i32, src: ref Owned i32) -> () {
-    dst.write (src.read ());
+fn put = (dst: mut Owned(i32), src: ref Owned(i32)) -> () {
+    dst.write(src.read());
     return ();
 }
 
 fn main = () -> i32 {
-    let a = heap.new 7;
-    put a a;
-    a.read ()
+    let a = heap.new(7);
+    put(a, a);
+    a.read()
 }

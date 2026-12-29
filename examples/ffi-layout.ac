@@ -5,6 +5,6 @@ impl Copy for Frame {}
 extern "C" fn echo: Frame -> Frame mock identity;
 
 fn main = () -> i32 {
-    let frame = echo (Frame 1 42);
+    let frame = echo(Frame(1, 42));
     frame.value
 }

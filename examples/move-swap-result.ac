@@ -2,36 +2,36 @@ import std.memory.mem;
 import std.core.result;
 
 struct Reply {
-    first: Owned i32,
-    second: Owned i32,
-    result: Result i32 (Owned i32)
+    first: Owned(i32),
+    second: Owned(i32),
+    result: Result(i32, Owned(i32))
 }
 
-fn rotate = (x: Owned i32, y: Owned i32, fail: Bool) -> Reply {
+fn rotate = (x: Owned(i32), y: Owned(i32), fail: Bool) -> Reply {
     if fail {
-        y = exchange x y;
-        let old = replace y (heap.new 21);
-        let r: Result i32 (Owned i32) = Err old;
-        return Reply x y r;
+        y = exchange(x, y);
+        let old = replace(y, heap.new(21));
+        let r: Result(i32, Owned(i32)) = Err(old);
+        return Reply(x, y, r);
     }
-    let r: Result i32 (Owned i32) = Ok 0;
-    Reply x y r
+    let r: Result(i32, Owned(i32)) = Ok(0);
+    Reply(x, y, r)
 }
 
 fn main = () -> i32 {
-    let a = heap.new 7;
-    let b = heap.new 35;
-    let reply = rotate a b true;
-    let Reply a b r = reply;
+    let a = heap.new(7);
+    let b = heap.new(35);
+    let reply = rotate(a, b, true);
+    let Reply(a, b, r) = reply;
     match r {
-        Ok n => {
-            if (a.read ()) != 7 { return -1; }
-            return b.read ();
+        Ok(n) => {
+            if a.read() != 7 { return -1; }
+            return b.read();
         }
-        Err old => {
-            if (a.read ()) != 35 { return -2; }
-            if (b.read ()) != 21 { return -3; }
-            return old.read ();
+        Err(old) => {
+            if a.read() != 35 { return -2; }
+            if b.read() != 21 { return -3; }
+            return old.read();
         }
     }
 }

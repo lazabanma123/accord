@@ -4,7 +4,7 @@ import Accord.Backend.Native
 open System Accord.Native
 
 private def values := r#"
-repr(C) packed struct Mixed { tag:u8, fields:Array i16 8, number:i64, size:usize }
+repr(C) packed struct Mixed { tag:u8, fields:Array(i16, 8), number:i64, size:usize }
 impl Copy for Mixed {}
 pub fn echo_record = src: Mixed -> Mixed { src }
 pub fn move_fields = (dst: mut Mixed, src: ref Mixed) -> () { dst = src; () }
@@ -62,7 +62,7 @@ private def cli (mode : String) (file : FilePath) (args : Array String := #[]) :
 
 private def emit (dir : FilePath) : IO Unit := do
   IO.FS.writeFile (dir / "client.c") client
-  let foreign := "pub fn first = () -> i32 {42}\npub fn second = () -> i32 {read_input ()}\n" ++
+  let foreign := "pub fn first = () -> i32 {42}\npub fn second = () -> i32 {read_input()}\n" ++
     "extern \"C\" fn read_input: () -> i32 with IO mock const 42;\n"
   for (mode,ext) in [("--emit-header",".h"),("--emit-lib",".c")] do
     for (name,source) in [("values",values),("scalar",scalar)] do
@@ -126,23 +126,23 @@ private def checkHosted (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun di
   let bad := dir / "bad.ac"
   for (text,reason) in [
       ("extern \"C\" fn controls: () -> i32 with IO;\n" ++
-        "pub fn accord_host_controls = () -> i32 { controls () }","冲突"),
-      ("import std.platform.process; pub fn argc = () -> i32 { process_argc () }","EXPORT: argc"),
+        "pub fn accord_host_controls = () -> i32 { controls() }","冲突"),
+      ("import std.platform.process; pub fn argc = () -> i32 { process_argc() }","EXPORT: argc"),
       ("extern \"C\" fn leak: usize -> () with ByteVisit;\n" ++
-        "pub fn bad = n: usize -> () { leak n; () }","EXPORT: bad"),
+        "pub fn bad = n: usize -> () { leak(n); () }","EXPORT: bad"),
       ("extern \"C\" fn twice: ((i32 -> i32), i32) -> i32 with IO mock concurrent;\n" ++
-        "fn inc = x: i32 -> i32 { add x 1 }\npub fn test = () -> i32 { twice inc 40 }","并发回调"),
+        "fn inc = x: i32 -> i32 { add(x, 1) }\npub fn test = () -> i32 { twice(inc, 40) }","并发回调"),
       ("import std.concurrency.task; extern \"C\" fn ext: i32 -> i32 with IO;\n" ++
-        "fn worker = x: i32 -> i32 { ext x }\n" ++
-        "pub fn test = () -> i32 { let t = task.spawn worker 0; task.result t }","TASK_CAPABILITY"),
+        "fn worker = x: i32 -> i32 { ext(x) }\n" ++
+        "pub fn test = () -> i32 { let t = task.spawn(worker, 0); task.result(t) }","TASK_CAPABILITY"),
       ("import std.concurrency.task; fn worker = x: i32 -> i32 { x }\n" ++
-        "pub fn test = () -> i32 { let t = task.spawn worker 0; let n = task.result t; n + task.result t }","MOVED"),
+        "pub fn test = () -> i32 { let t = task.spawn(worker, 0); let n = task.result(t); n + task.result(t) }","MOVED"),
       ("extern \"C\" capability struct Task { release wait_task; }\n" ++
         "extern \"C\" fn wait_task: (move Task) -> () sync with Thread mock release;\n" ++
         "extern \"C\" fn result: (move Task) -> i32 sync with Thread mock result;\n" ++
-        "extern \"C\" fn spawn: ((i32 -> i32), a: shared Owned i32) -> Task depends a with Thread mock spawn;\n" ++
+        "extern \"C\" fn spawn: ((i32 -> i32), a: shared Owned(i32)) -> Task depends a with Thread mock spawn;\n" ++
         "fn work = x: i32 -> i32 { x }\n" ++
-        "pub fn fake = () -> i32 { let a = heap.new 42; let t = spawn work a; result t }","同步任务句柄")] do
+        "pub fn fake = () -> i32 { let a = heap.new(42); let t = spawn(work, a); result(t) }","同步任务句柄")] do
     IO.FS.writeFile bad text
     reject bad (host ++ tasks ++ #["--allow","ByteVisit"]) reason
   library dir source "hosted" (host ++ tasks ++ close)

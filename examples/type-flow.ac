@@ -3,20 +3,20 @@ import std.core.option;
 struct Frame { value: i32 }
 
 fn Container = T: Type -> Type {
-    if implements T Copy { return T; }
-    return Owned T;
+    if implements(T, Copy) { return T; }
+    return Owned(T);
 }
 
-fn pass = x: Container T -> Container T { x }
-fn keep = x: Option T -> y: T -> T { y }
+fn pass = x: Container(T) -> Container(T) { x }
+fn keep = x: Option(T) -> y: T -> T { y }
 
 fn main = () -> i32 {
-    let N = type_of 40;
+    let N = type_of(40);
     let n: N = 40;
-    let first = pass n;
-    let frame = Frame 2;
-    let h = heap.new frame;
-    let item = pass h;
-    let Frame last = item;
-    add (keep None first) last
+    let first = pass(n);
+    let frame = Frame(2);
+    let h = heap.new(frame);
+    let item = pass(h);
+    let Frame(last) = item;
+    add(keep(None, first), last)
 }

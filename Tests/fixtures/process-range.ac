@@ -1,20 +1,20 @@
 import std.platform.io;
 
-fn run = () -> Result () IoError {
-    let path = io.arg 0 |?;
-    let file = io.open path 0 (vec.len path) |?;
-    let bytes = io.read_all file |?;
-    let n = vec.len bytes;
-    if n < 2 { return Err InvalidRange; }
-    let bad = io.write_bytes 1 bytes 0 (n + 1);
-    match bad { Ok _ => { return Err WriteFailed; } Err _ => {} }
-    io.write_bytes 1 bytes 1 (n - 1)
+fn run = () -> Result((), IoError) {
+    let path = io.arg(0).try!();
+    let file = io.open(path, 0, vec.len(path)).try!();
+    let bytes = io.read_all(file).try!();
+    let n = vec.len(bytes);
+    if n < 2 { return Err(InvalidRange); }
+    let bad = io.write_bytes(1, bytes, 0, n + 1);
+    match bad { Ok(_) => { return Err(WriteFailed); } Err(_) => {} }
+    io.write_bytes(1, bytes, 1, n - 1)
 }
 
 fn main = () -> i32 {
-    let result = run ();
+    let result = run();
     match result {
-        Ok _ => { return 0; }
-        Err _ => { return 2; }
+        Ok(_) => { return 0; }
+        Err(_) => { return 2; }
     }
 }

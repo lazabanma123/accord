@@ -1,13 +1,13 @@
 import std.collections.iter;
 
-fn increment = counter: mut Owned i32 -> (acc: i32, i: usize) -> i32 {
-    counter.write ((counter.read ()) + 1);
+fn increment = counter: mut Owned(i32) -> (acc: i32, i: usize) -> i32 {
+    counter.write(counter.read() + 1);
     acc + 1
 }
 
 fn main = () -> i32 {
-    let a = heap.new 0;
-    let visit = increment a;
-    let total = iter.fold_range (iter.range 0 3) 0 visit;
-    total + (a.read ())
+    let a = heap.new(0);
+    let visit = increment(a);
+    let total = iter.fold_range(iter.range(0, 3), 0, visit);
+    total + a.read()
 }

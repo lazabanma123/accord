@@ -20,6 +20,8 @@ private partial def writes (ctx : Context) (e : Expr) : List String := Id.run do
   | .call t args =>
     if t.text == "type_of" then return []
     let mut ns := []
+    if let [x,_] := t.text.splitOn "." then
+      if (find? ctx.m t.text).isNone then ns := x :: ns
     let modes := ctx.modes.lookup t.text
     let primitive := modes.isNone && ((Binary.parse t.text).isSome || t.text == "bit_not")
     for a in args, i in [:args.size] do
@@ -132,6 +134,17 @@ private def prepareElement (m : Module) (job : Job) (body : Array Stmt) : Array 
   if boxedElement m a then return #[.attempt p value x yes no]
   return #[.bind x (some a) value] ++ yes
 
+private def fieldType (m : Module) (owner : Ty) (key : Token) : Gen Ty := do
+  if let .overflow k := owner then
+    return if key.text == "value" then .integer k else .bool
+  let (n,args) ← match owner with
+    | .named n => pure (n,[])
+    | .applied n args => pure (n,args)
+    | _ => return .unit
+  let some d := m.records.find? (·.name.text == n) | return .unit
+  let some (_,a) := d.fields.find? (·.1.text == key.text) | return .unit
+  resolve m ((d.parameters.map Token.text).zip args) key a
+
 private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
     (expected : Option Ty := none) : Gen (Expr × Ty) := do
   let go := fun arg => rewrite ctx job env arg none
@@ -153,14 +166,8 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
     if let some f := find? ctx.m x.text then return (e,f.signature)
     return (e,.named x.text)
   | .field obj key =>
-    if let some ⟨.applied n args,_,_⟩ := env.lookup obj.text then
-      if let some d := ctx.m.records.find? (·.name.text == n) then
-        if let some (_,a) := d.fields.find? (·.1.text == key.text) then
-          return (e,← resolve ctx.m ((d.parameters.map Token.text).zip args) key a)
-    if let some ⟨.named n,_,_⟩ := env.lookup obj.text then
-      if let some d := ctx.m.records.find? (·.name.text == n) then
-        if let some (_,a) := d.fields.find? (·.1.text == key.text) then return (e,a)
-    return (e,.unit)
+    let some owner := env.lookup obj.text | return (e,.unit)
+    return (e,← fieldType ctx.m owner.ty key)
   | .binary op l r =>
     let (l,a) ← go l
     let (r,b) ← go r
@@ -168,7 +175,7 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
     return (.binary op l r,if (Binary.parse op.text).any Binary.comparison then .bool else a)
   | .call t args =>
     -- 先尊重已有的模块函数和分配器，再把局部接收者补到实参首位。
-    if job.f.dotMethods && !t.text.endsWith ".try_new" && (find? ctx.m t.text).isNone then
+    if !t.text.endsWith ".try_new" && (find? ctx.m t.text).isNone then
       if let [x,k] := t.text.splitOn "." then
         if (env.lookup x).isSome && ((find? ctx.m k).isSome ||
             ctx.m.interfaces.any (fun d => d.methods.any (·.1.text == k))) then
@@ -203,6 +210,13 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
       modify fun s => {s with queries := s.queries.push probe}
       return (e,a)
     let xs ← args.mapM go
+    if t.text.startsWith "#field_" then
+      let some (base,a) := xs[0]? | throw (t.error "FIELD: 缺少接收者")
+      let key := {t with text := (t.text.drop 7).toString}
+      return (.call t #[base],← fieldType ctx.m a key)
+    if t.text == "#apply" then
+      let some (_,head) := xs[0]? | throw (t.error "ARITY: 缺少调用目标")
+      return (.call t (xs.map Prod.fst),application head (args.size - 1))
     if ctx.m.libraries.contains "concurrency.task" then
       if TypedTask.isSpawn t.text then
         if let some (Expr.var x) := args[0]? then
@@ -239,6 +253,13 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
     if call.storageRequest?.isSome then return (call,.storage)
     if let some f := find? ctx.m n then
       if f.result == typeTy then return (e,typeTy)
+      if f.captures > 0 then
+        -- 创建闭包只传捕获组，函数本身的组要留给后续调用。
+        unless f.captures == xs.size do throw (t.error "ARITY: 闭包环境不完整")
+        let mut types := job.types
+        for x in f.inferred, (_,ty) in xs do types := (x.text,ty) :: types
+        let g ← enqueue ctx t f types []
+        return (.call {t with text := g.name.text} vals,application g.signature vals.size)
       if f.needsTypes || (ctx.needs.lookup n).isSome then
         return ← specialize ctx env t f xs job.types expected
       return (call,application f.signature vals.size)
@@ -268,7 +289,7 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
 private def layout? (m : Module) (e : Expr) : Check (Option (Token × Ty × Expr)) := do
   let .call t args := e | return none
   if t.text == "Array" then
-    let #[.var k,n] := args | throw (t.error "L2: 需要 Array 整数类型 长度")
+    let #[.var k,n] := args | throw (t.error "L2: 需要 Array(整数类型, 长度)")
     if (IntKind.parse k.text).isNone then throw (k.error "TYPE: 需要整数元素类型")
     return some (t,.integer m.target.defaultInt,n)
   if let some f := find? m t.text then
@@ -476,17 +497,17 @@ private def specializeModule (m : Module) (limits : Limits) : Check (Module × L
         throw (imp.name.error "PRIVATE: 不透明结构体不能实现 Copy")
       if imp.name.text == "Release" && imp.methods.any (fun f => Module.localKey f.modulePath != owner) then
         throw (imp.name.error "PRIVATE: 不透明结构体只能在定义模块内实现 Release")
-  let m ← Foreign.prepare (Interfaces.markRecords m)
+  let m ← Foreign.prepare (Interfaces.markRecords (Parse.resolveCaptures m))
   let (m,st) ← (definitions m >>= (instantiate · limits)).run {steps := limits.steps}
   return (m,{limits with steps := st.steps, instances := limits.instances - st.keys.length})
 
 private def stage (input : Module × Array Token × Limits × Bool) : Check Module := do
-  let (m,ts,limits,oop) := input
+  let (m,ts,limits,dotCalls) := input
   -- 快速路径也要识别嵌套块里的类型别名。
   let hasAlias := ts.zipIdx.any fun (t,i) =>
     t.text == "=" && ts[i+1]?.any fun k =>
       concrete m k.text || (Ty.builtin? k.text).isSome || k.text == Stdlib.cellName
-  if !hasAlias && !oop && m.interfaces.isEmpty && m.implementations.isEmpty &&
+  if !hasAlias && !dotCalls && m.interfaces.isEmpty && m.implementations.isEmpty &&
       !m.funcs.any (fun f => f.needsTypes) &&
       !ts.any (fun t => ["Array","Type","type_of","array_len","try_new"].contains t.text) then return m
   -- L2 可能擦除声明，先检查原始外部边界，再由 compile 复核生成物。

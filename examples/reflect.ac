@@ -2,36 +2,36 @@ import std.lang.reflect;
 import std.collections.vec;
 
 struct Point { x: i32, y: i32 }
-derive! Copy Point;
+derive!(Copy, Point);
 
 fn first_field = T: Type -> Decl {
-    let fields = fields_of T;
-    let made = vec.try_new Field fields.len;
+    let fields = fields_of(T);
+    let made = vec.try_new(Field, fields.len);
     match made {
-        Ok items => {
-            for item in fields_of T {
-                let pushed = vec.try_push items item;
+        Ok(items) => {
+            for item in fields_of(T) {
+                let pushed = vec.try_push(items, item);
                 match pushed {
-                    Ok _ => {}
-                    Err _ => { return reflect_error (); }
+                    Ok(_) => {}
+                    Err(_) => { return reflect_error(); }
                 }
             }
-            let first = vec.get items 0;
+            let first = vec.get(items, 0);
             match first {
-                Some field => {
+                Some(field) => {
                     let name = field.name;
                     let ty = field.ty;
                     return quote { fn first = p: #T -> #ty { p.#name } };
                 }
-                None => { return reflect_error (); }
+                None => { return reflect_error(); }
             }
         }
-        Err _ => { return reflect_error (); }
+        Err(_) => { return reflect_error(); }
     }
 }
 
-first_field! Point;
+first_field!(Point);
 fn main = () -> i32 {
-    let p = Point 42 7;
-    first p
+    let p = Point(42, 7);
+    first(p)
 }

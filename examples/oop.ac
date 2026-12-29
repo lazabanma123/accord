@@ -1,23 +1,23 @@
 import std.lang.contract;
 import std.lang.oop;
 
-struct Animal { age: Owned i32 }
+struct Animal { age: Owned(i32) }
 struct Dog { base: Animal }
 
 interface Speak { fn speak: ref Self -> i32; }
 interface Age { fn age: ref Self -> i32; }
 
 impl Speak for Animal { fn speak = a: ref Animal -> i32 { 1 } }
-impl Age for Animal { fn age = a: ref Animal -> i32 { a.age.read () } }
+impl Age for Animal { fn age = a: ref Animal -> i32 { a.age.read() } }
 impl Speak for Dog { fn speak = d: ref Dog -> i32 { 40 } }
 
-inherit! (Dog, base, Speak);
-inherit! (Dog, base, Age);
+inherit!(Dog, base, Speak);
+inherit!(Dog, base, Age);
 
-fn greet = x: ref T -> i32 restrict! Speak T restrict! Age T { add (speak x) (age x) }
+fn greet = x: ref T -> i32 restrict!(Speak, T) restrict!(Age, T) { add(speak(x), age(x)) }
 
 fn main = () -> i32 {
-    let a = Animal (heap.new 2);
-    let d = Dog a;
-    d.greet ()
+    let a = Animal(heap.new(2));
+    let d = Dog(a);
+    d.greet()
 }

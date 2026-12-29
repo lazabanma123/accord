@@ -57,7 +57,7 @@ private def collect (ts : Tokens) : Except String (Tokens × Array Rule) := do
       out := out ++ ts.extract i stop
       i := stop
       continue
-    if t.text == "fn" then
+    if t.text == "fn" && word ts (i+2) == "=" then
       let mut j := i+1
       while j < ts.size && word ts j != "{" && word ts j != ";" do j := j+1
       if word ts j == "{" && word ts (j+1) == "quote" && word ts (j+2) == "{" then
@@ -106,10 +106,19 @@ def arguments (ts : Tokens) (start stop : Nat) : Array Tokens := Id.run do
     | _ => pure ()
   return args.push (ts.extract k stop)
 
+-- .try!() 需要赋值目标和清理范围，由语句解析器处理，不再请求模板展开。
+private def propagation (ts : Tokens) (i : Nat) :=
+  i > 0 && word ts (i-1) == "." && word ts i == "try" && word ts (i+1) == "!"
+
+def hasInvocation (ts : Tokens) : Bool := Id.run do
+  for t in ts, i in [:ts.size] do
+    if t.text == "!" && (i == 0 || !propagation ts (i-1)) then return true
+  return false
+
 -- 单独解析被丢弃的实参，避免 ignore! 吞掉损坏的源码。
 -- 内层展开仍带 ! 时，留给后续展开和生成物的解析。
 def validate (site : Token) (kind : String) (ts : Tokens) : Except String Unit := do
-  if ts.any (·.text == "!") then return
+  if hasInvocation ts then return
   let eof := {site with text := "<eof>"}
   let tokens := ts.push eof
   if kind == "Expr" then
@@ -119,9 +128,9 @@ def validate (site : Token) (kind : String) (ts : Tokens) : Except String Unit :
     let (_,s) ← block.run {ts := #[{site with text := "{"}] ++ ts ++ #[{site with text := "}"},eof]}
     if s.pos != ts.size+2 then throw (site.error "MACRO: 需要语句")
   else
-    let m ← Parse.tokens tokens
-    let count := m.handles.size + m.records.size + m.enums.size + m.interfaces.size + m.implementations.size + m.funcs.size
-    if kind == "Decl" && count != 1 then throw (site.error "MACRO: 需要单个声明")
+    -- 只数源码顶层声明，函数内提升的匿名函数不额外占用一个 Decl。
+    let ends ← Parse.declarationEnds tokens {} #[]
+    if kind == "Decl" && ends.size != 1 then throw (site.error "MACRO: 需要单个声明")
 
 private def substitute (r : Rule) (args : Array Tokens) (site : Token)
     (serial budget : Nat) : Except String Tokens := do
@@ -181,20 +190,60 @@ private def substitute (r : Rule) (args : Array Tokens) (site : Token)
 private def wrapped (site : Token) (left right : String) (ts : Tokens) :=
   #[{site with text := left}] ++ ts ++ #[{site with text := right}]
 
--- 约束支持 restrict! Copy T，也保留普通模板的 name! (a,b) 写法。
-private def invocation (r : Rule) (src : Tokens) (i : Nat) : Except String (Array Tokens × Nat) := do
-  if word src (i+2) == "(" then
-    let stop ← after src (i+2)
-    return (arguments src (i+3) (stop-1),stop)
-  unless contractKind r.result do throw (src[i]!.error "MACRO: 调用写作 name! (参数)")
-  let mut args := #[]
-  let mut j := i+2
-  for _ in r.params do
-    if j+1 >= src.size then throw (src[i]!.error "MACRO: 缺少约束实参")
-    let stop ← if word src j == "(" then after src j else pure (j+1)
-    args := args.push (src.extract j stop)
-    j := stop
-  return (args,j)
+-- 纯模板、约束和反射生成器共用调用边界，空括号给出零个显式实参。
+def invocation (src : Tokens) (i : Nat) : Except String (Array Tokens × Nat) := do
+  unless word src (i+2) == "(" do throw (src[i]!.error "MACRO: 调用写作 name!(参数)")
+  let stop ← after src (i+2)
+  return (arguments src (i+3) (stop-1),stop)
+
+private def emptyInvocation (src : Tokens) (i : Nat) :=
+  word src (i+1) == "!" && word src (i+2) == "(" && word src (i+3) == ")"
+
+-- primary 把 -1 读作一个字面量，但表达式 1 - 2.m!() 中的减号不属于 2。
+private def signedLiteral (src : Tokens) (pos : Nat) : Bool :=
+  let before := word src (pos-2)
+  pos > 0 && word src (pos-1) == "-" && (word src pos).toList.head?.any Char.isDigit &&
+    (pos == 1 || prec before != 0 || ["(", "{", ";", ",", "=", "return", "if", "while"].contains before)
+
+-- 匿名函数的末尾和上一条 if 的末尾都可能紧邻 (x)。只有前者属于接收者。
+private def lambdaStart? (src : Tokens) (last : Nat) : Option Nat := Id.run do
+  let mut i := last
+  let mut depth := 1
+  while i > 0 && depth != 0 do
+    i := i-1
+    if word src i == "}" then depth := depth+1
+    if word src i == "{" then depth := depth-1
+  while i > 0 do
+    i := i-1
+    let t := word src i
+    if t == "fn" then return some i
+    if ["=", ";", "{", "}"].contains t then break
+  return none
+
+-- x.m!(a) 把 x 的原始词元作为第一个 Expr。向左只跨越完整调用、分组与点路径，
+-- 遇到二元运算就停。接收者与普通实参一样在 substitute 中验证。
+def receiverStart (src : Tokens) (dot : Nat) : Except String Nat := do
+  let mut pos := dot
+  repeat
+    if pos == 0 then throw (src[dot]!.error "MACRO: 缺少后缀宏的接收者")
+    pos := pos-1
+    if word src pos == ")" then
+      let mut level := 1
+      while pos > 0 && level > 0 do
+        pos := pos-1
+        if word src pos == ")" then level := level+1
+        if word src pos == "(" then level := level-1
+      if level != 0 then throw (src[dot]!.error "MACRO: 接收者括号不匹配")
+      let prev := word src (pos-1)
+      if pos > 0 && (prev == ")" || isName prev || prev == "clone" || prev == Stdlib.cellName) then continue
+      if pos > 0 && prev == "}" then
+        if let some start := lambdaStart? src (pos-1) then return start
+    else if word src pos == "}" then
+      if let some start := lambdaStart? src pos then return start
+    if signedLiteral src pos then return pos-1
+    if pos == 0 || word src (pos-1) != "." then break
+    pos := pos-1
+  return pos
 
 -- 连续的顶层 Decls -> Decls 调用共享一个后缀。按书写顺序把前一份输出传给下一项。
 -- 已收集的模板定义和调用点之前的声明不在输入中，末尾保留原文件的 EOF。
@@ -202,12 +251,12 @@ private def expandSuffix (rules : Array Rule) (src : Tokens) (start count remain
     Except String (Tokens × Nat × Nat) := do
   let mut pending := #[]
   let mut i := start
-  while word src (i+1) == "!" && word src (i+2) != "(" do
+  while emptyInvocation src i do
     let some r := rules.find? (·.name.text == src[i]!.text) | break
     unless r.moduleTransform do break
     if count + pending.size ≥ limit then throw (src[i]!.error "LIMIT: L2 语法展开次数超限")
     pending := pending.push (r,src[i]!)
-    i := i + 2
+    i := i + 4
     if word src i == ";" then i := i + 1
   let mut body := src.extract i (src.size-1)
   let mut left := remaining
@@ -239,20 +288,27 @@ def expandWithBudget (ts : Tokens) (limits : Limits) (deferred : List String := 
         throw (t.error "MACRO: 展开调用需要 !")
       i := i+1
       continue
-    if deferred.contains t.text then
+    if propagation src i || deferred.contains t.text then
       i := i+1
       continue
     let some r := rules.find? (·.name.text == t.text) | throw (t.error "MACRO: 未声明的模板")
     if count ≥ limits.expansions then throw (t.error "LIMIT: L2 语法展开次数超限")
     if r.moduleTransform && depth != 0 then
       throw (t.error "MACRO: 模块模板只能在顶层展开")
-    if r.moduleTransform && word src (i+2) != "(" then
+    if r.moduleTransform && emptyInvocation src i then
       let (next,n,left) ← expandSuffix rules src i count remaining limits.expansions
       src := next
       count := n
       remaining := left
       continue
-    let (args,stop) ← invocation r src i
+    let (args,stop) ← invocation src i
+    let mut args := args
+    if i > 0 && word src (i-1) == "." then
+      unless ["Expr","Stmt"].contains r.result && r.params.head?.any (·.2 == "Expr") do
+        throw (t.error "MACRO: 后缀宏需要 Expr 首参和 Expr 或 Stmt 结果")
+      let start ← receiverStart src (i-1)
+      args := #[src.extract start (i-1)] ++ args
+      i := start
     let body ← substitute r args t count remaining
     count := count+1
     -- 约束要在嵌套宏全部展开后，由签名解析器检查种类、数量和附着位置。

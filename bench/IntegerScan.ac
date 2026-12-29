@@ -1,25 +1,25 @@
 // 2048 * 32768 checked increments. Expected checksum: 69204992.
 import std.collections.vec;
 
-fn scan = () -> Result i32 AllocError {
+fn scan = () -> Result(i32, AllocError) {
     let size: usize = 2048;
-    let xs = vec.try_new usize size |?;
+    let xs = vec.try_new(usize, size).try!();
     let i: usize = 0;
     while i < size {
-        let n = vec.try_push xs i |?;
+        let n = vec.try_push(xs, i).try!();
         i = i + 1;
     }
     let pass = 0;
     while pass < 32768 {
         i = 0;
         while i < size {
-            let found = vec.get xs i;
+            let found = vec.get(xs, i);
             match found {
-                Some x => {
+                Some(x) => {
                     let next = x + 1;
-                    if vec.set xs i next == false { return Err InvalidLayout; }
+                    if vec.set(xs, i, next) == false { return Err(InvalidLayout); }
                 }
-                None => { return Err InvalidLayout; }
+                None => { return Err(InvalidLayout); }
             }
             i = i + 1;
         }
@@ -28,18 +28,18 @@ fn scan = () -> Result i32 AllocError {
     i = 0;
     let sum: usize = 0;
     while i < size {
-        let found = vec.get xs i;
+        let found = vec.get(xs, i);
         match found {
-            Some x => { sum = sum + x; }
-            None => { return Err InvalidLayout; }
+            Some(x) => { sum = sum + x; }
+            None => { return Err(InvalidLayout); }
         }
         i = i + 1;
     }
-    let result = as_overflow i32 sum;
-    Ok result.value
+    let result = as_overflow(i32, sum);
+    Ok(result.value)
 }
 
 fn main = () -> i32 {
-    let result = scan ();
-    match result { Ok n => { return n; } Err _ => { return -1; } }
+    let result = scan();
+    match result { Ok(n) => { return n; } Err(_) => { return -1; } }
 }

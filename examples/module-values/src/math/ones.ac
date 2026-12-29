@@ -3,5 +3,5 @@ fn finish = n: i32 -> i32 {
 }
 
 pub fn add = (x: i32, y: i32) -> i32 {
-    finish (x + y)
+    finish(x + y)
 }

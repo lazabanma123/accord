@@ -44,22 +44,22 @@ def main (args : List String) : IO Unit := do
     let bad := [
       ("let x: f64 = 1;", "TYPE"), ("let a = 1.0 + 1;", "TYPE"),
       ("let x: f64 = -0;", "TYPE"), ("let a = 1.0 + (-0);", "TYPE"),
-      ("let a = 1.0 % 0.5;", "TYPE"), ("let a = as_overflow i64 1.0;", "TYPE"),
-      ("let a = i64_to_f64 1.0;", "TYPE"), ("let a = f64_to_i64 1;", "TYPE"),
-      ("let a = f64_from_bits (-1);", "OVERFLOW"),
-      ("let a = f64_from_bits 18446744073709551616;", "OVERFLOW"),
-      ("let a = f64_to_bits 0;", "TYPE"),
-      ("let a: Array f64 2 = array_repeat 2 0.0;", "TYPE"),
-      ("let a = array_repeat 2 0.0;", "TYPE"),
-      ("let a = bit_not 1.0;", "TYPE"),
+      ("let a = 1.0 % 0.5;", "TYPE"), ("let a = as_overflow(i64, 1.0);", "TYPE"),
+      ("let a = i64_to_f64(1.0);", "TYPE"), ("let a = f64_to_i64(1);", "TYPE"),
+      ("let a = f64_from_bits(-1);", "OVERFLOW"),
+      ("let a = f64_from_bits(18446744073709551616);", "OVERFLOW"),
+      ("let a = f64_to_bits(0);", "TYPE"),
+      ("let a: Array(f64, 2) = array_repeat(2, 0.0);", "TYPE"),
+      ("let a = array_repeat(2, 0.0);", "TYPE"),
+      ("let a = bit_not(1.0);", "TYPE"),
       ("let a = 1e309;", "FLOAT"), ("let a = 1e-500;", "FLOAT"), ("let a = 1.0e+;", "FLOAT"),
-      ("let x = heap.new 1.0; let y = x; let z = x.read ();", "MOVED")]
+      ("let x = heap.new(1.0); let y = x; let z = x.read();", "MOVED")]
     for (body, code) in bad do
       write body
       rejects body code (← accord #["--emit-c",path.toString])
     let intOps := ["bit_and","bit_or","bit_xor","shl","shr","wrapping_add","saturating_add","add_overflow"]
     for op in intOps do
-      write s!"let a = {op} 1.0 1.0;"
+      write s!"let a = {op}(1.0, 1.0);"
       rejects op "TYPE" (← accord #["--emit-c",path.toString])
     let unsupported := [
       ("extern \"C\" fn echo: f64 -> i32;", "FFI"), ("extern \"C\" fn echo: i32 -> f64;", "FFI"),
@@ -75,7 +75,7 @@ def main (args : List String) : IO Unit := do
         rejects decl "EXPORT" (← accord #[flag,path.toString])
     let overflow := ["9223372036854775808.0", "-9223372036854777856.0", "1.0 / 0.0", "0.0 / 0.0"]
     for x in overflow do
-      write s!"let y = f64_to_i64 ({x});"
+      write s!"let y = f64_to_i64({x});"
       rejects x "OVERFLOW" (← accord #[path.toString])
       rejects x "OVERFLOW" (← nativeRun tool path.toString)
     let rejected := bad.length + intOps.length + unsupported.length + 2 * exports.length

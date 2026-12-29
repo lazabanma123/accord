@@ -63,8 +63,9 @@ private partial def steps (site : Token) (e : Expr) (acc : Array Value) : Host (
       for x in xs do
         let (more,arg) ← steps site x out
         out := more
+        -- 模板写 #op(#args)，实参片段只提供名字和分隔逗号。零参时插入空片段。
+        if !args.isEmpty then args := args.push {k with text := ","}
         args := args.push arg
-      if xs.isEmpty then args := #[{k with text := "("},{k with text := ")"}]
       pure (k,#[k],false,true)
     | _ => throw (site.error "REFLECT: 表达式视图只支持整数、变量和直接调用")
   -- 每次模块展开都扣一次配额，同一管线中的两次遍历不会复用临时名。

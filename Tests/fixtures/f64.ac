@@ -1,54 +1,54 @@
-fn twice = f: (f64 -> f64) -> x: f64 -> f64 { f (f x) }
+fn twice = f: (f64 -> f64) -> x: f64 -> f64 { f(f(x)) }
 fn half = x: f64 -> f64 { x / 2.0 }
 fn identity = T: Type -> x: T -> T { x }
 
 fn main = () -> i32 {
     let x: f64 = 0.1;
-    if f64_to_bits x != 0x3fb999999999999a { return 1; }
+    if f64_to_bits(x) != 0x3fb999999999999a { return 1; }
     if x + 0.2 == 0.3 { return 2; }
     let tiny = 5e-324;
-    if f64_to_bits tiny != 1 { return 3; }
-    if f64_to_bits 1.7976931348623157e+308 != 0x7fefffffffffffff { return 4; }
+    if f64_to_bits(tiny) != 1 { return 3; }
+    if f64_to_bits(1.7976931348623157e+308) != 0x7fefffffffffffff { return 4; }
     let zero: f64 = 0.0;
     let neg = -zero;
     if neg != zero { return 5; }
-    if f64_to_bits neg != 0x8000000000000000 { return 6; }
-    if f64_to_bits (-0.0) != 0x8000000000000000 { return 7; }
+    if f64_to_bits(neg) != 0x8000000000000000 { return 6; }
+    if f64_to_bits(-0.0) != 0x8000000000000000 { return 7; }
     let inf = 1.0 / neg;
-    if f64_is_finite inf { return 8; }
+    if f64_is_finite(inf) { return 8; }
     if inf >= 0.0 { return 9; }
     let nan = 0.0 / 0.0;
     if nan == nan { return 10; }
     if nan <= x { return 11; }
     if nan > x { return 12; }
     if x < nan { return 13; }
-    if f64_is_finite nan { return 14; }
-    let payload = f64_from_bits 0xfff8000000000042;
-    if f64_to_bits payload != 0xfff8000000000042 { return 15; }
+    if f64_is_finite(nan) { return 14; }
+    let payload = f64_from_bits(0xfff8000000000042);
+    if f64_to_bits(payload) != 0xfff8000000000042 { return 15; }
     let min: i64 = -9223372036854775808;
-    if f64_to_i64 (i64_to_f64 min) != min { return 16; }
-    if f64_to_i64 (-3.75) != (-3) { return 17; }
-    if f64_to_i64 (-0.5) != 0 { return 18; }
-    if i64_to_f64 9007199254740993 != 9007199254740992.0 { return 19; }
-    if f64_to_bits nan != 0x7ff8000000000000 { return 20; }
-    if f64_to_bits inf != 0xfff0000000000000 { return 21; }
-    if f64_to_bits (neg * 2.0) != 0x8000000000000000 { return 22; }
-    if f64_to_bits (tiny / 2.0) != 0 { return 23; }
-    if f64_to_bits (0.0 / inf) != 0x8000000000000000 { return 24; }
-    let high = f64_from_bits 0xffffffffffffffff;
-    if f64_to_bits high != 18446744073709551615 { return 25; }
-    if f64_to_bits (high + 1.0) != 0x7ff8000000000000 { return 26; }
-    if f64_to_bits (i64_to_f64 9223372036854775807) != 0x43e0000000000000 { return 27; }
-    if f64_to_i64 9223372036854774784.0 != 9223372036854774784 { return 28; }
-    if f64_to_bits (f64_from_bits 0x7ff0000000000001) != 0x7ff0000000000001 { return 29; }
-    if f64_to_bits (inf * 0.0) != 0x7ff8000000000000 { return 30; }
-    if f64_to_bits (inf * 0.5) != 0xfff0000000000000 { return 31; }
-    if f64_to_bits (tiny * 1.0) != 1 { return 32; }
-    if f64_to_bits ((payload * 0.5) + 0.25) != 0x7ff8000000000000 { return 33; }
-    let y = identity f64 1.7e+2;
-    let cell = heap.new y;
-    cell.write ((cell.read ()) - 2.0);
-    let answer = twice half (cell.read ());
-    if f64_is_finite answer { let r = as_overflow i32 (f64_to_i64 answer); return r.value; }
+    if f64_to_i64(i64_to_f64(min)) != min { return 16; }
+    if f64_to_i64(-3.75) != (-3) { return 17; }
+    if f64_to_i64(-0.5) != 0 { return 18; }
+    if i64_to_f64(9007199254740993) != 9007199254740992.0 { return 19; }
+    if f64_to_bits(nan) != 0x7ff8000000000000 { return 20; }
+    if f64_to_bits(inf) != 0xfff0000000000000 { return 21; }
+    if f64_to_bits(neg * 2.0) != 0x8000000000000000 { return 22; }
+    if f64_to_bits(tiny / 2.0) != 0 { return 23; }
+    if f64_to_bits(0.0 / inf) != 0x8000000000000000 { return 24; }
+    let high = f64_from_bits(0xffffffffffffffff);
+    if f64_to_bits(high) != 18446744073709551615 { return 25; }
+    if f64_to_bits(high + 1.0) != 0x7ff8000000000000 { return 26; }
+    if f64_to_bits(i64_to_f64(9223372036854775807)) != 0x43e0000000000000 { return 27; }
+    if f64_to_i64(9223372036854774784.0) != 9223372036854774784 { return 28; }
+    if f64_to_bits(f64_from_bits(0x7ff0000000000001)) != 0x7ff0000000000001 { return 29; }
+    if f64_to_bits(inf * 0.0) != 0x7ff8000000000000 { return 30; }
+    if f64_to_bits(inf * 0.5) != 0xfff0000000000000 { return 31; }
+    if f64_to_bits(tiny * 1.0) != 1 { return 32; }
+    if f64_to_bits((payload * 0.5) + 0.25) != 0x7ff8000000000000 { return 33; }
+    let y = identity(f64, 1.7e+2);
+    let cell = heap.new(y);
+    cell.write(cell.read() - 2.0);
+    let answer = twice(half, cell.read());
+    if f64_is_finite(answer) { let r = as_overflow(i32, f64_to_i64(answer)); return r.value; }
     0
 }

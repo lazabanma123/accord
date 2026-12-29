@@ -9,9 +9,9 @@ impl Copy for Decls {}
 impl Copy for Declarations {}
 impl Copy for FunctionDecl {}
 
-enum Decl { Function FunctionDecl, Other SyntaxValue }
+enum Decl { Function(FunctionDecl), Other(SyntaxValue) }
 
-// 只读视图。表达式按求值顺序给出，args 引用先前步骤的 target。
+// 只读视图。表达式按求值顺序给出，args 是以逗号分隔的实参，引用先前步骤的 target。
 struct Parameters { key: i32, len: usize }
 struct Statements { key: i32, len: usize }
 struct Expressions { key: i32, len: usize }
@@ -43,10 +43,10 @@ interface SyntaxCompiler {
 }
 
 fn decl_at = view: Declarations -> index: usize -> Decl {
-    let raw = raw_decl_at view index;
-    if is_function raw {
-        let info = function_info raw;
-        return Function info;
+    let raw = raw_decl_at(view, index);
+    if is_function(raw) {
+        let info = function_info(raw);
+        return Function(info);
     }
-    Other raw
+    Other(raw)
 }

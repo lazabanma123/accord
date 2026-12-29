@@ -236,7 +236,7 @@ def enqueue (ctx : Context) (p : Token) (f : Func) (types : Types)
     for (x,t) in ps do
       if t == typeTy || t == ctorTy || (values.lookup x.text).isSome then continue
       group := group.push (x,← resolve ctx.m types x t)
-    if !group.isEmpty then groups := groups.push group.toList
+    if !group.isEmpty || (f.captures > 0 && ps.isEmpty) then groups := groups.push group.toList
   let r ← resolve ctx.m types f.name f.result
   let g := {f with
     name.text := key, result := r, constraints := cs.reverse, inferred := [], instantiatedAt := some p,

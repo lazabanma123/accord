@@ -1,19 +1,19 @@
 extern "C" struct Registration { release unregister; }
-extern "C" fn register_buffer: (move Owned i32) -> Registration with Audio mock register;
+extern "C" fn register_buffer: (move Owned(i32)) -> Registration with Audio mock register;
 extern "C" fn unregister: (move Registration) -> () with Audio mock unregister;
 
-enum Result { Ok Registration, Err Owned i32 }
-fn register = buffer: Owned i32 -> fail: Bool -> Result {
-    if fail { return Err buffer; }
-    let handle = register_buffer buffer;
-    Ok handle
+enum Result { Ok(Registration), Err(Owned(i32)) }
+fn register = buffer: Owned(i32) -> fail: Bool -> Result {
+    if fail { return Err(buffer); }
+    let handle = register_buffer(buffer);
+    Ok(handle)
 }
 
 fn main = () -> i32 {
-    let buffer = heap.new 42;
-    let r = register buffer false;
+    let buffer = heap.new(42);
+    let r = register(buffer, false);
     match r {
-        Ok _ => { return 42; }
-        Err original => { return original.read (); }
+        Ok(_) => { return 42; }
+        Err(original) => { return original.read(); }
     }
 }

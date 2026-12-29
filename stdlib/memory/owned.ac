@@ -2,21 +2,21 @@ import std.lang.contract;
 import std.memory.alloc;
 
 // 只在这里选择载荷布局。分配器只接收字节数和对齐。
-pub fn try_new = T: Type -> allocator: mut A -> value: T -> Result (Owned T) AllocError
-    restrict! Allocator A {
+pub fn try_new = T: Type -> allocator: mut A -> value: T -> Result(Owned(T), AllocError)
+    restrict!(Allocator, A) {
     // 先接管整个初值。分配失败时，作用域负责清理已移入的资源。
     let initial = value;
-    let size: usize = value_size initial;
-    let alignment: usize = value_align initial;
-    let request = Layout size alignment;
-    let result = allocate allocator request;
+    let size: usize = value_size(initial);
+    let alignment: usize = value_align(initial);
+    let request = Layout(size, alignment);
+    let result = allocate(allocator, request);
     match result {
-        Ok block => {
-            if buffer_size block < size { return Err InvalidLayout; }
-            if buffer_align block < alignment { return Err InvalidLayout; }
-            let item: Owned T = init_buffer block initial;
-            return Ok item;
+        Ok(block) => {
+            if buffer_size(block) < size { return Err(InvalidLayout); }
+            if buffer_align(block) < alignment { return Err(InvalidLayout); }
+            let item: Owned(T) = init_buffer(block, initial);
+            return Ok(item);
         }
-        Err e => { return Err e; }
+        Err(e) => { return Err(e); }
     }
 }

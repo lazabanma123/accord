@@ -1,45 +1,45 @@
 import std.core.option;
 
 // 预留两个独立单元。借出实际所有权，归还时接管同类型单元。
-struct Slab { a: Option (Owned i32), b: Option (Owned i32) }
-struct Loan { pool: Slab, item: Option (Owned i32) }
+struct Slab { a: Option(Owned(i32)), b: Option(Owned(i32)) }
+struct Loan { pool: Slab, item: Option(Owned(i32)) }
 
 fn take = pool: Slab -> Loan {
-    let Slab a b = pool;
-    let rest = Slab b None;
-    Loan rest a
+    let Slab(a, b) = pool;
+    let rest = Slab(b, None);
+    Loan(rest, a)
 }
 
 // 按栈顺序归还。若池已满，交还原来的栈底单元。
-fn put = pool: Slab -> item: Owned i32 -> Loan {
-    let Slab a b = pool;
-    let rest = Slab (Some item) a;
-    Loan rest b
+fn put = pool: Slab -> item: Owned(i32) -> Loan {
+    let Slab(a, b) = pool;
+    let rest = Slab(Some(item), a);
+    Loan(rest, b)
 }
 
 fn main = () -> i32 {
-    let pool = Slab (Some (heap.new 7)) (Some (heap.new 35));
-    let loan = take pool;
-    let Loan p1 first = loan;
-    let loan = take p1;
-    let Loan p2 second = loan;
-    let loan = take p2;
-    let Loan p3 empty = loan;
-    match empty { Some _ => { return -1; } None => {} }
+    let pool = Slab(Some(heap.new(7)), Some(heap.new(35)));
+    let loan = take(pool);
+    let Loan(p1, first) = loan;
+    let loan = take(p1);
+    let Loan(p2, second) = loan;
+    let loan = take(p2);
+    let Loan(p3, empty) = loan;
+    match empty { Some(_) => { return -1; } None => {} }
     match first {
-        Some x => {
-            x.write 42;
-            let loan = put p3 x;
-            let Loan p4 extra = loan;
-            match extra { Some _ => { return -2; } None => {} }
-            let loan = take p4;
-            let Loan p5 reused = loan;
+        Some(x) => {
+            x.write(42);
+            let loan = put(p3, x);
+            let Loan(p4, extra) = loan;
+            match extra { Some(_) => { return -2; } None => {} }
+            let loan = take(p4);
+            let Loan(p5, reused) = loan;
             match reused {
-                Some y => {
+                Some(y) => {
                     match second {
-                        Some z => {
-                            if z.read () != 35 { return -3; }
-                            return y.read ();
+                        Some(z) => {
+                            if z.read() != 35 { return -3; }
+                            return y.read();
                         }
                         None => { return -4; }
                     }

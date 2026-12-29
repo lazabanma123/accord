@@ -1,18 +1,18 @@
 // 单槽队列，0 表示空。手动交错两个生产者的“先读空，再写入”。
 fn main = () -> i32 {
-    let slot = heap.new 0;
-    let a = slot.read ();
-    let b = slot.read ();
+    let slot = heap.new(0);
+    let a = slot.read();
+    let b = slot.read();
     let accepted = 0;
     if a == 0 {
-        slot.write 7;
+        slot.write(7);
         accepted = accepted + 1;
     }
     if b == 0 {
-        slot.write 35;
+        slot.write(35);
         accepted = accepted + 1;
     }
     if accepted != 2 { return -1; }
     // 两次报告成功，但消费者只能取出 35，7 被覆盖了。
-    slot.read ()
+    slot.read()
 }

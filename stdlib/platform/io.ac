@@ -6,165 +6,165 @@ enum IoError {
 }
 
 // 失败时尚未交付的字节只归当前作用域所有。
-pub fn io.arg = index: i32 -> Result (Vec u8) IoError {
-    if index < 0 { return Err InvalidArgument; }
-    if index >= (process_argc ()) { return Err InvalidArgument; }
-    let made = vec.try_new u8 32;
+pub fn io.arg = index: i32 -> Result(Vec(u8), IoError) {
+    if index < 0 { return Err(InvalidArgument); }
+    if index >= process_argc() { return Err(InvalidArgument); }
+    let made = vec.try_new(u8, 32);
     match made {
-        Err _ => { return Err NoBuffer; }
-        Ok bytes => {
+        Err(_) => { return Err(NoBuffer); }
+        Ok(bytes) => {
             let i = 0;
             while true {
-                let c = process_arg_byte index i;
+                let c = process_arg_byte(index, i);
                 if c == -1 { break; }
-                if c < 0 { return Err InvalidArgument; }
-                let byte = as_overflow u8 c;
-                let pushed = vec.try_push bytes byte.value;
-                match pushed { Err _ => { return Err NoBuffer; } Ok _ => {} }
+                if c < 0 { return Err(InvalidArgument); }
+                let byte = as_overflow(u8, c);
+                let pushed = vec.try_push(bytes, byte.value);
+                match pushed { Err(_) => { return Err(NoBuffer); } Ok(_) => {} }
                 i = i + 1;
             }
-            return Ok bytes;
+            return Ok(bytes);
         }
     }
 }
 
 // 路径取自 [start, stop)。拒绝空路径、嵌入的 NUL 与非法区间。
-fn io_path = (bytes: ref Vec u8, start: usize, stop: usize) -> Result ProcessPath IoError {
-    if start > stop { return Err InvalidRange; }
-    if stop > (vec.len bytes) { return Err InvalidRange; }
-    if start == stop { return Err InvalidPath; }
-    let path = process_path ();
+fn io_path = (bytes: ref Vec(u8), start: usize, stop: usize) -> Result(ProcessPath, IoError) {
+    if start > stop { return Err(InvalidRange); }
+    if stop > vec.len(bytes) { return Err(InvalidRange); }
+    if start == stop { return Err(InvalidPath); }
+    let path = process_path();
     let i = start;
     while i < stop {
-        let part = vec.get bytes i;
+        let part = vec.get(bytes, i);
         match part {
-            None => { return Err InvalidRange; }
-            Some c => {
-                let n = as_overflow i32 c;
-                if process_path_byte path n.value != 0 { return Err InvalidPath; }
+            None => { return Err(InvalidRange); }
+            Some(c) => {
+                let n = as_overflow(i32, c);
+                if process_path_byte(path, n.value) != 0 { return Err(InvalidPath); }
             }
         }
         i = i + 1;
     }
-    Ok path
+    Ok(path)
 }
 
-fn io_opened = file: ProcessFile -> Result ProcessFile IoError {
-    let status = process_status file;
-    if status == 2 { return Err NotFound; }
-    if status != 0 { return Err OpenFailed; }
-    Ok file
+fn io_opened = file: ProcessFile -> Result(ProcessFile, IoError) {
+    let status = process_status(file);
+    if status == 2 { return Err(NotFound); }
+    if status != 0 { return Err(OpenFailed); }
+    Ok(file)
 }
 
-pub fn io.open = (bytes: ref Vec u8, start: usize, stop: usize) -> Result ProcessFile IoError {
-    let path = io_path bytes start stop |?;
-    let file = process_open_path path;
-    io_opened file
+pub fn io.open = (bytes: ref Vec(u8), start: usize, stop: usize) -> Result(ProcessFile, IoError) {
+    let path = io_path(bytes, start, stop).try!();
+    let file = process_open_path(path);
+    io_opened(file)
 }
 
 // create 成功后旧文件已截断。create_new 只在目标尚不存在时成功。
-pub fn io.create = (bytes: ref Vec u8, start: usize, stop: usize) -> Result ProcessFile IoError {
-    let path = io_path bytes start stop |?;
-    let file = process_create_path path 0;
-    io_opened file
+pub fn io.create = (bytes: ref Vec(u8), start: usize, stop: usize) -> Result(ProcessFile, IoError) {
+    let path = io_path(bytes, start, stop).try!();
+    let file = process_create_path(path, 0);
+    io_opened(file)
 }
 
-pub fn io.create_new = (bytes: ref Vec u8, start: usize, stop: usize) -> Result ProcessFile IoError {
-    let path = io_path bytes start stop |?;
-    let file = process_create_path path 1;
-    io_opened file
+pub fn io.create_new = (bytes: ref Vec(u8), start: usize, stop: usize) -> Result(ProcessFile, IoError) {
+    let path = io_path(bytes, start, stop).try!();
+    let file = process_create_path(path, 1);
+    io_opened(file)
 }
 
 // 文件缺失时新建，已有内容保留。每次写入追加到末尾，多块写入不保证原子性。
-pub fn io.open_append = (bytes: ref Vec u8, start: usize, stop: usize) -> Result ProcessFile IoError {
-    let path = io_path bytes start stop |?;
-    let file = process_append_path path;
-    io_opened file
+pub fn io.open_append = (bytes: ref Vec(u8), start: usize, stop: usize) -> Result(ProcessFile, IoError) {
+    let path = io_path(bytes, start, stop).try!();
+    let file = process_append_path(path);
+    io_opened(file)
 }
 
-pub fn io.write_file = (file: mut ProcessFile, bytes: ref Vec u8, start: usize, stop: usize) -> Result () IoError {
-    if start > stop { return Err InvalidRange; }
-    if stop > (vec.len bytes) { return Err InvalidRange; }
+pub fn io.write_file = (file: mut ProcessFile, bytes: ref Vec(u8), start: usize, stop: usize) -> Result((), IoError) {
+    if start > stop { return Err(InvalidRange); }
+    if stop > vec.len(bytes) { return Err(InvalidRange); }
     let i = start;
     while i < stop {
-        let chunk: Array u8 1024 = array_repeat 1024 0;
+        let chunk: Array(u8, 1024) = array_repeat(1024, 0);
         let count: usize = 0;
         while count < 1024 {
             if i == stop { break; }
-            let item = vec.get bytes i;
+            let item = vec.get(bytes, i);
             match item {
-                None => { return Err InvalidRange; }
-                Some c => { chunk = array_set chunk count c; }
+                None => { return Err(InvalidRange); }
+                Some(c) => { chunk = array_set(chunk, count, c); }
             }
             i = i + 1;
             count = count + 1;
         }
-        let block = ProcessChunk chunk;
-        if process_file_write file block count != 0 { return Err WriteFailed; }
+        let block = ProcessChunk(chunk);
+        if process_file_write(file, block, count) != 0 { return Err(WriteFailed); }
     }
-    Ok ()
+    Ok(())
 }
 
-pub fn io.sync = file: mut ProcessFile -> Result () IoError {
-    if process_file_sync file != 0 { return Err SyncFailed; }
-    Ok ()
+pub fn io.sync = file: mut ProcessFile -> Result((), IoError) {
+    if process_file_sync(file) != 0 { return Err(SyncFailed); }
+    Ok(())
 }
 
 // 即使关闭失败也已消费句柄。提前离开时仍由 process_close 兜底。
-pub fn io.close = file: ProcessFile -> Result () IoError {
-    let status = process_file_finish file;
-    if status != 0 { return Err CloseFailed; }
-    Ok ()
+pub fn io.close = file: ProcessFile -> Result((), IoError) {
+    let status = process_file_finish(file);
+    if status != 0 { return Err(CloseFailed); }
+    Ok(())
 }
 
-pub fn io.replace = (source: ref Vec u8, target: ref Vec u8) -> Result () IoError {
-    let from = io_path source 0 (vec.len source) |?;
-    let to = io_path target 0 (vec.len target) |?;
-    if process_replace from to != 0 { return Err ReplaceFailed; }
-    Ok ()
+pub fn io.replace = (source: ref Vec(u8), target: ref Vec(u8)) -> Result((), IoError) {
+    let from = io_path(source, 0, vec.len(source)).try!();
+    let to = io_path(target, 0, vec.len(target)).try!();
+    if process_replace(from, to) != 0 { return Err(ReplaceFailed); }
+    Ok(())
 }
 
-pub fn io.remove = bytes: ref Vec u8 -> Result () IoError {
-    let path = io_path bytes 0 (vec.len bytes) |?;
-    if process_remove path != 0 { return Err RemoveFailed; }
-    Ok ()
+pub fn io.remove = bytes: ref Vec(u8) -> Result((), IoError) {
+    let path = io_path(bytes, 0, vec.len(bytes)).try!();
+    if process_remove(path) != 0 { return Err(RemoveFailed); }
+    Ok(())
 }
 
-pub fn io.read_all = file: mut ProcessFile -> Result (Vec u8) IoError {
-    let made = vec.try_new u8 256;
+pub fn io.read_all = file: mut ProcessFile -> Result(Vec(u8), IoError) {
+    let made = vec.try_new(u8, 256);
     match made {
-        Err _ => { return Err NoBuffer; }
-        Ok bytes => {
+        Err(_) => { return Err(NoBuffer); }
+        Ok(bytes) => {
             while true {
-                let c = process_read file;
+                let c = process_read(file);
                 if c == -1 { break; }
-                if c < 0 { return Err ReadFailed; }
-                let byte = as_overflow u8 c;
-                let pushed = vec.try_push bytes byte.value;
-                match pushed { Err _ => { return Err NoBuffer; } Ok _ => {} }
+                if c < 0 { return Err(ReadFailed); }
+                let byte = as_overflow(u8, c);
+                let pushed = vec.try_push(bytes, byte.value);
+                match pushed { Err(_) => { return Err(NoBuffer); } Ok(_) => {} }
             }
-            return Ok bytes;
+            return Ok(bytes);
         }
     }
 }
 
 // 先检查整个区间。底层写入失败时已经输出的前缀无法撤销。
-pub fn io.write_bytes = (stream: i32, bytes: ref Vec u8, start: usize, stop: usize) -> Result () IoError {
-    if stream < 1 { return Err InvalidArgument; }
-    if stream > 2 { return Err InvalidArgument; }
-    if start > stop { return Err InvalidRange; }
-    if stop > (vec.len bytes) { return Err InvalidRange; }
+pub fn io.write_bytes = (stream: i32, bytes: ref Vec(u8), start: usize, stop: usize) -> Result((), IoError) {
+    if stream < 1 { return Err(InvalidArgument); }
+    if stream > 2 { return Err(InvalidArgument); }
+    if start > stop { return Err(InvalidRange); }
+    if stop > vec.len(bytes) { return Err(InvalidRange); }
     let i = start;
     while i < stop {
-        let item = vec.get bytes i;
+        let item = vec.get(bytes, i);
         match item {
-            None => { return Err InvalidRange; }
-            Some c => {
-                let n = as_overflow i32 c;
-                if process_write stream n.value != 0 { return Err WriteFailed; }
+            None => { return Err(InvalidRange); }
+            Some(c) => {
+                let n = as_overflow(i32, c);
+                if process_write(stream, n.value) != 0 { return Err(WriteFailed); }
             }
         }
         i = i + 1;
     }
-    Ok ()
+    Ok(())
 }

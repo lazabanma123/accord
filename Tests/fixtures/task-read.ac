@@ -2,19 +2,19 @@ import std.platform.io;
 import std.concurrency.task;
 
 // 成功和读取失败都由当前作用域关闭文件，只有结果交给父线程。
-fn read_one = name: ref Vec u8 -> Result (Vec u8) IoError {
-    let file = io.open name 0 (vec.len name) |?;
-    io.read_all file
+fn read_one = name: ref Vec(u8) -> Result(Vec(u8), IoError) {
+    let file = io.open(name, 0, vec.len(name)).try!();
+    io.read_all(file)
 }
 
-fn checksum = bytes: ref Vec u8 -> u64 {
+fn checksum = bytes: ref Vec(u8) -> u64 {
     let sum: u64 = 0;
     let i: usize = 0;
-    while i < (vec.len bytes) {
-        let item = vec.get bytes i;
+    while i < vec.len(bytes) {
+        let item = vec.get(bytes, i);
         match item {
-            Some b => {
-                let n = as_overflow u64 b;
+            Some(b) => {
+                let n = as_overflow(u64, b);
                 sum = (sum * 31 + n.value) % 127;
             }
             None => { return 127; }
@@ -24,31 +24,31 @@ fn checksum = bytes: ref Vec u8 -> u64 {
     sum
 }
 
-fn scan = name: ref Vec u8 -> Result u64 IoError {
-    let file = io.open name 0 (vec.len name) |?;
-    let data = io.read_all file |?;
-    let closed = io.close file |?;
-    Ok (checksum data)
+fn scan = name: ref Vec(u8) -> Result(u64, IoError) {
+    let file = io.open(name, 0, vec.len(name)).try!();
+    let data = io.read_all(file).try!();
+    let closed = io.close(file).try!();
+    Ok(checksum(data))
 }
 
-fn run = () -> Result i32 IoError {
-    let name = io.arg 0 |?;
-    let t = task.spawn read_one name;
-    let u = task.spawn scan name;
-    let contents = task.result t;
-    let scanned = task.result u;
-    let bytes = contents |?;
-    let code = scanned |?;
-    if checksum bytes != code { return Ok 127; }
-    let n = as_overflow i32 code;
-    Ok n.value
+fn run = () -> Result(i32, IoError) {
+    let name = io.arg(0).try!();
+    let t = task.spawn(read_one, name);
+    let u = task.spawn(scan, name);
+    let contents = task.result(t);
+    let scanned = task.result(u);
+    let bytes = contents.try!();
+    let code = scanned.try!();
+    if checksum(bytes) != code { return Ok(127); }
+    let n = as_overflow(i32, code);
+    Ok(n.value)
 }
 
 fn main = () -> i32 {
-    let status = run ();
+    let status = run();
     match status {
-        Ok n => { return n; }
-        Err problem => {
+        Ok(n) => { return n; }
+        Err(problem) => {
             match problem {
                 NotFound => { return 128; }
                 ReadFailed => { return 129; }

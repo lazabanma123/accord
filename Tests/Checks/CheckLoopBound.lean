@@ -73,27 +73,27 @@ end Slots
 private def src := r#"
 import std.collections.vec;
 
-fn scan = limit: usize -> Result i32 AllocError {
-    let xs = vec.try_new i32 2 |?;
-    let a = vec.try_push xs 7 |?;
-    let b = vec.try_push xs 41 |?;
+fn scan = limit: usize -> Result(i32, AllocError) {
+    let xs = vec.try_new(i32, 2).try!();
+    let a = vec.try_push(xs, 7).try!();
+    let b = vec.try_push(xs, 41).try!();
     let i: usize = 0;
     let extra = 0;
     while i < limit {
-        let found = vec.get xs i;
+        let found = vec.get(xs, i);
         match found {
-            Some x => { let next = x + 1; if vec.set xs i next == false { return Ok 1; } }
+            Some(x) => { let next = x + 1; if vec.set(xs, i, next) == false { return Ok(1); } }
             None => { extra = 100; }
         }
         i = i + 1;
     }
-    let last = vec.pop xs;
-    match last { Some x => { return Ok (x + extra); } None => { return Ok 2; } }
+    let last = vec.pop(xs);
+    match last { Some(x) => { return Ok(x + extra); } None => { return Ok(2); } }
 }
 
 fn main = () -> i32 {
-    let result = scan 2;
-    match result { Ok n => { return n; } Err _ => { return -1; } }
+    let result = scan(2);
+    match result { Ok(n) => { return n; } Err(_) => { return -1; } }
 }
 "#
 
@@ -157,15 +157,15 @@ def test : IO Unit := do
   let entry := "int main(void) {"
   unless fast.contains entry do throw (IO.userError "未找到 C 入口")
   run tool (fast.replace entry (entry ++ probe)) "42" "guard fast alloc=1 free=1"
-  discard (compare tool (src.replace "scan 2" "scan 1") 41 "guard fast ")
-  discard (compare tool (src.replace "scan 2" "scan 0") 41 "")
+  discard (compare tool (src.replace "scan(2)" "scan(1)") 41 "guard fast ")
+  discard (compare tool (src.replace "scan(2)" "scan(0)") 41 "")
   -- 前两次已写入 8、42，第三次应返回 None。不能在入口报错或截短循环。
-  discard (compare tool (src.replace "scan 2" "scan 3") 142 "guard ")
+  discard (compare tool (src.replace "scan(2)" "scan(3)") 142 "guard ")
   discard (compare tool (src.replace "let i: usize = 0" "let i: usize = 1") 42 "guard fast ")
-  let plain ← compare tool (src.replace "get xs i" "get xs (i + 1)") 141 "" false
+  let plain ← compare tool (src.replace "get(xs, i)" "get(xs, i + 1)") 141 "" false
   if plain.contains "_result);" || plain.contains "ac_dense_index(" then
     throw (IO.userError "未分流的调用意外改变了结果槽或下标")
-  discard (compare tool (src.replace "set xs i" "set xs (i + 1)") 1 "" false)
+  discard (compare tool (src.replace "set(xs, i," "set(xs, i + 1,") 1 "" false)
   discard (compare tool (src.replace "if vec.set" "i = i + 1; if vec.set") 8 "" false)
   discard (compare tool (src.replace "i < limit" "i <= limit") 142 "" false)
   -- 正常库接口不能构造这些头部。只改写测试副本，确保守卫失败后保留原错误。
@@ -174,7 +174,7 @@ def test : IO Unit := do
     "" "guard BUFFER"
   run tool (fast.replace "view.length = p->length;" "view.missing = 1;")
     "" "guard RESOURCE"
-  let overflow ← IO.ofExcept (checkProgram (src.replace "xs 7" "xs 2147483647"))
+  let overflow ← IO.ofExcept (checkProgram (src.replace "xs, 7" "xs, 2147483647"))
   let .error e := overflow.run | throw (IO.userError "解释器漏报溢出")
   unless e.contains "OVERFLOW" do throw (IO.userError e)
   run tool (← IO.ofExcept overflow.emitC) "" "guard fast OVERFLOW"

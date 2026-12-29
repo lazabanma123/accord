@@ -1,14 +1,14 @@
-struct Pair { left: Owned i32, right: Owned i32 }
+struct Pair { left: Owned(i32), right: Owned(i32) }
 
-fn sum = (x: ref Owned i32, y: ref Owned i32) -> i32 {
-    (x.read ()) + (y.read ())
+fn sum = (x: ref Owned(i32), y: ref Owned(i32)) -> i32 {
+    x.read() + y.read()
 }
 
 fn main = () -> i32 {
-    let a = heap.new 17;
-    let b = heap.new 25;
-    let p = Pair a b;
+    let a = heap.new(17);
+    let b = heap.new(25);
+    let p = Pair(a, b);
     let q = p;
     let x = q.left;
-    x.read ()
+    x.read()
 }

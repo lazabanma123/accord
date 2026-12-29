@@ -71,7 +71,7 @@ def main : IO Unit := do
   reject (fixture "group") "CAPABILITY" false
   IO.FS.withTempDir fun dir => do
     let src ← IO.FS.readFile (fixture "group")
-    let bad ← inject src "source.write answer;" "let again = gather moved; source.write answer;"
+    let bad ← inject src "source.write(answer);" "let again = gather(moved); source.write(answer);"
     let file := dir / "twice.ac"
     IO.FS.writeFile file bad
     reject file.toString "MOVED"

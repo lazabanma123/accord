@@ -63,27 +63,27 @@ private def eligible (callee : Code) (tail : Code := .block []) : Bool :=
 private def src := r#"
 import std.collections.vec;
 
-fn test = () -> Result i32 AllocError {
-    let xs = vec.try_new i32 1 |?;
-    let n = vec.try_push xs 40 |?;
+fn test = () -> Result(i32, AllocError) {
+    let xs = vec.try_new(i32, 1).try!();
+    let n = vec.try_push(xs, 40).try!();
     let i: usize = 0;
     while i < 2 {
-        let found = vec.get xs 0;
+        let found = vec.get(xs, 0);
         match found {
-            Some x => {
-                if vec.set xs 0 (x + 1) == false { return Ok 1; }
+            Some(x) => {
+                if vec.set(xs, 0, x + 1) == false { return Ok(1); }
             }
-            None => { return Ok 2; }
+            None => { return Ok(2); }
         }
         i = i + 1;
     }
-    let last = vec.pop xs;
-    match last { Some x => { return Ok x; } None => { return Ok 3; } }
+    let last = vec.pop(xs);
+    match last { Some(x) => { return Ok(x); } None => { return Ok(3); } }
 }
 
 fn main = () -> i32 {
-    let result = test ();
-    match result { Ok n => { return n; } Err _ => { return -1; } }
+    let result = test();
+    match result { Ok(n) => { return n; } Err(_) => { return -1; } }
 }
 "#
 
@@ -145,26 +145,26 @@ def test : IO Unit := do
       (stable.splitOn " = ac_dense_view_at(").length == 3 do
     throw (IO.userError "一次准备应覆盖读和写两处访问")
   -- 同一访问器也可从循环外按原签名调用。越界应返回 None。
-  let outside := src.replace "let last =" "let miss = vec.get xs 1;
-    match miss { Some bad => { return Ok 9; } None => {} }
+  let outside := src.replace "let last =" "let miss = vec.get(xs, 1);
+    match miss { Some(bad) => { return Ok(9); } None => {} }
     let last ="
   let mixed ← compare tool outside true
   unless mixed.contains " = ac_dense_at(" do throw (IO.userError "普通调用路径丢失")
-  discard (compare tool ((src.replace "xs 40" "xs 42").replace "i < 2" "i < 0") true)
-  discard (compare tool ((src.replace "get xs 0" "get xs 1").replace "Ok 2" "Ok 42") true)
-  discard (compare tool (src.replace "xs 40" "xs 2147483647") true 1 (some "OVERFLOW"))
-  discard (compare tool ((src.replace "xs 40" "xs 41").replace "i = i + 1;" "break;") true)
+  discard (compare tool ((src.replace "xs, 40" "xs, 42").replace "i < 2" "i < 0") true)
+  discard (compare tool ((src.replace "get(xs, 0)" "get(xs, 1)").replace "Ok(2)" "Ok(42)") true)
+  discard (compare tool (src.replace "xs, 40" "xs, 2147483647") true 1 (some "OVERFLOW"))
+  discard (compare tool ((src.replace "xs, 40" "xs, 41").replace "i = i + 1;" "break;") true)
   discard (compare tool (src.replace "i = i + 1;" "i = i + 1; if i == 1 { continue; }") false)
   -- 不同所有者即使有相同布局也不能共用一份视图。
-  let two := (src.replace "let i: usize" "let ys = vec.try_new i32 1 |?;
-    let m = vec.try_push ys 42 |?;
-    let i: usize").replace "let found =" "let other = vec.get ys 0;
-        match other { None => { return Ok 9; } Some y => {} }
+  let two := (src.replace "let i: usize" "let ys = vec.try_new(i32, 1).try!();
+    let m = vec.try_push(ys, 42).try!();
+    let i: usize").replace "let found =" "let other = vec.get(ys, 0);
+        match other { None => { return Ok(9); } Some(y) => {} }
         let found ="
   discard (compare tool two false 2)
   -- 容量从 1 增至 2、4，循环内旧地址已经失效。
-  let grow := (src.replace "get xs 0" "get xs i").replace "if vec.set xs 0"
-    "let count = vec.try_push xs 0 |?; if vec.set xs (i + 1)"
+  let grow := (src.replace "get(xs, 0)" "get(xs, i)").replace "if vec.set(xs, 0,"
+    "let count = vec.try_push(xs, 0).try!(); if vec.set(xs, i + 1,"
   discard (compare tool grow false 3)
   let program ← IO.ofExcept (checkProgram (← IO.FS.readFile "bench/Cells.ac"))
   let cells ← IO.ofExcept program.emitC

@@ -12,14 +12,16 @@ Accord 是一门使用 Lean 实现的实验性编程语言。编译器在运行�
 
 ```accord
 fn main = () -> i32 {
-    let a = heap.new 7;
+    let a = heap.new(7);
     let b = a;
-    b.write 42;
-    b.read ()
+    b.write(42);
+    b.read()
 }
 ```
 
-`let b = a` 把对象交给 `b`。程序返回 42，退出作用域时自动释放对象。试试把最后一行改成 `a.read ()`，检查器会报告 `MOVED`。即使把这次读取放在不会执行的分支里，[程序也会被拒绝](examples/invalid/moved.ac)。
+`let b = a` 把对象交给 `b`。程序返回 42，退出作用域时自动释放对象。试试把最后一行改成 `a.read()`，检查器会报告 `MOVED`。即使把这次读取放在不会执行的分支里，[程序也会被拒绝](examples/invalid/moved.ac)。
+
+**旧项目升级**　[调用语法](docs/language/README.md#参数组与调用)已统一使用括号。请将 `f x y` 改成 `f(x, y)`，将 `Vec T` 改成 `Vec(T)`，将 `r |?` 改成 `r.try!()`。编译器和标准库需要一起更新。
 
 ## 构建与验证
 

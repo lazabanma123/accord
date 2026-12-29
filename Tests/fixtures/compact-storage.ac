@@ -3,79 +3,79 @@ import std.collections.vec;
 struct Sample { key: i64, mask: u64, reading: f64, delta: i64 }
 impl Copy for Sample {}
 
-fn exercise = () -> Result i32 AllocError {
-    let items = vec.try_new Sample 3 |?;
-    let first = Sample (-9223372036854775808) 0xffffffffffffffff (-0.0) (-1);
-    let second = Sample 9223372036854775807 0 (f64_from_bits 0xfff8000000000042) 42;
-    let third = Sample (-1) 0x8000000000000000 5e-324 (-9223372036854775808);
-    let fourth = Sample 0 1 1.5 0;
-    let a = vec.try_push items first |?;
-    let b = vec.try_push items second |?;
-    let c = vec.try_push items third |?;
-    let saved = vec.get items 0;
-    let d = vec.try_push items fourth |?;
-    if d != 4 { return Ok 1; }
-    if vec.capacity items != 6 { return Ok 2; }
-    let old = vec.replace items 1 third |?;
-    if old.key != 9223372036854775807 { return Ok 3; }
-    if f64_to_bits old.reading != 0xfff8000000000042 { return Ok 4; }
-    let last = vec.pop items;
+fn exercise = () -> Result(i32, AllocError) {
+    let items = vec.try_new(Sample, 3).try!();
+    let first = Sample(-9223372036854775808, 0xffffffffffffffff, -0.0, -1);
+    let second = Sample(9223372036854775807, 0, f64_from_bits(0xfff8000000000042), 42);
+    let third = Sample(-1, 0x8000000000000000, 5e-324, -9223372036854775808);
+    let fourth = Sample(0, 1, 1.5, 0);
+    let a = vec.try_push(items, first).try!();
+    let b = vec.try_push(items, second).try!();
+    let c = vec.try_push(items, third).try!();
+    let saved = vec.get(items, 0);
+    let d = vec.try_push(items, fourth).try!();
+    if d != 4 { return Ok(1); }
+    if vec.capacity(items) != 6 { return Ok(2); }
+    let old = vec.replace(items, 1, third).try!();
+    if old.key != 9223372036854775807 { return Ok(3); }
+    if f64_to_bits(old.reading) != 0xfff8000000000042 { return Ok(4); }
+    let last = vec.pop(items);
     match last {
-        Some x => { if x.reading != 1.5 { return Ok 5; } }
-        None => { return Ok 6; }
+        Some(x) => { if x.reading != 1.5 { return Ok(5); } }
+        None => { return Ok(6); }
     }
-    if vec.set items 3 first { return Ok 7; }
-    let missing = vec.get items 3;
-    match missing { Some _ => { return Ok 8; } None => {} }
-    let invalid = vec.replace items 3 first;
+    if vec.set(items, 3, first) { return Ok(7); }
+    let missing = vec.get(items, 3);
+    match missing { Some(_) => { return Ok(8); } None => {} }
+    let invalid = vec.replace(items, 3, first);
     match invalid {
-        Ok _ => { return Ok 9; }
-        Err e => { match e { InvalidLayout => {} OutOfMemory => { return Ok 10; } } }
+        Ok(_) => { return Ok(9); }
+        Err(e) => { match e { InvalidLayout => {} OutOfMemory => { return Ok(10); } } }
     }
-    if vec.set items 0 second == false { return Ok 11; }
+    if vec.set(items, 0, second) == false { return Ok(11); }
     match saved {
-        Some x => {
-            if x.key != (-9223372036854775808) { return Ok 12; }
-            if x.mask != 0xffffffffffffffff { return Ok 13; }
-            if f64_to_bits x.reading != 0x8000000000000000 { return Ok 14; }
-            if x.delta != (-1) { return Ok 15; }
+        Some(x) => {
+            if x.key != (-9223372036854775808) { return Ok(12); }
+            if x.mask != 0xffffffffffffffff { return Ok(13); }
+            if f64_to_bits(x.reading) != 0x8000000000000000 { return Ok(14); }
+            if x.delta != (-1) { return Ok(15); }
         }
-        None => { return Ok 16; }
+        None => { return Ok(16); }
     }
-    let n = vec.try_push items first |?;
-    if n != 4 { return Ok 17; }
-    let mutating = vec.pop items;
+    let n = vec.try_push(items, first).try!();
+    if n != 4 { return Ok(17); }
+    let mutating = vec.pop(items);
     match mutating {
-        Some x => { if x.key >= 0 { return Ok 18; } }
-        None => { return Ok 19; }
+        Some(x) => { if x.key >= 0 { return Ok(18); } }
+        None => { return Ok(19); }
     }
     let i: usize = 2;
     while i != 0 {
-        let next = vec.pop items;
+        let next = vec.pop(items);
         match next {
-            Some x => {
-                if x.key != (-1) { return Ok 20; }
-                if x.delta != (-9223372036854775808) { return Ok 21; }
-                if x.mask != 0x8000000000000000 { return Ok 22; }
-                if f64_to_bits x.reading != 1 { return Ok 23; }
+            Some(x) => {
+                if x.key != (-1) { return Ok(20); }
+                if x.delta != (-9223372036854775808) { return Ok(21); }
+                if x.mask != 0x8000000000000000 { return Ok(22); }
+                if f64_to_bits(x.reading) != 1 { return Ok(23); }
             }
-            None => { return Ok 24; }
+            None => { return Ok(24); }
         }
         i = i - 1;
     }
-    let top = vec.pop items;
+    let top = vec.pop(items);
     match top {
-        Some x => { if x.delta != 42 { return Ok 25; } }
-        None => { return Ok 26; }
+        Some(x) => { if x.delta != 42 { return Ok(25); } }
+        None => { return Ok(26); }
     }
-    let empty = vec.pop items;
-    match empty { Some _ => { return Ok 27; } None => {} }
-    let count = vec.try_push items fourth |?;
-    if count != 1 { return Ok 28; }
-    Ok 42
+    let empty = vec.pop(items);
+    match empty { Some(_) => { return Ok(27); } None => {} }
+    let count = vec.try_push(items, fourth).try!();
+    if count != 1 { return Ok(28); }
+    Ok(42)
 }
 
 fn main = () -> i32 {
-    let r = exercise ();
-    match r { Ok n => { return n; } Err _ => { return -1; } }
+    let r = exercise();
+    match r { Ok(n) => { return n; } Err(_) => { return -1; } }
 }

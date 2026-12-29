@@ -1,5 +1,5 @@
 fn main = () -> i32 {
     let x: u8 = 255;
-    add x 1;
+    add(x, 1);
     0
 }

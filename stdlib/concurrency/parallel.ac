@@ -6,16 +6,16 @@ fn task_pair = Group: Identifier -> launch: Identifier -> gather: Identifier
     -> left: Identifier -> right: Identifier -> merge: Identifier -> Decls {
     return quote {
         struct #Group { first: Task, second: Task }
-        fn #launch = pair_input: ref Owned i32 -> #Group {
-            let pair_first = spawn #left pair_input;
-            let pair_second = spawn #right pair_input;
-            #Group pair_first pair_second
+        fn #launch = pair_input: ref Owned(i32) -> #Group {
+            let pair_first = spawn(#left, pair_input);
+            let pair_second = spawn(#right, pair_input);
+            #Group(pair_first, pair_second)
         }
         fn #gather = pair_jobs: #Group -> i32 {
-            let #Group pair_first pair_second = pair_jobs;
-            let pair_a = result pair_first;
-            let pair_b = result pair_second;
-            #merge pair_a pair_b
+            let #Group(pair_first, pair_second) = pair_jobs;
+            let pair_a = result(pair_first);
+            let pair_b = result(pair_second);
+            #merge(pair_a, pair_b)
         }
     };
 }
@@ -25,8 +25,8 @@ fn task_pair = Group: Identifier -> launch: Identifier -> gather: Identifier
 fn parallel_fold = name: Identifier -> T: Type -> R: Type
     -> work: Identifier -> merge: Identifier -> Decl {
     return quote {
-        fn #name = (batch_input: ref Vec #T, batch_grain: usize, batch_initial: #R) -> #R {
-            let batch_stop = vec.len batch_input;
+        fn #name = (batch_input: ref Vec(#T), batch_grain: usize, batch_initial: #R) -> #R {
+            let batch_stop = vec.len(batch_input);
             let batch_lo: usize = 0;
             let batch_acc = batch_initial;
             let batch_width = batch_grain;
@@ -37,17 +37,17 @@ fn parallel_fold = name: Identifier -> T: Type -> R: Type
                 if batch_mid < batch_stop {
                     let batch_hi = batch_stop;
                     if batch_width < batch_stop - batch_mid { batch_hi = batch_mid + batch_width; }
-                    let batch_left = task.spawn #work batch_input batch_lo batch_mid;
-                    let batch_right = task.spawn #work batch_input batch_mid batch_hi;
-                    let batch_a = task.result batch_left;
-                    let batch_b = task.result batch_right;
-                    batch_acc = #merge batch_acc batch_a;
-                    batch_acc = #merge batch_acc batch_b;
+                    let batch_left = task.spawn(#work, batch_input, batch_lo, batch_mid);
+                    let batch_right = task.spawn(#work, batch_input, batch_mid, batch_hi);
+                    let batch_a = task.result(batch_left);
+                    let batch_b = task.result(batch_right);
+                    batch_acc = #merge(batch_acc, batch_a);
+                    batch_acc = #merge(batch_acc, batch_b);
                     batch_lo = batch_hi;
                 } else {
-                    let batch_left = task.spawn #work batch_input batch_lo batch_mid;
-                    let batch_one = task.result batch_left;
-                    batch_acc = #merge batch_acc batch_one;
+                    let batch_left = task.spawn(#work, batch_input, batch_lo, batch_mid);
+                    let batch_one = task.result(batch_left);
+                    batch_acc = #merge(batch_acc, batch_one);
                     batch_lo = batch_mid;
                 }
             }
@@ -59,30 +59,30 @@ fn parallel_fold = name: Identifier -> T: Type -> R: Type
 // 左侧结果或写入失败时，右侧已启动，退出当前作用域时仍须等待。
 fn parallel_try_map = name: Identifier -> T: Type -> U: Type -> work: Identifier -> Decl {
     return quote {
-        fn #name = batch_input: ref Vec #T -> Result (Vec #U) AllocError {
-            let batch_stop = vec.len batch_input;
+        fn #name = batch_input: ref Vec(#T) -> Result(Vec(#U), AllocError) {
+            let batch_stop = vec.len(batch_input);
             let batch_capacity = batch_stop;
             if batch_capacity == 0 { batch_capacity = 1; }
-            let batch_out = vec.try_new #U batch_capacity |?;
+            let batch_out = vec.try_new(#U, batch_capacity).try!();
             let batch_i: usize = 0;
             while batch_i < batch_stop {
                 let batch_j = batch_i + 1;
                 if batch_j < batch_stop {
-                    let batch_left = task.spawn #work batch_input batch_i;
-                    let batch_right = task.spawn #work batch_input batch_j;
-                    let batch_a = task.result batch_left |?;
-                    let batch_count_a = vec.try_push batch_out batch_a |?;
-                    let batch_b = task.result batch_right |?;
-                    let batch_count_b = vec.try_push batch_out batch_b |?;
+                    let batch_left = task.spawn(#work, batch_input, batch_i);
+                    let batch_right = task.spawn(#work, batch_input, batch_j);
+                    let batch_a = task.result(batch_left).try!();
+                    let batch_count_a = vec.try_push(batch_out, batch_a).try!();
+                    let batch_b = task.result(batch_right).try!();
+                    let batch_count_b = vec.try_push(batch_out, batch_b).try!();
                     batch_i = batch_j + 1;
                 } else {
-                    let batch_left = task.spawn #work batch_input batch_i;
-                    let batch_a = task.result batch_left |?;
-                    let batch_count_a = vec.try_push batch_out batch_a |?;
+                    let batch_left = task.spawn(#work, batch_input, batch_i);
+                    let batch_a = task.result(batch_left).try!();
+                    let batch_count_a = vec.try_push(batch_out, batch_a).try!();
                     batch_i = batch_j;
                 }
             }
-            Ok batch_out
+            Ok(batch_out)
         }
     };
 }

@@ -64,18 +64,18 @@ private def vectorReads (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun di
   let file := dir / "reads.ac"
   IO.FS.writeFile file "import std.collections.vec;
     fn main = () -> i32 {
-      match vec.try_new i32 1 {
-        Err _ => { return -1; }
-        Ok v => {
-          let put = vec.try_push v 7;
-          match put { Err _ => { return -2; } Ok _ => {} }
+      match vec.try_new(i32, 1) {
+        Err(_) => { return -1; }
+        Ok(v) => {
+          let put = vec.try_push(v, 7);
+          match put { Err(_) => { return -2; } Ok(_) => {} }
           let sum = 0;
           let i = 0;
           while i < 6 {
-            let hit = vec.get v 0;
-            match hit { Some n => { sum = sum + n; } None => { return -3; } }
-            let miss = vec.get v 1;
-            match miss { None => {} Some _ => { return -4; } }
+            let hit = vec.get(v, 0);
+            match hit { Some(n) => { sum = sum + n; } None => { return -3; } }
+            let miss = vec.get(v, 1);
+            match miss { None => {} Some(_) => { return -4; } }
             i = i + 1;
           }
           return sum;
@@ -192,10 +192,11 @@ def main (args : List String) : IO Unit := do
   failedRequests tool "Tests/fixtures/iter-control.ac" ["-1"]
   compare "Tests/fixtures/math89.ac" (.ok (42,0))
   compare "Tests/fixtures/math89-num.ac" (.ok (42,0))
+  compare "Tests/fixtures/calls-owned.ac" (.ok (42,1))
   -- 每项固定期望返回值和实际创建的资源数量，避免解释器与后端一起丢失清理而通过。
   let examples : List (String × Int × Nat) := [
     ("allocator",42,1), ("arena",42,2), ("bindings",42,4), ("bump",42,1), ("capture",18,1),
-    ("clamp",5,0), ("clone",42,2), ("contract",42,0), ("control-flow",42,6), ("curry",42,0),
+    ("calls",42,0), ("clamp",5,0), ("clone",42,2), ("contract",42,0), ("control-flow",42,6), ("curry",42,0),
     ("derive",42,0), ("generated",42,0), ("godhood",42,19), ("graph",42,2), ("groups",42,0),
     ("hkt",84,0), ("inject",42,2), ("integers",42,0), ("interfaces",42,0), ("move",42,1),
     ("move-result",42,2), ("move-swap-result",7,3), ("mut-result",42,2), ("mut-swap",7,2),
@@ -221,28 +222,28 @@ def main (args : List String) : IO Unit := do
   audit (examples.map Prod.fst)
   let cases : List (String × Except String (Int × Nat)) := [
     -- 只有实际的标量调用应进入 C，类型查询中的堆分配不能留下副作用。
-    ("fn Value = T: Type -> Type {if implements T Copy {return T;} Owned T}
-      fn keep = x: Value T -> Value T {x}
-      fn main = () -> i32 {let A = type_of (heap.new 1); let n: Value i32 = 42; keep n}",
+    ("fn Value = T: Type -> Type {if implements(T, Copy) {return T;} Owned(T)}
+      fn keep = x: Value(T) -> Value(T) {x}
+      fn main = () -> i32 {let A = type_of(heap.new(1)); let n: Value(i32) = 42; keep(n)}",
       .ok (42,0)),
     -- 把两个 mut 写回和 Result 分开，验证原生路径是否交换了实际槽。
-    ("import std.memory.mem; fn swap = (a: mut Owned i32, b: mut Owned i32) -> () {
-       b = exchange a b; ()
+    ("import std.memory.mem; fn swap = (a: mut Owned(i32), b: mut Owned(i32)) -> () {
+       b = exchange(a, b); ()
      } fn main = () -> i32 {
-       let a = heap.new 7; let b = heap.new 35; swap a b;
-       if a.read () != 35 { return -1; } b.read ()
+       let a = heap.new(7); let b = heap.new(35); swap(a, b);
+       if a.read() != 35 { return -1; } b.read()
      }", .ok (7,2)),
-    ("fn change = n: mut i32 -> i32 { n = 32; n } fn main = () -> i32 { let n = 10; add n (change n) }",
+    ("fn change = n: mut i32 -> i32 { n = 32; n } fn main = () -> i32 { let n = 10; add(n, change(n)) }",
       .ok (42,0)),
-    ("fn sum = n: i32 -> i32 { if n == 0 { return 0; } add n (sum (sub n 1)) } fn main = () -> i32 { sum 9 }",
+    ("fn sum = n: i32 -> i32 { if n == 0 { return 0; } add(n, sum(sub(n, 1))) } fn main = () -> i32 { sum(9) }",
       .ok (45,0)),
-    ("fn main = () -> i32 { let a = -7; add (a / 3) (a % 3) }",
+    ("fn main = () -> i32 { let a = -7; add(a / 3, a % 3) }",
       .ok (-3,0)),
-    ("fn main = () -> i32 { let a: i8 = -128; let b: i8 = -1; if wrapping_add a b == 127 { return 42; } 0 }",
+    ("fn main = () -> i32 { let a: i8 = -128; let b: i8 = -1; if wrapping_add(a, b) == 127 { return 42; } 0 }",
       .ok (42,0)),
-    ("fn main = () -> i32 { let n: u8 = 250; if saturating_add n 7 == 255 { return 42; } 0 }",
+    ("fn main = () -> i32 { let n: u8 = 250; if saturating_add(n, 7) == 255 { return 42; } 0 }",
       .ok (42,0)),
-    ("fn main = () -> i32 { let x: u32 = 4294967295; mul x x; 0 }",
+    ("fn main = () -> i32 { let x: u32 = 4294967295; mul(x, x); 0 }",
       .error "OVERFLOW"),
     ("fn main = () -> i32 { let x: i32 = -2147483648; x / (-1) }",
       .error "OVERFLOW"),
@@ -251,46 +252,46 @@ def main (args : List String) : IO Unit := do
     -- 64 位边界上验证相同比特的不同解释、加法回绕和必须在计算前拦截的溢出。
     ("fn main = () -> i32 {
        let x: u64 = 18446744073709551615;
-       let c = as_overflow i64 x;
+       let c = as_overflow(i64, x);
        if c.overflow { if c.value == -1 { return 42; } } 0
      }",
       .ok (42,0)),
     ("fn main = () -> i32 {
        let x: i64 = -9223372036854775808;
-       let s = add_overflow x (-1);
+       let s = add_overflow(x, -1);
        if s.overflow { if s.value == 9223372036854775807 { return 42; } } 0
      }",
       .ok (42,0)),
     ("fn main = () -> i32 {
        let x: u64 = 18446744073709551615;
-       if saturating_add x 1 == x { if wrapping_add x 1 == 0 { return 42; } } 0
+       if saturating_add(x, 1) == x { if wrapping_add(x, 1) == 0 { return 42; } } 0
      }",
       .ok (42,0)),
-    ("fn main = () -> i32 { let x: u64 = 18446744073709551615; mul x 2; 0 }",
+    ("fn main = () -> i32 { let x: u64 = 18446744073709551615; mul(x, 2); 0 }",
       .error "OVERFLOW"),
-    ("fn main = () -> i32 { let x: i64 = -9223372036854775808; div x (-1); 0 }",
+    ("fn main = () -> i32 { let x: i64 = -9223372036854775808; div(x, -1); 0 }",
       .error "OVERFLOW"),
     -- 清理子对象不回退 Arena 游标，第三次分配走 Err，并跳出循环。
     ("import std.memory.arena; fn main = () -> i32 {
-       let pool = arena.try_new 8;
+       let pool = arena.try_new(8);
        match pool {
-         Ok p => {
+         Ok(p) => {
            let i = 0;
            while i < 3 {
-             let r = p.try_new i;
-             match r { Ok x => { i = add i 1; } Err _ => { return i; } }
+             let r = p.try_new(i);
+             match r { Ok(x) => { i = add(i, 1); } Err(_) => { return i; } }
            }
            return 0;
          }
-         Err _ => { return -1; }
+         Err(_) => { return -1; }
        }
      }",
       .ok (2,3)),
     -- 不解构递归 Owned，校验清理 head 时也释放 tail。
-    ("import std.core.option; struct Node { value: i32, next: Option (Owned Node) }
+    ("import std.core.option; struct Node { value: i32, next: Option(Owned(Node)) }
      fn main = () -> i32 {
-       let a = Node 7 None; let tail = heap.new a;
-       let b = Node 35 (Some tail); let head = heap.new b;
+       let a = Node(7, None); let tail = heap.new(a);
+       let b = Node(35, Some(tail)); let head = heap.new(b);
        42
      }",
       .ok (42,2)),
@@ -298,15 +299,15 @@ def main (args : List String) : IO Unit := do
     ("struct Point { x: i32 }
       impl Copy for Point {}
       fn change = p: mut Point -> i32 { p.x = 35; p.x }
-      fn combine = (p: Point, y: i32) -> i32 { add p.x y }
-      fn main = () -> i32 { let p = Point 7; combine p (change p) }",
+      fn combine = (p: Point, y: i32) -> i32 { add(p.x, y) }
+      fn main = () -> i32 { let p = Point(7); combine(p, change(p)) }",
       .ok (42,0)),
-    ("fn plus = a: i32 -> x: i32 -> i32 { add a x }
-      fn wrap = f: (i32 -> i32) -> x: i32 -> i32 { add 1 (f x) }
+    ("fn plus = a: i32 -> x: i32 -> i32 { add(a, x) }
+      fn wrap = f: (i32 -> i32) -> x: i32 -> i32 { add(1, f(x)) }
       fn main = () -> i32 {
-        let f = plus 10; let i = 0;
-        while i < 22 { f = wrap f; i = add i 1; }
-        f 10
+        let f = plus(10); let i = 0;
+        while i < 22 { f = wrap(f); i = add(i, 1); }
+        f(10)
       }",
       .ok (42,0))]
   IO.FS.withTempDir fun dir => do

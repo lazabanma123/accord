@@ -1,13 +1,13 @@
 import std.core.release;
 
-struct Packet { payload: Owned i32 }
+struct Packet { payload: Owned(i32) }
 
 impl Release for Packet {
     fn release = self: Packet -> () { () }
 }
 
 fn main = () -> i32 {
-    let p = Packet (heap.new 42);
-    release p;
+    let p = Packet(heap.new(42));
+    release(p);
     0
 }

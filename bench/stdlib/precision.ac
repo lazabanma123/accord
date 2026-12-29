@@ -1,5 +1,5 @@
 import std.numeric.num;
 
-pub fn round32 = x: f64 -> f64 { num.round_f32 x }
+pub fn round32 = x: f64 -> f64 { num.round_f32(x) }
 
-pub fn real = n: i32 -> f64 { num.from_i32 n }
+pub fn real = n: i32 -> f64 { num.from_i32(n) }

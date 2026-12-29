@@ -1,17 +1,17 @@
 import std.memory.arena;
 import std.collections.vec;
 
-fn bad = v: mut Vec (Owned i32) -> () {
-    let r = arena.try_new 16;
+fn bad = v: mut Vec(Owned(i32)) -> () {
+    let r = arena.try_new(16);
     match r {
-        Ok a => {
-            let o = a.try_new 42;
+        Ok(a) => {
+            let o = a.try_new(42);
             match o {
-                Ok x => { let result = vec.try_push v x; }
-                Err _ => {}
+                Ok(x) => { let result = vec.try_push(v, x); }
+                Err(_) => {}
             }
         }
-        Err _ => {}
+        Err(_) => {}
     }
     ()
 }

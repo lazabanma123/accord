@@ -25,24 +25,24 @@ import std.core.result;
 
 struct Row { a: i32, b: i32, c: i32, d: i32, e: i32 }
 impl Copy for Row {}
-fn choose = (n: i32, ok: Bool) -> Result Row i32 {
+fn choose = (n: i32, ok: Bool) -> Result(Row, i32) {
     if ok {
-        let r = Row 1 2 3 4 n;
-        return Ok r;
+        let r = Row(1, 2, 3, 4, n);
+        return Ok(r);
     }
-    return Err 7;
+    return Err(7);
 }
 fn main = () -> i32 {
-    let result = choose 35 true;
+    let result = choose(35, true);
     match result {
-        Ok r => {
-            let failed = choose 99 false;
+        Ok(r) => {
+            let failed = choose(99, false);
             match failed {
-                Ok _ => { return -2; }
-                Err e => { return r.e + e; }
+                Ok(_) => { return -2; }
+                Err(e) => { return r.e + e; }
             }
         }
-        Err _ => { return -1; }
+        Err(_) => { return -1; }
     }
 }
 "#
@@ -52,20 +52,20 @@ private def writeback := r#"
 import std.core.result;
 struct Row { a: i32, b: i32, c: i32, d: i32, e: i32 }
 impl Copy for Row {}
-fn adjust = r: mut Row -> Result Row i32 {
+fn adjust = r: mut Row -> Result(Row, i32) {
     r.e = r.e + 1;
-    return Ok r;
+    return Ok(r);
 }
 fn main = () -> i32 {
-    let x = Row 1 2 3 4 20;
-    let answer = adjust x;
+    let x = Row(1, 2, 3, 4, 20);
+    let answer = adjust(x);
     match answer {
-        Ok saved => {
+        Ok(saved) => {
             if x.e != 21 { return -2; }
             x.e = x.e + 1;
             return saved.e + x.e - 1;
         }
-        Err _ => { return -1; }
+        Err(_) => { return -1; }
     }
 }
 "#
@@ -73,15 +73,15 @@ fn main = () -> i32 {
 -- Owned 走独立资源端口，交出 ac_cell 的责任。
 private def owned := r#"
 import std.core.result;
-fn make = n: i32 -> Result (Owned i32) i32 {
-    let value = heap.new n;
-    return Ok value;
+fn make = n: i32 -> Result(Owned(i32), i32) {
+    let value = heap.new(n);
+    return Ok(value);
 }
 fn main = () -> i32 {
-    let x = make 42;
+    let x = make(42);
     match x {
-        Ok v => { return v.read (); }
-        Err _ => { return -1; }
+        Ok(v) => { return v.read(); }
+        Err(_) => { return -1; }
     }
 }
 "#
@@ -117,8 +117,8 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError "Tests/Checks/CheckTransfers.lean [--msvc]")
   let ok ← check tool row 0
   let update ← check tool writeback 0
-  let cleanup ← check tool (row.replace "let r = Row 1 2 3 4 n;"
-    "let hold = heap.new n; let r = Row 1 2 3 4 (hold.read ());") 1
+  let cleanup ← check tool (row.replace "let r = Row(1, 2, 3, 4, n);"
+    "let hold = heap.new(n); let r = Row(1, 2, 3, 4, hold.read());") 1
   let resource ← check tool owned 1
   let [before,_] := ok.splitOn "result[0] = " | throw (IO.userError "找不到 Result 标记")
   unless before.contains "ac_pack(5," && !(before.contains " = ac_copy(v") && moved ok do

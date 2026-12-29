@@ -37,52 +37,52 @@ private def pack (text : String) : String := Id.run do
   for i in [:bytes.size:8] do
     let chunk := bytes.extract i (i+8)
     let n := chunk.data.foldr (fun b acc => 256 * acc + b.toNat) 0
-    src := src ++ s!"    if writeBytes input {n} {chunk.size}" ++ " == false { return -1; }\n"
+    src := src ++ s!"    if writeBytes(input, {n}, {chunk.size})" ++ " == false { return -1; }\n"
   return src
 
 private def header := r#"
 import std.numeric.float;
 
-fn writeBytes = (input: mut Vec u8, data: u64, count: usize) -> Bool {
+fn writeBytes = (input: mut Vec(u8), data: u64, count: usize) -> Bool {
     let word = data;
     let i: usize = 0;
     while i < count {
-        let c = as_overflow u8 (word & 255);
-        let status = vec.try_push input c.value;
-        match status { Ok _ => {} Err _ => { return false; } }
+        let c = as_overflow(u8, word & 255);
+        let status = vec.try_push(input, c.value);
+        match status { Ok(_) => {} Err(_) => { return false; } }
         word = word >> 8;
         i = i + 1;
     }
     true
 }
 
-fn checkRow = (input: ref Vec u8, out: mut Vec u8, start: usize, stop: usize, limit: usize, bits: u64) -> Bool {
-    let before = vec.len out;
-    let parsed = float.parse input start stop;
+fn checkRow = (input: ref Vec(u8), out: mut Vec(u8), start: usize, stop: usize, limit: usize, bits: u64) -> Bool {
+    let before = vec.len(out);
+    let parsed = float.parse(input, start, stop);
     match parsed {
         None => { return bits == 0xffffffffffffffff; }
-        Some number => {
-            if f64_to_bits number != bits { return false; }
-            let result = float.format6 out number;
+        Some(number) => {
+            if f64_to_bits(number) != bits { return false; }
+            let result = float.format6(out, number);
             match result {
-                Err e => {
+                Err(e) => {
                     if limit != stop { return false; }
-                    if vec.len out != before { return false; }
+                    if vec.len(out) != before { return false; }
                     match e { InvalidLayout => { return true; } OutOfMemory => { return false; } }
                 }
-                Ok _ => {
+                Ok(_) => {
                     if limit == stop { return false; }
-                    if (vec.len out) - before != limit - stop { return false; }
+                    if (vec.len(out)) - before != limit - stop { return false; }
                     let i = stop;
                     while i < limit {
-                        let wanted = vec.get input i;
-                        let actual = vec.get out (before + (i - stop));
+                        let wanted = vec.get(input, i);
+                        let actual = vec.get(out, before + (i - stop));
                         match wanted {
                             None => { return false; }
-                            Some a => {
+                            Some(a) => {
                                 match actual {
                                     None => { return false; }
-                                    Some b => { if a != b { return false; } }
+                                    Some(b) => { if a != b { return false; } }
                                 }
                             }
                         }
@@ -95,11 +95,11 @@ fn checkRow = (input: ref Vec u8, out: mut Vec u8, start: usize, stop: usize, li
     }
 }
 
-fn run = (input: mut Vec u8, out: mut Vec u8) -> i32 {
-    let outside = float.parse input 0 1;
-    match outside { None => {} Some _ => { return -2; } }
-    let invalid = float.parse input 1 0;
-    match invalid { None => {} Some _ => { return -3; } }
+fn run = (input: mut Vec(u8), out: mut Vec(u8)) -> i32 {
+    let outside = float.parse(input, 0, 1);
+    match outside { None => {} Some(_) => { return -2; } }
+    let invalid = float.parse(input, 1, 0);
+    match invalid { None => {} Some(_) => { return -3; } }
 "#
 
 private def footer := r#"
@@ -107,14 +107,14 @@ private def footer := r#"
 }
 
 fn main = () -> i32 {
-    let a = vec.try_new u8 1024;
+    let a = vec.try_new(u8, 1024);
     match a {
-        Err _ => { return -4; }
-        Ok input => {
-            let b = vec.try_new u8 256;
+        Err(_) => { return -4; }
+        Ok(input) => {
+            let b = vec.try_new(u8, 256);
             match b {
-                Err _ => { return -5; }
-                Ok out => { return run input out; }
+                Err(_) => { return -5; }
+                Ok(out) => { return run(input, out); }
             }
         }
     }
@@ -133,7 +133,7 @@ def main : IO Unit := do
     let stop := start + text.utf8ByteSize
     let limit := stop + (formatted.getD "").utf8ByteSize
     src := src ++ pack (text ++ formatted.getD "")
-    src := src ++ s!"    if checkRow input out {start} {stop} {limit} {bits.getD 0xffffffffffffffff}" ++
+    src := src ++ s!"    if checkRow(input, out, {start}, {stop}, {limit}, {bits.getD 0xffffffffffffffff})" ++
       " == false { return " ++ toString (i+100) ++ "; }\n"
     start := limit
   let program ← IO.ofExcept (checkProgram (src ++ footer))

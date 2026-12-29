@@ -1,6 +1,6 @@
 import std.lang.reflect;
 
-struct OwnedPoint { x: Owned i32 }
-derive! Copy OwnedPoint;
+struct OwnedPoint { x: Owned(i32) }
+derive!(Copy, OwnedPoint);
 
 fn main = () -> i32 { 0 }

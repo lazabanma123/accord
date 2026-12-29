@@ -53,7 +53,7 @@ def fixture (slots : List Nat) : IO Accord.Context := do
 
 def source (n : Nat) (shortScope : Bool) : String :=
   let lines := (List.range n).map fun i =>
-    let line := s!"let x{i} = heap.new 7;"
+    let line := s!"let x{i} = heap.new(7);"
     if shortScope then "{ " ++ line ++ " }" else line
   "fn main = () -> i32 {\n" ++ String.intercalate "\n" lines ++ "\n0\n}\n"
 

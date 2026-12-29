@@ -22,7 +22,7 @@ $inputs = Import-Csv -LiteralPath "$PSScriptRoot/inputs.csv"
 $modules = [ordered]@{'mini-http'='text.ac'; 'audio-dsp'='precision.ac'}
 $utf8 = [Text.UTF8Encoding]::new($false,$true)
 
-# 保持项目调用结构，只替换辅助模块。两边都迁移旧导入。
+# 两边使用同一批括号调用源码。先验证摘要，再迁移旧导入和替换辅助模块。
 function Copy-ProjectSources($Project, $Variant, $Dir) {
     $null = New-Item -ItemType Directory -Path "$Dir/src"
     foreach ($item in $inputs) {
@@ -30,7 +30,11 @@ function Copy-ProjectSources($Project, $Variant, $Dir) {
         if ($name -ne $Project) { continue }
         $target = "$Dir/$path"
         Copy-Item -LiteralPath "$Projects/$batch/$name/$path" -Destination $target
-        if ((Get-FileHash -LiteralPath $target).Hash -cne $item.sha256) {
+        $hash = (Get-FileHash -LiteralPath $target).Hash
+        if ($hash -cne $item.callsSha256) {
+            if ($hash -ceq $item.sha256) {
+                throw "旧版调用语法，请将 -Projects 指向括号调用副本。见 bench/stdlib/README.md ($($item.path))"
+            }
             throw "G4 输入与基线不符 $($item.path)"
         }
         if (!$path.EndsWith('.ac')) { continue }

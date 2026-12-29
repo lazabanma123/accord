@@ -1,0 +1,444 @@
+import Accord.Frontend.Integer
+import Accord.Frontend.Decimal
+
+/-! 新 L1 顺序子集。保留位置，以便在执行前报告名字、类型与所有权错误。 -/
+namespace Accord
+
+/-- 纯字符串入口仍不访问文件系统。文件入口额外保留前缀和正文各自的位置。 -/
+structure SourceUnit where
+  body : String
+  file : String := ""
+  header : Option (String × String) := none
+  deriving BEq
+
+structure SourceText extends SourceUnit where
+  /-- 依赖在使用者之前，每个本地模块只出现一次。 -/
+  modules : Array (String × SourceUnit) := #[]
+  deriving BEq
+
+instance : Coe String SourceText where
+  coe body := {body}
+
+structure Token where
+  text : String
+  line : Nat
+  col : Nat
+  file : String := ""
+  deriving Inhabited, Repr
+
+def Token.location (t : Token) : String :=
+  let pos := s!"{t.line}:{t.col}"
+  if t.file.isEmpty then pos else t.file ++ ":" ++ pos
+
+def Token.error (atToken : Token) (msg : String) : String :=
+  s!"{atToken.location}: {msg}"
+
+-- match 的目标类型已确定。允许模式沿用变体的源码名，内部仍保存唯一的声明名。
+def Token.matchesVariant (decl tag : Token) : Bool :=
+  decl.text == tag.text || decl.text.startsWith (tag.text ++ "#mod#")
+
+namespace Parse
+
+def first (c : Char) := c.isAlpha || c == '_'
+def ident (c : Char) := first c || c.isDigit
+
+-- 保留 token 的原始拼写和列号。负号和目标位宽仍由表达式与类型检查处理。
+def nat? (s : String) : Option Nat := do
+  unless s.startsWith "0x" || s.startsWith "0X" do return ← s.toNat?
+  let digits := s.drop 2
+  guard (!digits.isEmpty)
+  let mut n := 0
+  for c in digits do
+    guard c.isHexDigit
+    let d := if c.isDigit then c.toNat - '0'.toNat else c.toLower.toNat - 'a'.toNat + 10
+    n := n * 16 + d
+  return n
+
+private def lexFile (src file : String) : Except String (Array Token) := do
+  let mut out : Array Token := #[]
+  let mut line := 0
+  for s in src.splitOn "\n" do
+    line := line + 1
+    let chars := s.toList.toArray
+    let mut i := 0
+    while i < chars.size do
+      let c := chars[i]!
+      let start := i
+      i := i + 1
+      if c.isWhitespace then continue
+      let pair := String.ofList [c,chars[i]?.getD ' ']
+      if pair == "//" then break
+      if c == '"' then
+        -- 先保留带引号的完整词元，避免注释、分隔符和宏处理观察到字面量内部。
+        let mut closed := false
+        while i < chars.size do
+          let d := chars[i]!
+          i := i + 1
+          if d == '"' then
+            closed := true
+            break
+          if d == '\\' then
+            unless chars[i]?.any (fun e => ['n','t','r','0','"','\\'].contains e) do
+              throw ((Token.mk "" line i file).error "STRING_ESCAPE: 未知或未完成的转义")
+            i := i + 1
+        unless closed do throw ((Token.mk "" line (start+1) file).error "STRING: 字符串缺少结束引号")
+      else if pair == "0x" || pair == "0X" then
+        i := i + 1
+        while i < chars.size && chars[i]!.isHexDigit do i := i + 1
+        if i == start + 2 || chars[i]?.any ident then
+          throw ((Token.mk "" line (start+1) file).error "HEX: 十六进制字面量需要 0-9、a-f 或 A-F")
+      else if first c then
+        while i < chars.size && ident chars[i]! do i := i + 1
+      else if c.isDigit then
+        while i < chars.size && chars[i]!.isDigit do i := i + 1
+        if chars[i]? == some '.' && chars[i+1]?.any Char.isDigit then
+          i := i+1
+          while i < chars.size && chars[i]!.isDigit do i := i+1
+        if chars[i]?.any (fun d => d == 'e' || d == 'E') then
+          i := i+1
+          if chars[i]?.any (fun d => d == '+' || d == '-') then i := i+1
+          unless chars[i]?.any Char.isDigit do
+            throw ((Token.mk "" line (start+1) file).error "FLOAT: 指数需要十进制数字")
+          while i < chars.size && chars[i]!.isDigit do i := i+1
+      else if ["&&","->","=>","==","!=","<=",">=","<<",">>"].contains pair then
+        i := i + 1
+      else if pair == "||" || !"(){}:;,.+-*/%=<>!#\"&|^".toList.contains c then
+        throw ((Token.mk "" line (start+1) file).error s!"无法识别字符 {c}")
+      -- parent!(x) 是签名标注，保留括号并让标记穿过 L2。
+      if c == '(' && out.size ≥ 2 && out.back!.text == "!" && out[out.size-2]!.text == "parent" then
+        let site := out[out.size-2]!
+        out := out.pop.pop.push {site with text := "#parent"}
+      out := out.push ⟨String.ofList (chars.extract start i).toList,line,start+1,file⟩
+  return out.push ⟨"<eof>",line+1,1,file⟩
+
+def lex (src : String) := lexFile src ""
+
+def lexSource (src : SourceUnit) : Except String (Array Token) := do
+  let some (file,header) := src.header | return ← lexFile src.body src.file
+  let before ← lexFile header file
+  return before.pop ++ (← lexFile src.body src.file)
+
+end Parse
+
+-- 类型名字来自标准库。只接受预置的一元存储别名，用户源码不能据此声明平台原语。
+def Stdlib.cellName : String := Id.run do
+  let .ok ts := Parse.lex (include_str "../../stdlib/core/prelude.ac") | return ""
+  let ["let",n,"(",t,")","=","Cell","(",u,")",";","<eof>"] := ts.toList.map Token.text | return ""
+  return if t == u then n else ""
+
+#guard !Stdlib.cellName.isEmpty
+
+-- 模块身份始终包含目录。只有库内限定函数名和既有诊断码使用文件名。
+def Stdlib.stem (path : String) : String := (path.splitOn ".").getLast!
+
+inductive Expr where
+  | num (t : Token) (n : Int)
+  | str (t : Token) (text : String)
+  | real (t : Token) (bits : UInt64)
+  | bool (t : Token) (b : Bool)
+  | var (t : Token)
+  | alloc (t : Token) (init : Expr)
+  | clone (x : Token)
+  | call (t : Token) (args : Array Expr)
+  | field (obj key : Token)
+  | unit
+  | read (t : Token)
+  | binary (op : Token) (a b : Expr)
+  deriving Inhabited, Repr
+
+def Expr.storageRequest? : Expr → Option (Expr × Expr)
+  | .call k #[_,size,alignment] => if k.text == "#slice" then some (size,alignment) else none
+  | .call k #[size,alignment] => if k.text == "#storage" then some (size,alignment) else none
+  | _ => none
+
+-- 一元负号在语法树中补了一个左操作数。它不决定右侧的类型。
+def Expr.unaryZero : Expr → Bool
+  | .num t 0 => t.text == "#unaryZero"
+  | _ => false
+
+inductive Ty where
+  | integer (kind : IntKind)
+  | f64 | str
+  | fixedArray (kind : IntKind) (length : Nat)
+  | overflow (kind : IntKind)
+  | bool | cell (payload : Ty) | storage | unit
+  | handle (name release : String)
+  | named (name : String)
+  | applied (ctor : String) (args : List Ty)
+  | arrow (params : List Ty) (result : Ty)
+  deriving BEq, Inhabited, Repr
+
+-- 只收录单个名字就能确定的内置类型。Owned、Array 等另有参数语法。
+def Ty.builtin? : String → Option Ty
+  | "Bool" => some .bool
+  | "Str" => some .str
+  | "f64" => some .f64
+  | "Buffer" => some .storage
+  | n => Ty.integer <$> IntKind.parse n
+
+def Ty.resource : Ty → Bool
+  | .cell .. | .storage | .handle .. => true
+  | _ => false
+
+def Ty.i32 := Ty.integer .i32
+
+-- 已知标量直接进入整槽检查。复合目标留给布局检查。
+def Ty.owned (arg : Ty) : Ty :=
+  if arg matches .integer .. | .f64 | .bool then .cell arg else .applied Stdlib.cellName [arg]
+
+@[match_pattern] def Ty.ownedI32 := Ty.cell (.integer .i32)
+
+def Ty.payload? : Ty → Option Ty
+  | .cell t => some t
+  | _ => none
+
+def Ty.byteWidth? (target : IntTarget) : Ty → Option Nat
+  | .bool | .integer .i8 | .integer .u8 => some 1
+  | .integer .i16 | .integer .u16 => some 2
+  | .integer .i32 | .integer .u32 => some 4
+  | .integer .i64 | .integer .u64 | .f64 => some 8
+  | .integer .usize => some (match target.wordSize with
+    | .bits16 => 2 | .bits32 => 4 | .bits64 => 8)
+  | _ => none
+
+def Ty.intKind? : Ty → Option IntKind
+  | .integer k => some k
+  | _ => none
+
+def Ty.fixedArray? : Ty → Option (IntKind × Nat)
+  | .fixedArray k n => some (k,n)
+  | _ => none
+
+partial def Ty.showType : Ty → String
+  | .integer k => toString k
+  | .str => "Str"
+  | .f64 => "f64"
+  | .fixedArray k n => s!"Array({k}, {n})"
+  | .overflow k => s!"Overflow({k})"
+  | .bool => "Bool"
+  | .cell a => Stdlib.cellName ++ "(" ++ a.showType ++ ")"
+  | .storage => "Buffer"
+  | .handle n _ => n
+  | .unit => "()"
+  | .named s => s
+  | .applied n args =>
+    n ++ "(" ++ String.intercalate ", " (args.map Ty.showType) ++ ")"
+  | .arrow ps r =>
+    let args := match ps with
+      | [a] => a.showType
+      | [] => "()"
+      | _ => String.intercalate ", " (ps.map Ty.showType)
+    "(" ++ args ++ " -> " ++ r.showType ++ ")"
+
+instance : ToString Ty := ⟨Ty.showType⟩
+
+inductive Stmt where
+  | unpack (ctor : Token) (names : Array Token) (src : Token)
+  | cases (p src : Token) (arms : Array (Token × Option Token × Array Stmt))
+  | propagate (p dst : Token) (expr : Expr)
+  | bindOk (p x : Token) (ty : Option Ty) (expr : Expr)
+  -- 以下交接语句只由复合值展开生成。间接拥有的后继只占一个叶位置。
+  | seal (dst : Token) (storage : Option Token) (payload : Ty) (fields : List (Token × Ty))
+  | openCell (src : Token) (payload : Ty) (fields : List (Token × Ty))
+  | mark (x : Token) (consume : Bool)
+  | vacant (x : Token) (ty : Ty)
+  | ports (xs : List Token) (resume : Bool)
+  | inactive (names : List Token)
+  | gather (t : Token) (fields : List (Token × Ty))
+  | scatter (t : Token) (args : Array Expr) (fields : List (Token × Ty)) (fill : List Token)
+  | discard (p : Token) (expr : Expr)
+  | attempt (p : Token) (init : Expr) (x : Token) (yes no : Array Stmt)
+  | bind (x : Token) (ty : Option Ty) (val : Expr)
+  | assign (x : Token) (expr : Expr)
+  | write (x : Token) (expr : Expr)
+  | ret (p : Token) (expr : Expr)
+  | jump (p : Token)
+  | scope (p : Token) (body : Array Stmt)
+  | branch (p : Token) (cond : Expr) (yes no : Array Stmt)
+  | loop (p : Token) (cond : Expr) (body : Array Stmt)
+  deriving Inhabited, Repr
+
+abbrev MatchArms := Array (Token × Option Token × Array Stmt)
+
+-- 匹配调用只求值一次。不能在这里消掉具名 Err，后续语句可能还要读取它。
+def Stmt.matchOnce (p : Token) (call : Expr) (arms : MatchArms) : Array Stmt :=
+  let src := {p with text := s!"#match{p.line}_{p.col}"}
+  #[.bind src none call, .cases p src arms]
+
+-- 默认堆和 Vec 元素共用这种形状。选择哪种分配策略仍由各自的调用方决定。
+def Stmt.directAttempt? (callee : String) (body : Array Stmt) : Option Stmt := do
+  let #[.bind dst none (.call t #[value]),.cases p src arms] := body | none
+  guard (dst.text == src.text && t.text == callee)
+  let #[(ok,some x,yes),(err,some unused,no)] := arms | none
+  guard (ok.text == "Ok" && err.text == "Err" && unused.text == "_")
+  return .attempt p value x yes no
+
+inductive Passing where
+  | value | update | shared | owned | taken
+  deriving BEq, Inhabited, Repr
+
+def Passing.heap : Passing → Bool
+  | .shared | .owned | .taken => true
+  | _ => false
+
+def Passing.exclusive : Passing → Bool
+  | .update | .owned | .taken => true
+  | _ => false
+
+structure Handle where
+  name : Token
+  release : Token
+  capability : Bool
+  deriving Inhabited, Repr
+
+structure External where
+  symbol : String
+  caps : List String
+  model : String
+  value : Int
+  modes : List Passing
+  depends : Option Nat := none
+  sync : Bool := false
+  deriving Inhabited, Repr
+
+def External.callback (e : External) := ["serial","concurrent"].contains e.model
+
+structure Clause where
+  keyword : Token
+  post : Bool
+  expr : Expr
+  deriving Inhabited, Repr
+
+structure ReleasePlan where
+  method : Token
+  fields : List Token
+  tags : List (Token × Nat)
+  deriving Inhabited, Repr
+
+-- 修饰词属于形参，不构造可存储的类型。内部生成的捕获形参没有源码声明。
+inductive Intent where
+  | byValue | readOnly | writeback
+  deriving Inhabited, Repr, BEq
+
+structure Func where
+  name : Token
+  exported : Bool
+  -- 仅由标准库导入器设置，随特化保留。函数拼写不产生模块权限。
+  library : Option String := none
+  -- 本地模块的权限跟随定义处，在特化、闭包和接口方法展开时保留。
+  modulePath : String := ""
+  libraryPrivate : Bool := false
+  -- 匿名函数提升后，首组只接收词法捕获。其类型在创建闭包的位置确定。
+  captures : Nat := 0
+  groups : List (List (Token × Ty))
+  result : Ty
+  body : Array Stmt
+  -- 聚合值展开后，保留清理方法和按形参顺序排列的内部字段名。
+  releases : List ReleasePlan := []
+  intents : List (String × Intent) := []
+  -- 需要在闭包销毁时交回的内部叶子。目标在绑定处按词法身份解析。
+  restores : List String := []
+  outputs : Option (List Ty) := none
+  widths : List Nat := []
+  constraints : List (Token × Token) := []
+  inferred : List Token := []
+  instantiatedAt : Option Token := none
+  ffi : Option External := none
+  clauses : List Clause := []
+  total : Bool := false
+  parentSource : Option Token := none
+  deriving Inhabited, Repr
+
+def Func.isRelease (f : Func) := f.name.text.startsWith "#impl[Release,"
+
+def Func.params (f : Func) := f.groups.flatten.toArray
+
+-- 只在 Release 的实现中解释这种函数体。保留限定模块解析后的归还函数身份。
+def Func.parentHandler? (f : Func) : Option Token := do
+  let #[(x,_)] := f.params | none
+  let e ← match f.body with
+    | #[.discard _ e] | #[.discard _ e,.ret _ .unit] | #[.ret _ e] => some e
+    | _ => none
+  let .call t #[.var arg] := e | none
+  let ["parent",handler] := t.text.splitOn "." | none
+  guard (x.text == arg.text)
+  return {t with text := handler}
+
+def Func.declaresType (f : Func) (name : String) :=
+  f.groups.any fun group => group.any fun (x,t) =>
+    x.text == name && (t == .named "Type" || t == .arrow [.named "Type"] (.named "Type"))
+
+def Func.needsTypes (f : Func) := !f.inferred.isEmpty || !f.constraints.isEmpty
+
+-- 仅在值参数的数据类型中查找自由类型名，不从返回值或构造器位置猜测。
+partial def Ty.inputNames : Ty → List String
+  | .named n => [n]
+  | .applied _ args => args.flatMap Ty.inputNames
+  | _ => []
+
+def Func.signature (f : Func) :=
+  f.groups.foldr (fun ps r => Ty.arrow (ps.map Prod.snd) r) f.result
+
+structure RecordDef where
+  name : Token
+  copyable : Bool
+  fields : Array (Token × Ty)
+  parameters : List Token := []
+  deriving Inhabited, Repr
+
+structure EnumDef where
+  name : Token
+  variants : Array (Token × Ty)
+  parameters : List Token := []
+  nullary : List String := []
+  deriving Inhabited, Repr
+
+structure Interface where
+  name : Token
+  methods : Array (Token × Ty)
+  intents : List (String × List Intent) := []
+  deriving Inhabited
+
+structure Implementation where
+  name : Token
+  receiver : Ty
+  methods : Array Func
+  constraints : List (Token × Token) := []
+  deriving Inhabited
+
+structure Module where
+  publicTypes : List String := []
+  libraries : List String := []
+  privateFields : List (String × String) := []
+  privateClone : List String := []
+  handles : Array Handle := #[]
+  layouts : Array (String × Nat × Nat) := #[]
+  interfaces : Array Interface := #[]
+  implementations : Array Implementation := #[]
+  enums : Array EnumDef := #[]
+  target : IntTarget := {}
+  funcs : Array Func := #[]
+  records : Array RecordDef := #[]
+  deriving Inhabited
+
+-- 本地模块键带源码标识符不能包含的前缀，避免与同名标准库互相授权。
+def Module.localKey (path : String) := "#" ++ path
+
+def Module.opaqueOwner? (m : Module) (n : String) : Option String :=
+  (m.privateFields.find? fun (ty,key) =>
+    key.startsWith "#" && (n == ty || n.startsWith (ty ++ "["))).map Prod.snd
+
+def Module.hiddenFields (m : Module) (f : Func) :=
+  let owner := f.library.getD (localKey f.modulePath)
+  m.privateFields.filter fun (_,lib) => owner != lib
+
+def requireFields (hidden : List (String × String)) (x : Token) (n : String) :
+    Except String Unit := do
+  for (ty,lib) in hidden do
+    if n == ty || n.startsWith (ty ++ "[") then
+      if lib.startsWith "#" then
+        let name := (ty.splitOn "#").headD ty
+        throw (x.error s!"PRIVATE: 只能在定义模块内构造、访问字段或克隆不透明类型 {name}")
+      throw (x.error s!"{(Stdlib.stem lib).toUpper}_PRIVATE: 请通过 std.{lib} 操作 {ty}")
+
+end Accord

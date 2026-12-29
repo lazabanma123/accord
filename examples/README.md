@@ -11,23 +11,25 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 [只用现有原语能写到哪一步](primitives/README.md) · 强弱句柄、标记清扫、对象池、动态借用、暂停恢复与单槽交错反例。
 
+[括号调用](calls.ac)用两次 `tick(n)` 检验实参的求值顺序，再组合部分应用、匿名函数和连续方法调用，结果为 42。
+
 ## 标准库
 
 运行 `lake exe accord --allow Audio --trace examples/release.ac` 查看[自动清理](release.ac)。结果为 42，替换和退出时各调用一次 `release`，仅第二次执行 `handoff`。[手动清理](invalid/release-manual.ac)应报 `RELEASE`。
 
 [派生](derive.ac)自动生成 Copy 和 Eq。[反射](reflect.ac)在 L2 用 Vec 保存字段并生成访问函数。[静态方法复用](oop.ac)演示子类型覆盖和父类型转发。三个程序都返回 42。[不可复制的字段](invalid/derive-owned.ac)和[生成的二次移交](invalid/reflect-moved.ac)应分别报 `COPY` 和 `MOVED`。
 
-[条件接口](interfaces.ac)通过 `std.core.eq` 比较可复制的整数对，返回 42。[堆对象对](invalid/copy-required.ac)可以移交，传入需要 `Copy T` 的函数则会报错。
+[条件接口](interfaces.ac)通过 `std.core.eq` 比较可复制的整数对，返回 42。[堆对象对](invalid/copy-required.ac)可以移交，传入带 `restrict!(Copy, T)` 约束的函数则会报错。
 
 [引入两个模块](stdlib.ac)后，用 `exchange` 移交对象，再用 `checked_add` 计算并匹配结果。程序返回 42。[重复独占](invalid/stdlib-alias.ac)在调用处报 `ALIAS`。
 
-[泛型 Result](result.ac) 成功时返回 42。把 `update a false` 改成 `update a true`，失败时从 `Err` 的结构载荷取回原对象，读到 7。两条路径都能在 `--heap-limit 1` 下运行。
+[泛型 Result](result.ac) 成功时返回 42。把 `update(a, false)` 改成 `update(a, true)`，失败时从 `Err` 的结构载荷取回原对象，读到 7。两条路径都能在 `--heap-limit 1` 下运行。
 
-[逐项取得成功值](try-bind.ac) 用 `let x = source |?;` 组合四个缓冲区。`--heap-limit 0` 至 `--heap-limit 3` 分别在第一至第四次申请时失败，均返回 -1。配额为 4 时返回 42。
+[逐项取得成功值](try-bind.ac) 用 `let x = source.try!();` 组合四个缓冲区。`--heap-limit 0` 至 `--heap-limit 3` 分别在第一至第四次申请时失败，均返回 -1。配额为 4 时返回 42。
 
 [分配 Point](allocator.ac) 通过 `std.memory.owned` 申请并移交一个对象。用 `--heap-limit 1` 返回 42，改用 `--heap-limit 0` 返回 -1。[初始化后复用旧名](invalid/allocator-moved.ac) 在检查时报告 `MOVED`。
 
-[嵌套资源](owned-audio.ac) 用两个槽运行返回 42，一个槽时返回 -1。[旧名反例](invalid/owned-moved.ac) 在打包后读取原值，报告 `MOVED`。[单链表](owned-list.ac) 在循环里创建三层所有权，再逐层解构求和。将末行 `sum head` 替换成 `42`，可以用 `--trace` 查看整棵树的清理顺序。
+[嵌套资源](owned-audio.ac) 用两个槽运行返回 42，一个槽时返回 -1。[旧名反例](invalid/owned-moved.ac) 在打包后读取原值，报告 `MOVED`。[单链表](owned-list.ac) 在循环里创建三层所有权，再逐层解构求和。将末行 `sum(head)` 替换成 `42`，可以用 `--trace` 查看整棵树的清理顺序。
 
 ## 动态向量
 
@@ -67,7 +69,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 函数调用
 
-[直接调用](bump.ac)把 `Owned i32` 交给函数，显式返回后写回原绑定。[自动归还与共享读取](resource-calls.ac)展示如何在函数内替换堆对象，并在后续调用中重复传入同一只读实参。运行方式见[解释器的函数约定](../docs/language/README.md#直接调用与自动归还)。
+[直接调用](bump.ac)把 `Owned(i32)` 交给函数，显式返回后写回原绑定。[自动归还与共享读取](resource-calls.ac)展示如何在函数内替换堆对象，并在后续调用中重复传入同一只读实参。运行方式见[解释器的函数约定](../docs/language/README.md#直接调用与自动归还)。
 
 ## 复合数据
 
@@ -83,7 +85,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 [目录前缀](modules/src/default.ach)中的模块宏为[主文件](modules/src/main.ac)提供带正数前提的 `square`。从仓库根目录运行 `lake exe accord --trace examples/modules/src/main.ac` 看到调用和返回，结果为 36。详见[目录源码前缀](../docs/language/README.md#目录源码前缀)。
 
-[类型函数与查询](type-flow.ac)根据 `Copy` 选择 `T` 或 `Owned T`，并从后一个实参确定 `None` 的类型，返回 42。[歧义反例](invalid/ambiguous-type.ac)的两个类型参数选择都满足条件，必须报 `AMBIGUOUS`。
+[类型函数与查询](type-flow.ac)根据 `Copy` 选择 `T` 或 `Owned(T)`，并从后一个实参确定 `None` 的类型，返回 42。[歧义反例](invalid/ambiguous-type.ac)的两个类型参数选择都满足条件，必须报 `AMBIGUOUS`。
 
 其他编译期示例包括[接口特化](specialize.ac)、[同布局的两个映射](hkt.ac)、[声明生成](generated.ac)和[按需编译期求值](staging.ac)。
 
@@ -105,7 +107,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 逻辑契约
 
-[泛型约束](contract.ac)使用 `std.lang.contract`，`checked_id 42` 返回 42。[传入零的反例](invalid/contract.ac)在 `i32` 特化完成后因违反入口条件被拒绝。自定义模板见[解释器说明](../docs/language/README.md#自定义约束)。
+[泛型约束](contract.ac)使用 `std.lang.contract`，`checked_id(42)` 返回 42。[传入零的反例](invalid/contract.ac)在 `i32` 特化完成后因违反入口条件被拒绝。自定义模板见[解释器说明](../docs/language/README.md#自定义约束)。
 
 检查器接受 [clamp 的三个出口](clamp.ac)，并拒绝[错误的严格下界](invalid/clamp.ac)。[正数谓词](positive.ac)同时用于运行时分支和编译期契约。可在仓库根目录运行 `lake env lean --run Main.lean --trace examples/positive.ac` 查看调用与清理。
 

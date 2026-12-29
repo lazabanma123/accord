@@ -33,11 +33,11 @@ private def checks (src : String) : Check Unit := do
   reject (← Stage.prepare (src.replace "b.read" "a.read")) edited "MOVED"
   discard (run start edited 1 1 42)
 
-  let point := "struct Pair { a: i32, b: i32 }\nfn main = () -> i32 { let p = Pair 40 2; p.a }"
+  let point := "struct Pair { a: i32, b: i32 }\nfn main = () -> i32 { let p = Pair(40, 2); p.a }"
   let layout ← run (← Stage.prepare point) .empty 0 1 40
   discard (run (← Stage.prepare (point.replace "a: i32, b" "b: i32, a")) layout 0 1 2)
 
-  let touch := "fn touch = x: i32 -> () { () }\nfn main = () -> i32 { let n = 41; touch n; n }"
+  let touch := "fn touch = x: i32 -> () { () }\nfn main = () -> i32 { let n = 41; touch(n); n }"
   let read ← run (← implicitParam touch) .empty 0 2 41
   let write := touch.replace "{ () }" "{ x = x + 1; () }"
   discard (run (← implicitParam write) read 0 2 42)
@@ -60,8 +60,8 @@ private def checks (src : String) : Check Unit := do
 
   -- 仅改变 total 谓词，必须重新核对仍能复用的调用方。
   let contract := "import std.lang.contract; total fn positive = n: i32 -> Bool { n > 0 }
-    fn use = n: i32 -> i32 requires! (positive n) { n }
-    fn main = () -> i32 { use 1 }"
+    fn use = n: i32 -> i32 requires!(positive(n)) { n }
+    fn main = () -> i32 { use(1) }"
   let proven ← run (← Stage.prepare contract) .empty 0 3 1
   reject (← Stage.prepare (contract.replace "n > 0" "n > 1")) proven "use requires"
 

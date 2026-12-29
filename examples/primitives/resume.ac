@@ -1,26 +1,26 @@
 // 手工展开两处暂停点。0 表示结束，后续恢复不会再次修改载荷。
-fn step = pc: mut Owned i32 -> value: mut Owned i32 -> delta: i32 -> i32 {
-    if pc.read () == 0 {
-        pc.write 1;
-        return value.read ();
+fn step = pc: mut Owned(i32) -> value: mut Owned(i32) -> delta: i32 -> i32 {
+    if pc.read() == 0 {
+        pc.write(1);
+        return value.read();
     }
-    if pc.read () == 1 {
-        value.write ((value.read ()) + delta);
-        pc.write 2;
-        return value.read ();
+    if pc.read() == 1 {
+        value.write(value.read() + delta);
+        pc.write(2);
+        return value.read();
     }
     0
 }
 
 fn main = () -> i32 {
-    let pc = heap.new 0;
-    let data = heap.new 7;
+    let pc = heap.new(0);
+    let data = heap.new(7);
     {
-        let resume = step pc data;
-        if resume 0 != 7 { return -1; }
-        if resume 35 != 42 { return -2; }
-        if resume 1 != 0 { return -3; }
+        let resume = step(pc, data);
+        if resume(0) != 7 { return -1; }
+        if resume(35) != 42 { return -2; }
+        if resume(1) != 0 { return -3; }
     }
-    if pc.read () != 2 { return -4; }
-    data.read ()
+    if pc.read() != 2 { return -4; }
+    data.read()
 }

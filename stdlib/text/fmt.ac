@@ -3,111 +3,111 @@ import std.collections.vec;
 // display 借读值并向 out 追加文本。整数实现与 float.format6 一样，
 // 扩容失败时保留原有内容和已成功追加的前缀。
 interface Display {
-    fn display: ref Self -> mut Vec u8 -> Result () AllocError;
+    fn display: ref Self -> mut Vec(u8) -> Result((), AllocError);
 }
 
 // 从最高位开始追加，不申请中间缓冲区。只有 scale * 10 <= value 才扩大位权。
-pub fn fmt.append_u64 = (out: mut Vec u8, value: u64) -> Result () AllocError {
+pub fn fmt.append_u64 = (out: mut Vec(u8), value: u64) -> Result((), AllocError) {
     let scale: u64 = 1;
     let threshold = value / 10;
     while scale <= threshold { scale = scale * 10; }
     let rest = value;
     while scale != 0 {
-        let digit = as_overflow u8 ((rest / scale) + 48);
-        let written = vec.try_push out digit.value |?;
+        let digit = as_overflow(u8, (rest / scale) + 48);
+        let written = vec.try_push(out, digit.value).try!();
         rest = rest % scale;
         scale = scale / 10;
     }
-    Ok ()
+    Ok(())
 }
 
-pub fn fmt.append_i64 = (out: mut Vec u8, value: i64) -> Result () AllocError {
+pub fn fmt.append_i64 = (out: mut Vec(u8), value: i64) -> Result((), AllocError) {
     if value < 0 {
-        let sign = vec.try_push out 45 |?;
+        let sign = vec.try_push(out, 45).try!();
         // 最小负数不能在 i64 内直接取反。先少算 1，转成 u64 后再补。
-        let magnitude = as_overflow u64 (0 - (value + 1));
-        return fmt.append_u64 out (magnitude.value + 1);
+        let magnitude = as_overflow(u64, 0 - (value + 1));
+        return fmt.append_u64(out, magnitude.value + 1);
     }
-    let positive = as_overflow u64 value;
-    fmt.append_u64 out positive.value
+    let positive = as_overflow(u64, value);
+    fmt.append_u64(out, positive.value)
 }
 
 impl Display for i64 {
-    fn display = value: ref i64 -> out: mut Vec u8 -> Result () AllocError {
-        fmt.append_i64 out value
+    fn display = value: ref i64 -> out: mut Vec(u8) -> Result((), AllocError) {
+        fmt.append_i64(out, value)
     }
 }
 
 impl Display for u64 {
-    fn display = value: ref u64 -> out: mut Vec u8 -> Result () AllocError {
-        fmt.append_u64 out value
+    fn display = value: ref u64 -> out: mut Vec(u8) -> Result((), AllocError) {
+        fmt.append_u64(out, value)
     }
 }
 
 // 其他标准整数按符号无损拓宽，usize 采用目标字长。
 impl Display for i8 {
-    fn display = value: ref i8 -> out: mut Vec u8 -> Result () AllocError {
-        let wide = as_overflow i64 value;
-        fmt.append_i64 out wide.value
+    fn display = value: ref i8 -> out: mut Vec(u8) -> Result((), AllocError) {
+        let wide = as_overflow(i64, value);
+        fmt.append_i64(out, wide.value)
     }
 }
 
 impl Display for i16 {
-    fn display = value: ref i16 -> out: mut Vec u8 -> Result () AllocError {
-        let wide = as_overflow i64 value;
-        fmt.append_i64 out wide.value
+    fn display = value: ref i16 -> out: mut Vec(u8) -> Result((), AllocError) {
+        let wide = as_overflow(i64, value);
+        fmt.append_i64(out, wide.value)
     }
 }
 
 impl Display for i32 {
-    fn display = value: ref i32 -> out: mut Vec u8 -> Result () AllocError {
-        let wide = as_overflow i64 value;
-        fmt.append_i64 out wide.value
+    fn display = value: ref i32 -> out: mut Vec(u8) -> Result((), AllocError) {
+        let wide = as_overflow(i64, value);
+        fmt.append_i64(out, wide.value)
     }
 }
 
 impl Display for u8 {
-    fn display = value: ref u8 -> out: mut Vec u8 -> Result () AllocError {
-        let wide = as_overflow u64 value;
-        fmt.append_u64 out wide.value
+    fn display = value: ref u8 -> out: mut Vec(u8) -> Result((), AllocError) {
+        let wide = as_overflow(u64, value);
+        fmt.append_u64(out, wide.value)
     }
 }
 
 impl Display for u16 {
-    fn display = value: ref u16 -> out: mut Vec u8 -> Result () AllocError {
-        let wide = as_overflow u64 value;
-        fmt.append_u64 out wide.value
+    fn display = value: ref u16 -> out: mut Vec(u8) -> Result((), AllocError) {
+        let wide = as_overflow(u64, value);
+        fmt.append_u64(out, wide.value)
     }
 }
 
 impl Display for u32 {
-    fn display = value: ref u32 -> out: mut Vec u8 -> Result () AllocError {
-        let wide = as_overflow u64 value;
-        fmt.append_u64 out wide.value
+    fn display = value: ref u32 -> out: mut Vec(u8) -> Result((), AllocError) {
+        let wide = as_overflow(u64, value);
+        fmt.append_u64(out, wide.value)
     }
 }
 
 impl Display for usize {
-    fn display = value: ref usize -> out: mut Vec u8 -> Result () AllocError {
-        let wide = as_overflow u64 value;
-        fmt.append_u64 out wide.value
+    fn display = value: ref usize -> out: mut Vec(u8) -> Result((), AllocError) {
+        let wide = as_overflow(u64, value);
+        fmt.append_u64(out, wide.value)
     }
 }
 
 // [start, stop) 必须是非空的 ASCII 数字串。允许前导零，不接受符号、空白或后缀。
-pub fn fmt.parse_u64 = (bytes: ref Vec u8, start: usize, stop: usize) -> Option u64 {
+pub fn fmt.parse_u64 = (bytes: ref Vec(u8), start: usize, stop: usize) -> Option(u64) {
     if start >= stop { return None; }
-    if stop > (vec.len bytes) { return None; }
+    if stop > vec.len(bytes) { return None; }
     let n: u64 = 0;
     let i = start;
     while i < stop {
-        let found = vec.get bytes i;
+        let found = vec.get(bytes, i);
         match found {
             None => { return None; }
-            Some c => {
+            Some(c) => {
                 if c < 48 { return None; }
                 if c > 57 { return None; }
-                let digit = as_overflow u64 (c - 48);
+                let digit = as_overflow(u64, c - 48);
                 // 先验证 n * 10 + digit 能表示，再做受检乘加。
                 if n > (0xffffffffffffffff - digit.value) / 10 { return None; }
                 n = n * 10 + digit.value;
@@ -115,33 +115,33 @@ pub fn fmt.parse_u64 = (bytes: ref Vec u8, start: usize, stop: usize) -> Option 
         }
         i = i + 1;
     }
-    Some n
+    Some(n)
 }
 
 // 有符号版本允许一个前导 + 或 -，其余字节遵守同一规则。
-pub fn fmt.parse_i64 = (bytes: ref Vec u8, start: usize, stop: usize) -> Option i64 {
+pub fn fmt.parse_i64 = (bytes: ref Vec(u8), start: usize, stop: usize) -> Option(i64) {
     if start >= stop { return None; }
     let digits = start;
     let negative = false;
-    let first = vec.get bytes start;
+    let first = vec.get(bytes, start);
     match first {
         None => { return None; }
-        Some c => {
+        Some(c) => {
             if c == 45 { negative = true; digits = digits + 1; }
             if c == 43 { digits = digits + 1; }
         }
     }
-    let parsed = fmt.parse_u64 bytes digits stop;
+    let parsed = fmt.parse_u64(bytes, digits, stop);
     match parsed {
         None => { return None; }
-        Some n => {
+        Some(n) => {
             if negative {
-                if n == 0x8000000000000000 { return Some (-9223372036854775808); }
+                if n == 0x8000000000000000 { return Some(-9223372036854775808); }
             }
-            let value = as_overflow i64 n;
+            let value = as_overflow(i64, n);
             if value.overflow { return None; }
-            if negative { return Some (0 - value.value); }
-            return Some value.value;
+            if negative { return Some(0 - value.value); }
+            return Some(value.value);
         }
     }
 }

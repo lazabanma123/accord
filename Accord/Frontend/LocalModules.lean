@@ -94,7 +94,7 @@ private partial def Access.expr (a : Access) (bound : List String) (e : Expr) : 
     if let [x,k] := t.text.splitOn "." then
       if k == "try_new" && (x == "heap" || bound.contains x) then
         if a.hidden["try_new"]? == some "memory.owned" then a.check t "try_new"
-      else if bound.contains x && a.part.libs.contains "lang.oop" && !a.table.contains t.text then
+      else if bound.contains x && !a.table.contains t.text then
         a.check t k
     for arg in args do visit arg
   | .alloc _ init => visit init
@@ -164,10 +164,9 @@ private def Access.validate (a : Access) : Except String Unit := do
       a.func f
   for f in m.funcs do a.func f
 
-private def enableMethods (m : Module) : Module :=
-  let set := fun (f : Func) => {f with dotMethods := true}
-  {m with funcs := m.funcs.map set
-          implementations := m.implementations.map fun i => {i with methods := i.methods.map set}}
+-- 点调用可能需要在知道接收者的词法绑定后才能决定目标。
+private def hasDotCall (ts : Array Token) : Bool :=
+  ts.zipIdx.any fun (t,i) => t.text == "." && ts[i+2]?.any (·.text == "(")
 
 -- 依赖的 pub 只服务于本次名字解析。对外的契约摘要和 C 导出仍属于入口。
 private def merge (m : Module) (part : Part) : Module :=
@@ -195,7 +194,7 @@ private structure Parsed where
   importedTypes : List (List String)
   ordinary : Array Token
   expanded : Array Token
-  oop : Bool
+  dotCalls : Bool
   before : Limits
   after : Limits
 
@@ -220,11 +219,10 @@ private def parsePart (specialize : Stage.Reflect.Prepare) (source : SourceUnit)
   let (ts,ordinary,after) ← Stage.Reflect.expand specialize libs body target before
   let platforms ← Stdlib.platformsFor (ordinary ++ bindings.libraries) target
   let m ← Parse.tokens ts target none (platforms.flatMap (·.2.handles)) known
-  let oop := libs.any (·.text == "lang.oop")
-  let localLibs := if oop then "lang.oop" :: ordinary.toList.map (·.text) else ordinary.toList.map (·.text)
+  let localLibs := ordinary.toList.map (·.text)
   let part : Part := {key, direct := locals.toList.map (·.text), libs := localLibs,
-                      ast := if oop then enableMethods m else m, bindings}
-  return ⟨source,part,imported.toList,ordinary,ts,oop,before,after⟩
+                      ast := m, bindings}
+  return ⟨source,part,imported.toList,ordinary,ts,hasDotCall ts,before,after⟩
 
 private def prepareCore (specialize : Stage.Reflect.Prepare) (src : SourceText) (target : IntTarget)
     (limits : Limits) (old : Option (Cache specialize)) :
@@ -235,8 +233,7 @@ private def prepareCore (specialize : Stage.Reflect.Prepare) (src : SourceText) 
     let (imports,body) ← Stdlib.split entry
     let (ts,libs,left) ← Stage.Reflect.expand specialize imports body target limits
     let m ← Stdlib.parseWithImports libs ts target
-    let oop := imports.any (·.text == "lang.oop")
-    return ((if oop then enableMethods m else m, ts, left, oop),Cache.empty,0)
+    return ((m, ts, left, hasDotCall ts),Cache.empty,0)
   let mut fresh : Std.HashMap String Parsed := {}
   let mut reused := 0
   let mut parts : Array Part := #[]
@@ -256,7 +253,7 @@ private def prepareCore (specialize : Stage.Reflect.Prepare) (src : SourceText) 
     if cached.isSome then reused := reused + 1
     if old.isSome then fresh := fresh.insert key p
     left := p.after
-    methods := methods || p.oop
+    methods := methods || p.dotCalls
     types := types.insert key p.part.ast.publicTypes
     parts := parts.push p.part
     for lib in p.ordinary do

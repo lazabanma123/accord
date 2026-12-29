@@ -1,8 +1,8 @@
 fn main = () -> i32 {
-    let a = heap.new 1;
+    let a = heap.new(1);
     while false {
         let b = a;
         continue;
     }
-    a.read ()
+    a.read()
 }

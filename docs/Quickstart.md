@@ -12,7 +12,7 @@ fn combine = (high: i32, low: i32) -> i32 {
 }
 
 fn main = () -> i32 {
-    combine 4 2
+    combine(4, 2)
 }
 ```
 
@@ -54,7 +54,7 @@ $src = '.\hello.ac'
 import math.digits;
 
 fn main = () -> i32 {
-    combine 4 2
+    combine(4, 2)
 }
 ```
 
@@ -63,21 +63,21 @@ fn main = () -> i32 {
 如果两个模块都提供 `add`，用 `import!` 给它们各取一个名字。还可以把模块传给一个在编译期选择实现的函数。
 
 ```accord
-let full = import! math.full;
+let full = import!(math.full);
 
 fn calculate = m: Module -> x: i32 -> y: i32 -> i32 {
-    m.add x y
+    m.add(x, y)
 }
 
 fn main = () -> i32 {
-    let ones = import! math.ones;
-    let total = calculate full 18 18;
-    let digit = calculate ones 21 5;
+    let ones = import!(math.ones);
+    let total = calculate(full, 18, 18);
+    let digit = calculate(ones, 21, 5);
     total + digit
 }
 ```
 
-[完整例子](../examples/module-values/src/main.ac)里 `full.add` 返回 36，`ones.add` 只取 26 的个位。运行 `& $ac --native examples/module-values/src/main.ac` 得到 `42`。只使用一次时直接写 `ones.add 21 5` 即可。
+[完整例子](../examples/module-values/src/main.ac)里 `full.add` 返回 36，`ones.add` 只取 26 的个位。运行 `& $ac --native examples/module-values/src/main.ac` 得到 `42`。只使用一次时直接写 `ones.add(21, 5)` 即可。
 
 共享函数和类型放进 `.ac`，用 `import` 让多个入口复用。需要给整个目录自动加上相同的导入或宏时，用最近的 [`default.ach`](language/README.md#目录源码前缀)。同一个普通函数随前缀进入多个模块会重名。
 
@@ -91,27 +91,27 @@ pub opaque struct Block { offset: usize }
 
 ## 读写代码
 
-- **调用**用空格分隔参数。`f (g x) y` 先算 `g x`。传负数写 `f (-1)`，`f - 1` 表示减法。`(x: i32, y: i32)` 是一组参数，`x: i32 -> y: i32` 分成两组，允许先传 `x`。见[参数组](../examples/groups.ac)。
+- **调用**用括号包住实参，多个实参用逗号分隔。`f` 取函数值，`f()` 调用零参函数，`f(g(x), y)` 先算 `g(x)` 再求 `y`。传负数写 `f(-1)`，`f - 1` 表示减法。`(x: i32, y: i32)` 是一组参数，必须一次给齐。`x: i32 -> y: i32` 分成两组，允许先传 `x`。见[参数组与调用](language/README.md#参数组与调用)。
 - **绑定**用 `let n: i32 = 0;`，已有绑定用 `n = n + 1;`。语句以分号结束。块尾表达式省略分号，提前返回写 `return n;`。无数据时返回 `()`。
 - **控制流**用 `if`、`while`、`break;`、`continue;` 和 `match`。正常返回的路径都要给出对应类型的值。见[循环与提前退出](../examples/control-flow.ac)。
-- **整数**常用 `i32`、`u8` 和下标类型 `usize`。普通算术检查溢出。转换要显式写出，例如 `let b = as_overflow u8 n;`，再读 `b.overflow` 和 `b.value`。有意保留低八位时才忽略溢出。见[整数示例](../examples/integers.ac)。
+- **整数**常用 `i32`、`u8` 和下标类型 `usize`。普通算术检查溢出。转换要显式写出，例如 `let b = as_overflow(u8, n);`，再读 `b.overflow` 和 `b.value`。有意保留低八位时才忽略溢出。见[整数示例](../examples/integers.ac)。
 - **浮点数**用 `f64`，例如 `let x = 1.25 * 1e2;`。整数不会自动转换。`import std.numeric.float;` 提供从字节区间解析的 `float.parse` 和向字节向量追加文本的 `float.format6`。见[浮点示例](../Tests/fixtures/f64.ac)和[解析与格式化实现](../stdlib/numeric/float.ac)。
-- **标量数学**可在工作线程中使用。`import std.numeric.math;` 后写 `let radius = math.sqrt (x * x + y * y);`。`math.tan_reduced` 的输入用弧度表示，绝对值超过 `1.0471975511965979` 时返回 NaN。其他函数的输入范围见[数学库源码](../stdlib/numeric/math.ac)。
+- **标量数学**可在工作线程中使用。`import std.numeric.math;` 后写 `let radius = math.sqrt(x * x + y * y);`。`math.tan_reduced` 的输入用弧度表示，绝对值超过 `1.0471975511965979` 时返回 NaN。其他函数的输入范围见[数学库源码](../stdlib/numeric/math.ac)。
 
 ## 谁在调用后还能用这个值
 
 ```accord
-fn bump = x: mut Owned i32 -> () {
-    let old = x.read ();
-    x.write (old + 1);
+fn bump = x: mut Owned(i32) -> () {
+    let old = x.read();
+    x.write(old + 1);
     return ();
 }
 
 fn main = () -> i32 {
-    let a = heap.new 41;
+    let a = heap.new(41);
     let b = a;
-    bump b;
-    b.read ()
+    bump(b);
+    b.read()
 }
 ```
 
@@ -121,9 +121,9 @@ fn main = () -> i32 {
 | `x: ref T` | 只读，允许对同一对象传入多个只读实参。 |
 | `x: mut T` | 独占使用，返回时写回调用者。返回 `Err` 也会写回，之前的修改仍在。 |
 
-调用处都直接写名字。`ref` 和 `mut` 用在形参上。上例把所有权交给 `b`，打印 `42`，离开作用域时自动清理。将末行的 `b.read ()` 替换为 `a.read ()`，`--check` 应拒绝。看[只读与独占调用](../examples/resource-calls.ac)和[错误返回时的写回](../examples/mut-result.ac)。
+调用处都直接写名字。`ref` 和 `mut` 用在形参上。上例把所有权交给 `b`，打印 `42`，离开作用域时自动清理。将末行的 `b.read()` 替换为 `a.read()`，`--check` 应拒绝。看[只读与独占调用](../examples/resource-calls.ac)和[错误返回时的写回](../examples/mut-result.ac)。
 
-`struct Span { start: usize, stop: usize }` 用 `Span 0 2` 构造，按 `s.start` 访问。可复制的记录显式加 `impl Copy for Span {}`，编译器检查字段。持有 `Owned` 或 `Vec` 的对象按所有权移交。需要独立副本时先确认类型支持 [`clone`](../examples/clone.ac)。
+`struct Span { start: usize, stop: usize }` 用 `Span(0, 2)` 构造，按 `s.start` 访问。可复制的记录显式加 `impl Copy for Span {}`，编译器检查字段。持有 `Owned` 或 `Vec` 的对象按所有权移交。需要独立副本时先确认类型支持 [`clone`](../examples/clone.ac)。
 
 ## 处理字节和失败
 
@@ -131,17 +131,17 @@ fn main = () -> i32 {
 import std.collections.vec;
 
 fn main = () -> i32 {
-    let made = vec.try_new u8 1;
+    let made = vec.try_new(u8, 1);
     match made {
-        Err _ => { return -1; }
-        Ok v => {
-            let pushed = vec.try_push v 42;
-            match pushed { Ok _ => {} Err _ => { return -2; } }
-            let found = vec.get v 0;
+        Err(_) => { return -1; }
+        Ok(v) => {
+            let pushed = vec.try_push(v, 42);
+            match pushed { Ok(_) => {} Err(_) => { return -2; } }
+            let found = vec.get(v, 0);
             match found {
                 None => { return -3; }
-                Some byte => {
-                    let n = as_overflow i32 byte;
+                Some(byte) => {
+                    let n = as_overflow(i32, byte);
                     return n.value;
                 }
             }
@@ -150,18 +150,18 @@ fn main = () -> i32 {
 }
 ```
 
-这个程序打印 `42`。`Result T E` 用 `Ok` 和 `Err` 表示成功与失败，`Option T` 用 `Some` 和 `None` 表示有值与缺失。构造类型不明确时写注解，例如 `let x: Option i32 = Some 42;`。
+这个程序打印 `42`。`Result(T, E)` 用 `Ok` 和 `Err` 表示成功与失败，`Option(T)` 用 `Some` 和 `None` 表示有值与缺失。构造类型不明确时写注解，例如 `let x: Option(i32) = Some(42);`。
 
-如果函数也返回 `Result` 且错误类型相同，可以写 `let ram = vec.try_new i32 4096 |?;`。成功后直接使用 `ram`，失败时返回原错误并清理已取得的局部资源。需要区分失败原因或在当前函数恢复时用 `match`。见[连续申请四个缓冲区](../examples/try-bind.ac)。
+如果函数也返回 `Result` 且错误类型相同，可以写 `let ram = vec.try_new(i32, 4096).try!();`。成功后直接使用 `ram`，失败时返回原错误并清理已取得的局部资源。如果成功值是 `()`，可以像[写入文本](language/string.md)那样直接写 `string.try_append(name, "猫").try!();`。需要区分失败原因或在当前函数恢复时用 `match`。见[连续申请四个缓冲区](../examples/try-bind.ac)。
 
-- `vec.try_new u8 4096` 只预留容量，长度为零。先 `vec.try_push` 初始化，`vec.set v i x` 只覆盖已有元素并返回 `Bool`。`get` 和 `set` 需要 `Copy`。移动元素用 [`vec.pop`](../examples/vec-owned.ac)。
-- 处理文本时可用 `Vec u8` 加左闭右开字节区间 `[start, stop)`。跨结构保存位置用下标或 ID，访问时检查范围。当前支持的元素类型见[动态向量](language/README.md#动态向量)。
+- `vec.try_new(u8, 4096)` 只预留容量，长度为零。先 `vec.try_push` 初始化，`vec.set(v, i, x)` 只覆盖已有元素并返回 `Bool`。`get` 和 `set` 需要 `Copy`。移动元素用 [`vec.pop`](../examples/vec-owned.ac)。
+- 处理文本时可用 `Vec(u8)` 加左闭右开字节区间 `[start, stop)`。跨结构保存位置用下标或 ID，访问时检查范围。当前支持的元素类型见[动态向量](language/README.md#动态向量)。
 - 让 `$src` 指向上面的字节向量示例文件，运行 `& $ac --heap-limit 0 $src`，应打印 `-1`。该参数限制解释器的模型堆。原生分配与释放需要另行测量。
 
 ## 接真实输入
 
 - 在具名任务里借读路径、独立打开并读取文件需要同时授权 `Thread` 和 `IO`。工作线程不能写入、追加或传递文件句柄。见[只读任务示例](../Tests/fixtures/task-read.ac)和[权限测试](../Tests/Checks/CheckTaskIO.lean)。
-- 用 `io.open_append path 0 (vec.len path)` 保留已有内容，重要日志需要分别处理写入、同步和关闭的错误。见[追加与重开示例](../Tests/fixtures/file-append.ac)。
+- 用 `io.open_append(path, 0, vec.len(path))` 保留已有内容，重要日志需要分别处理写入、同步和关闭的错误。见[追加与重开示例](../Tests/fixtures/file-append.ac)。
 - Windows x64 的 [TCP 和 UDP 示例](../Tests/fixtures/platform-net.ac)使用 `std.platform.net`，[目录示例](../Tests/fixtures/platform-dir.ac)使用 `std.platform.dir`。通过 `--host stdlib/hosts/windows.c` 选择平台实现，并按需授权 `IO` 和 `Net`。[平台测试脚本](../Tests/Checks/CheckPlatform.ps1)负责准备目录和网络对端。
 
 写命令行工具时显式导入 `std.platform.process` 或 `std.platform.io`，原生程序会把 `main` 的返回值作为退出码。需要读写时，构建或运行命令加 `--allow IO`。例如保存为 `show.ac`，在仓库根目录执行 `& $ac --allow IO --native show.ac -- "中文 路径.txt"`。独立构建用 `& $ac --allow IO --build show.exe show.ac`。
@@ -169,19 +169,19 @@ fn main = () -> i32 {
 ```accord
 import std.platform.io;
 
-fn show = () -> Result () IoError {
-    let path = io.arg 0 |?;
-    let file = io.open path 0 (vec.len path) |?;
-    let bytes = io.read_all file |?;
-    io.write_bytes 1 bytes 0 (vec.len bytes)
+fn show = () -> Result((), IoError) {
+    let path = io.arg(0).try!();
+    let file = io.open(path, 0, vec.len(path)).try!();
+    let bytes = io.read_all(file).try!();
+    io.write_bytes(1, bytes, 0, vec.len(bytes))
 }
 
 fn main = () -> i32 {
-    if process_argc () != 1 { return 64; }
-    let result = show ();
+    if process_argc() != 1 { return 64; }
+    let result = show();
     match result {
-        Ok _ => { return 0; }
-        Err _ => { return 2; }
+        Ok(_) => { return 0; }
+        Err(_) => { return 2; }
     }
 }
 ```

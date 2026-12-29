@@ -3,36 +3,36 @@ import protocol;
 import text;
 
 // 同一请求头重复解析和生成响应。只输出末次结果，防止测到管道吞吐量。
-fn replay = data: ref Vec u8 -> Result i32 AllocError {
+fn replay = data: ref Vec(u8) -> Result(i32, AllocError) {
     let count = 1;
     while count <= 1024 {
-        let req = parse_head data;
-        if req.route == bad_route () { return Ok 4; }
-        if req.route == echo_route () {
-            if req.length == 65536 { return Ok 2; }
-            return Ok 3;
+        let req = parse_head(data);
+        if req.route == bad_route() { return Ok(4); }
+        if req.route == echo_route() {
+            if req.length == 65536 { return Ok(2); }
+            return Ok(3);
         }
-        if req.route != health_route () { return Ok 5; }
-        let body = health_body count 18446744073709551615 |?;
-        let head = header 200 (lit_json ()) (vec.len body) |?;
+        if req.route != health_route() { return Ok(5); }
+        let body = health_body(count, 18446744073709551615).try!();
+        let head = header(200, lit_json(), vec.len(body)).try!();
         if count == 1024 {
-            let a = io.write_bytes 1 head 0 (vec.len head);
-            match a { Err _ => { return Ok 6; } Ok _ => {} }
-            let b = io.write_bytes 1 body 0 (vec.len body);
-            match b { Err _ => { return Ok 7; } Ok _ => {} }
+            let a = io.write_bytes(1, head, 0, vec.len(head));
+            match a { Err(_) => { return Ok(6); } Ok(_) => {} }
+            let b = io.write_bytes(1, body, 0, vec.len(body));
+            match b { Err(_) => { return Ok(7); } Ok(_) => {} }
         }
         count = count + 1;
     }
-    Ok 0
+    Ok(0)
 }
 
 fn main = () -> i32 {
-    let input = io.arg 0;
+    let input = io.arg(0);
     match input {
-        Err _ => { return 8; }
-        Ok data => {
-            let result = replay data;
-            match result { Err _ => { return 9; } Ok status => { return status; } }
+        Err(_) => { return 8; }
+        Ok(data) => {
+            let result = replay(data);
+            match result { Err(_) => { return 9; } Ok(status) => { return status; } }
         }
     }
 }

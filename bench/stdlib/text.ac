@@ -40,9 +40,9 @@ pub fn lit_requests = () -> Str { "{\"requests\":" }
 pub fn lit_uptime = () -> Str { ",\"uptime_ms\":" }
 pub fn lit_brace = () -> Str { "}" }
 
-pub fn byte_at = (data: ref Vec u8, i: usize) -> u8 {
-    let v = vec.get data i;
-    match v { Some byte => { return byte; } None => { return 0; } }
+pub fn byte_at = (data: ref Vec(u8), i: usize) -> u8 {
+    let v = vec.get(data, i);
+    match v { Some(byte) => { return byte; } None => { return 0; } }
 }
 
 pub fn ascii_lower = c: u8 -> u8 {
@@ -53,27 +53,27 @@ pub fn ascii_lower = c: u8 -> u8 {
 
 pub fn includes = (text: Str, c: u8) -> Bool {
     let i: usize = 0;
-    while i < str.len text {
-        let b = str.get text i;
-        match b { Some v => { if v == c { return true; } } None => { return false; } }
+    while i < str.len(text) {
+        let b = str.get(text, i);
+        match b { Some(v) => { if v == c { return true; } } None => { return false; } }
         i = i + 1;
     }
     false
 }
 
-pub fn same = (data: ref Vec u8, first: usize, stop: usize, text: Str, fold: Bool) -> Bool {
-    if fold { return string.eq_ascii_ignore_case data first stop text; }
-    string.eq_range data first stop text
+pub fn same = (data: ref Vec(u8), first: usize, stop: usize, text: Str, fold: Bool) -> Bool {
+    if fold { return string.eq_ascii_ignore_case(data, first, stop, text); }
+    string.eq_range(data, first, stop, text)
 }
 
-pub fn append_text = (out: mut Vec u8, text: Str) -> Result () AllocError {
-    string.try_append_bytes out text
+pub fn append_text = (out: mut Vec(u8), text: Str) -> Result((), AllocError) {
+    string.try_append_bytes(out, text)
 }
 
-pub fn append_decimal = (out: mut Vec u8, value: u64) -> Result () AllocError {
-    fmt.append_u64 out value
+pub fn append_decimal = (out: mut Vec(u8), value: u64) -> Result((), AllocError) {
+    fmt.append_u64(out, value)
 }
 
-pub fn valid_utf8 = (data: ref Vec u8, first: usize, stop: usize) -> Bool {
-    utf8.valid data first stop
+pub fn valid_utf8 = (data: ref Vec(u8), first: usize, stop: usize) -> Bool {
+    utf8.valid(data, first, stop)
 }

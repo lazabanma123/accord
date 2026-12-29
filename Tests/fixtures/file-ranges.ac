@@ -1,42 +1,42 @@
 import std.platform.io;
 
-fn run = () -> Result () IoError {
-    let wrapped = io.arg 0 |?;
-    let guard = io.arg 1 |?;
-    let data = io.arg 2 |?;
-    let size = vec.len guard;
-    let reader = io.open guard 0 size |?;
-    let wrote = io.write_file reader data 0 1;
-    match wrote { Err _ => {} Ok _ => { return Err WriteFailed; } }
-    let synced = io.sync reader;
-    match synced { Err _ => {} Ok _ => { return Err SyncFailed; } }
-    let closed = io.close reader |?;
-    let bad = io.create guard 0 (size + 1);
-    match bad { Err _ => {} Ok _ => { return Err InvalidRange; } }
-    let empty = io.create guard size size;
-    match empty { Err _ => {} Ok _ => { return Err InvalidPath; } }
+fn run = () -> Result((), IoError) {
+    let wrapped = io.arg(0).try!();
+    let guard = io.arg(1).try!();
+    let data = io.arg(2).try!();
+    let size = vec.len(guard);
+    let reader = io.open(guard, 0, size).try!();
+    let wrote = io.write_file(reader, data, 0, 1);
+    match wrote { Err(_) => {} Ok(_) => { return Err(WriteFailed); } }
+    let synced = io.sync(reader);
+    match synced { Err(_) => {} Ok(_) => { return Err(SyncFailed); } }
+    let closed = io.close(reader).try!();
+    let bad = io.create(guard, 0, size + 1);
+    match bad { Err(_) => {} Ok(_) => { return Err(InvalidRange); } }
+    let empty = io.create(guard, size, size);
+    match empty { Err(_) => {} Ok(_) => { return Err(InvalidPath); } }
     // 前缀是真实文件，不能按 C 字符串截断后打开或删除。
-    let pushed = vec.try_push guard 0;
-    match pushed { Ok _ => {} Err _ => { return Err NoBuffer; } }
-    let nul = io.create guard 0 (vec.len guard);
-    match nul { Err _ => {} Ok _ => { return Err InvalidPath; } }
-    let deleted = io.remove guard;
-    match deleted { Err _ => {} Ok _ => { return Err RemoveFailed; } }
+    let pushed = vec.try_push(guard, 0);
+    match pushed { Ok(_) => {} Err(_) => { return Err(NoBuffer); } }
+    let nul = io.create(guard, 0, vec.len(guard));
+    match nul { Err(_) => {} Ok(_) => { return Err(InvalidPath); } }
+    let deleted = io.remove(guard);
+    match deleted { Err(_) => {} Ok(_) => { return Err(RemoveFailed); } }
 
-    let stop = (vec.len wrapped) - 1;
-    let file = io.create wrapped 1 stop |?;
-    let read = io.read_all file;
-    match read { Err _ => {} Ok _ => { return Err ReadFailed; } }
-    let n = vec.len data;
-    let before = io.write_file file data 1 0;
-    match before { Err _ => {} Ok _ => { return Err InvalidRange; } }
-    let past = io.write_file file data 0 (n + 1);
-    match past { Err _ => {} Ok _ => { return Err InvalidRange; } }
-    let skip = io.write_file file data n n |?;
-    io.write_file file data 1 (n - 1)
+    let stop = vec.len(wrapped) - 1;
+    let file = io.create(wrapped, 1, stop).try!();
+    let read = io.read_all(file);
+    match read { Err(_) => {} Ok(_) => { return Err(ReadFailed); } }
+    let n = vec.len(data);
+    let before = io.write_file(file, data, 1, 0);
+    match before { Err(_) => {} Ok(_) => { return Err(InvalidRange); } }
+    let past = io.write_file(file, data, 0, n + 1);
+    match past { Err(_) => {} Ok(_) => { return Err(InvalidRange); } }
+    let skip = io.write_file(file, data, n, n).try!();
+    io.write_file(file, data, 1, n - 1)
 }
 
 fn main = () -> i32 {
-    let r = run ();
-    match r { Ok _ => { return 0; } Err _ => { return 2; } }
+    let r = run();
+    match r { Ok(_) => { return 0; } Err(_) => { return 2; } }
 }

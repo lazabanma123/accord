@@ -37,13 +37,13 @@ private def permissions (dir : FilePath) : IO Unit := do
   let invalid := dir / "closed.ac"
   for opener in ["io.create","io.open_append"] do
     IO.FS.writeFile invalid ("import std.platform.io;
-    fn run = () -> Result () IoError {
-        let path = io.arg 0 |?;
-        let file = " ++ opener ++ " path 0 (vec.len path) |?;
-        let closed = io.close file |?;
-        io.sync file
+    fn run = () -> Result((), IoError) {
+        let path = io.arg(0).try!();
+        let file = " ++ opener ++ "(path, 0, vec.len(path)).try!();
+        let closed = io.close(file).try!();
+        io.sync(file)
     }
-    fn main = () -> i32 { let r = run (); match r { Ok _ => { return 0; } Err _ => { return 1; } } }")
+    fn main = () -> i32 { let r = run(); match r { Ok(_) => { return 0; } Err(_) => { return 1; } } }")
     for mode in ["--check","--emit-c"] do
       reject (grant ++ #[mode,invalid.toString]) "MOVED:"
   for mode in ["--check","--emit-c"] do

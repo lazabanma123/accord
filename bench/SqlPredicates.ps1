@@ -14,16 +14,16 @@ $ac = (Resolve-Path '.lake/build/bin/accord.exe').Path
 $envInfo = (Get-Content -Raw -LiteralPath "$RunDir/summary.json" | ConvertFrom-Json).environment
 if ((Get-FileHash $ac).Hash -ne $envInfo.accordSHA256) { throw '编译器已改变' }
 $prefix = @"
-    let local = newPlan () |?;
+    let local = newPlan().try!();
     let j: usize = 0;
-    while j < (vec.len plan.tests) {
-        let found = vec.get plan.tests j;
+    while j < (vec.len(plan.tests)) {
+        let found = vec.get(plan.tests, j);
         match found {
-            None => { return Err 10; }
-            Some pred => {
+            None => { return Err(10); }
+            Some(pred) => {
                 let item = @ITEM@;
-                let added = vec.try_push local.tests item;
-                match added { Ok _ => {} Err _ => { return Err 3; } }
+                let added = vec.try_push(local.tests, item);
+                match added { Ok(_) => {} Err(_) => { return Err(3); } }
             }
         }
         j = j + 1;
@@ -31,7 +31,7 @@ $prefix = @"
 "@
 $variants = [ordered]@{
     shared = 'pred'
-    rebuilt = 'Test pred.col pred.op pred.start pred.stop pred.num pred.real pred.disjoin'
+    rebuilt = 'Test(pred.col, pred.op, pred.start, pred.stop, pred.num, pred.real, pred.disjoin)'
 }
 foreach ($name in $variants.Keys) {
     $dir = (New-Item -ItemType Directory -Path "$dest/$name").FullName
@@ -40,12 +40,12 @@ foreach ($name in $variants.Keys) {
     $path = "$dir/src/scan.ac"
     $s = [IO.File]::ReadAllText($path)
     $start = $s.IndexOf('fn scanPages =')
-    $at = $s.IndexOf('    let width = vec.len t.cols;', $start)
-    $needle = 'if qualifies t data sql plan (row * width)'
+    $at = $s.IndexOf('    let width = vec.len(t.cols);', $start)
+    $needle = 'if qualifies(t, data, sql, plan, row * width)'
     if ($start -lt 0 -or $at -lt 0 -or $s.Split($needle,[StringSplitOptions]::None).Length -ne 2) {
         throw 'scanPages 结构改变'
     }
-    $s = $s.Replace($needle,'if qualifies t data sql local (row * width)')
+    $s = $s.Replace($needle,'if qualifies(t, data, sql, local, row * width)')
     $s = $s.Insert($at,$prefix.Replace('@ITEM@',$variants[$name]) + "`n")
     [IO.File]::WriteAllText($path,$s)
     & $ac --allow IO --allow Thread --host "$dir/host.c" --build "$dir/query.exe" "$dir/src/main.ac"

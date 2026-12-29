@@ -4,55 +4,55 @@ repr(C) packed struct Odd { prefix: u8, value: i64, tail: i16 }
 impl Copy for Odd {}
 
 // 覆盖 u8 的每个值，检查多次扩容后相邻字节、末项和长度是否完整。
-fn exercise = () -> Result i32 AllocError {
-    let invalid = vec.try_new f64 18446744073709551615;
+fn exercise = () -> Result(i32, AllocError) {
+    let invalid = vec.try_new(f64, 18446744073709551615);
     match invalid {
-        Err e => { match e { InvalidLayout => {} OutOfMemory => { return Ok 1; } } }
-        Ok _ => { return Ok 2; }
+        Err(e) => { match e { InvalidLayout => {} OutOfMemory => { return Ok(1); } } }
+        Ok(_) => { return Ok(2); }
     }
-    let xs = vec.try_new u8 3 |?;
+    let xs = vec.try_new(u8, 3).try!();
     let i: usize = 0;
     while i < 256 {
-        let x = as_overflow u8 i;
-        let n = vec.try_push xs x.value |?;
+        let x = as_overflow(u8, i);
+        let n = vec.try_push(xs, x.value).try!();
         i = i + 1;
     }
-    if vec.capacity xs != 384 { return Ok 3; }
-    let old = vec.replace xs 255 0 |?;
-    if old != 255 { return Ok 4; }
-    if vec.set xs 255 255 == false { return Ok 5; }
+    if vec.capacity(xs) != 384 { return Ok(3); }
+    let old = vec.replace(xs, 255, 0).try!();
+    if old != 255 { return Ok(4); }
+    if vec.set(xs, 255, 255) == false { return Ok(5); }
     while i != 0 {
         i = i - 1;
-        let expected = as_overflow u8 i;
-        let last = vec.pop xs;
+        let expected = as_overflow(u8, i);
+        let last = vec.pop(xs);
         match last {
-            Some actual => { if actual != expected.value { return Ok 6; } }
-            None => { return Ok 7; }
+            Some(actual) => { if actual != expected.value { return Ok(6); } }
+            None => { return Ok(7); }
         }
     }
-    if vec.len xs != 0 { return Ok 8; }
+    if vec.len(xs) != 0 { return Ok(8); }
     // 首个 value 的偏移为 1。11 字节步长下，交换不能读写相邻元素。
-    let records = vec.try_new Odd 3 |?;
-    let a = Odd 255 (-9223372036854775808) (-1);
-    let b = Odd 1 9223372036854775807 (-32768);
-    let na = vec.try_push records a |?;
-    let nb = vec.try_push records b |?;
-    let before = vec.replace records 0 b |?;
-    if before.value != (-9223372036854775808) { return Ok 9; }
-    if before.tail != (-1) { return Ok 10; }
-    if before.prefix != 255 { return Ok 11; }
-    let top = vec.pop records;
+    let records = vec.try_new(Odd, 3).try!();
+    let a = Odd(255, -9223372036854775808, -1);
+    let b = Odd(1, 9223372036854775807, -32768);
+    let na = vec.try_push(records, a).try!();
+    let nb = vec.try_push(records, b).try!();
+    let before = vec.replace(records, 0, b).try!();
+    if before.value != (-9223372036854775808) { return Ok(9); }
+    if before.tail != (-1) { return Ok(10); }
+    if before.prefix != 255 { return Ok(11); }
+    let top = vec.pop(records);
     match top {
-        Some entry => {
-            if entry.value != 9223372036854775807 { return Ok 12; }
-            if entry.tail != (-32768) { return Ok 13; }
+        Some(entry) => {
+            if entry.value != 9223372036854775807 { return Ok(12); }
+            if entry.tail != (-32768) { return Ok(13); }
         }
-        None => { return Ok 14; }
+        None => { return Ok(14); }
     }
-    Ok 42
+    Ok(42)
 }
 
 fn main = () -> i32 {
-    let r = exercise ();
-    match r { Ok n => { return n; } Err _ => { return -1; } }
+    let r = exercise();
+    match r { Ok(n) => { return n; } Err(_) => { return -1; } }
 }

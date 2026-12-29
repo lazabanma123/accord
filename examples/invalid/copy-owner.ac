@@ -1,5 +1,5 @@
 fn main = () -> i32 {
-    let a = heap.new 7;
-    let b = copy a;
-    b.read ()
+    let a = heap.new(7);
+    let b = copy(a);
+    b.read()
 }
