@@ -31,6 +31,21 @@ $src = '.\hello.ac'
 
 要反复检查一个入口，运行 `& $ac --incremental --check $src`，每次保存后输入一行 `build`。遇到错误可以修改文件再试。每行 JSON 的 `ok` 表示本次是否通过。输入 `reset` 清空缓存，`quit` 退出。[常驻检查测试](../Tests/Checks/CheckIncremental.lean)演示了如何从脚本发送这些命令。
 
+### 查看入口需要的能力
+
+运行 `& $ac --inspect examples/release.ac` 可以在授权前查看程序。该示例的清理方法会调用 `handoff`，所以 `inspection.capabilities` 包含 `Audio`。换用 `--check` 会报告缺少授权，加上 `--allow Audio --check` 才能通过。
+
+`--inspect` 执行宏展开、类型、资源和逻辑检查，不接受 `--allow`、不授予能力、不生成或运行目标程序。单次命令向标准输出写一行 JSON。成功时退出码为 0，源码检查失败时为 1，返回 `ok: false`、`error` 和 `warnings`。编辑器可以用 `--incremental --inspect` 复用同一协议和缓存。
+
+| 成功结果中的字段 | 含义 |
+| --- | --- |
+| `inspection.capabilities` | 从 main 可达的外部契约要求显式授权的能力，包含函数值、工作函数和自动清理引入的依赖 |
+| `inspection.alloc` | 普通分配需求。外部契约显式要求的 `Alloc` 仍会单独列入能力清单 |
+| `inspection.trusted` | 从入口可达的外部符号 |
+| `inspection.functions` | 检查后的过程及直接依赖。`name` 为过程名，有声明时附文件和从 1 开始的行、列。`calls` 包含直接依赖的过程名，`directCapabilities` 和 `directAlloc` 记录当前过程的直接需求。`sources` 为每项直接能力提供一个宿主符号示例 |
+
+静态依赖可能包含运行时没有走到的分支。不要把所有过程的能力取并集当作入口需求，未调用的函数也可能出现在表里。
+
 ## 在多个文件里复用函数
 
 把上例的 `combine` 移到 [src/math/digits.ac](../examples/imports/src/math/digits.ac)，在声明前加 `pub`。同文件内的辅助函数 `tens` 可以保持私有。[src/main.ac](../examples/imports/src/main.ac) 只需写

@@ -24,7 +24,8 @@ private def usage : IO UInt32 := do
   IO.eprintln "      --freestanding  导出只依赖编译器内置头的整数与 ByteView 子集。"
   IO.eprintln "      --export-host  导出带可信 C 适配器的接口，仍须 --allow 授权。"
   IO.eprintln "      --incremental  固定入口与选项，从标准输入接收 build、reset、quit，逐行返回 JSON。"
-  IO.eprintln "                     支持 --check、--emit-c、--emit-lib、--emit-header、--build OUTPUT。"
+  IO.eprintln "                     支持 --inspect、--check、--emit-c、--emit-lib、--emit-header、--build OUTPUT。"
+  IO.eprintln "      --inspect FILE.ac  输出静态检查与能力需求 JSON，不授权、不生成程序。"
   IO.eprintln "      --check-api OLD.json FILE.ac  |  --api-diff OLD.json NEW.json"
   return 2
 
@@ -99,9 +100,13 @@ private def runFile (argv : List String) : IO UInt32 := do
   if host.isSome && !emitC then return ← usage
   if (exportHost || freestanding) && !args.head?.any (["--emit-header","--emit-lib"].contains ·) then
     return ← usage
+  if let ["--inspect",file] := args then
+    if !grants.isEmpty then return ← usage
+    if !incremental then return ← Accord.Incremental.inspectFile ⟨file⟩ root limits
   if incremental then
     let (mode,file) ← match args with
       | ["--check",file] => pure (Accord.Incremental.Mode.check,file)
+      | ["--inspect",file] => pure (.inspect,file)
       | ["--emit-c",file] => pure (.emitC,file)
       | ["--emit-lib",file] => pure (.library false,file)
       | ["--emit-header",file] => pure (.library true,file)

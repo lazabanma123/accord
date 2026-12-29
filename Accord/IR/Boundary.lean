@@ -27,6 +27,11 @@ private def scan (w : Work) : Code → Work
   | .loop test b => scan (test.foldl inspect w) b
   | .exit _ => w
 
+-- 编辑器只需每个过程的直接依赖。沿用授权时的扫描，包含函数值、工作函数与清理。
+def direct (p : Procedure) : List String × List External × Bool :=
+  let w := scan {todo := []} p.code
+  (w.todo.reverse.eraseDups, w.hosts.reverse, w.alloc)
+
 def summarize (ps : Array Procedure) (entry := "main") (m : Module := {}) : Summary := Id.run do
   let mut w : Work := {todo := [entry]}
   let mut seen := []

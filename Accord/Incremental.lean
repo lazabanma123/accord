@@ -10,6 +10,7 @@ open System
 open Lean (Json toJson)
 
 inductive Mode where
+  | inspect
   | check
   | emitC
   | library (header : Bool)
@@ -42,12 +43,37 @@ private structure Product where
   code : String
   warnings : Array String
   functions : Nat
+  inspection : Option Json
 
 private structure Snapshot extends Product where
   source : SourceText
   deps : SourceText.ImportsCache
   adapter : Option String
   binary : Option ByteArray
+
+-- 入口摘要和授权检查使用同一条规则。各过程只列直接依赖，按需展开时无需重新编译。
+private def inspectionJson (m : Module) (checked : CheckedProcedures) : Json := Id.run do
+  let summary := Boundary.summarize checked.items
+  let mut sites : Std.HashMap String Token := {}
+  for f in m.funcs do sites := sites.insert f.name.text f.name
+  let mut functions := #[]
+  for p in checked.items do
+    let (calls,hosts,alloc) := Boundary.direct p
+    let caps := (hosts.flatMap External.caps).eraseDups.mergeSort
+    let mut fields := [
+      ("name",toJson p.name), ("calls",toJson calls),
+      ("directCapabilities",toJson caps), ("directAlloc",toJson alloc)]
+    if let some t := sites[p.name]? then
+      fields := [("file",toJson t.file), ("line",toJson t.line), ("column",toJson t.col)] ++ fields
+    -- 清理可能在当前过程中直接调用宿主，保留每项能力对应的一个来源。
+    if !caps.isEmpty then
+      let sources := caps.filterMap fun cap =>
+        (hosts.find? (·.caps.contains cap)).map fun h => (cap,toJson h.symbol)
+      fields := ("sources",Json.mkObj sources) :: fields
+    functions := functions.push (Json.mkObj fields)
+  return Json.mkObj [
+    ("capabilities",toJson summary.capabilities), ("alloc",toJson summary.alloc),
+    ("trusted",toJson summary.trusted), ("functions",.arr functions)]
 
 -- 即使所有过程都命中，也重新检查组合后的模块。只有源文件闭包完全相同才能跳过这一步。
 private def prepare (cfg : Config) (src : SourceText) (old : Option Snapshot)
@@ -57,14 +83,20 @@ private def prepare (cfg : Config) (src : SourceText) (old : Option Snapshot)
   if let .library header := cfg.mode then
     let (code,parts,lower,files,reused,fresh) ← IO.ofExcept ((C11Export.emitCached src
       header cfg.limits cfg.grants cfg.exportHost cfg.freestanding parts lower).mapError (diagnostic src))
-    return (⟨parts,lower,code,#[],reused+fresh⟩,files,reused)
+    return (⟨parts,lower,code,#[],reused+fresh,none⟩,files,reused)
+  if cfg.mode matches .inspect then
+    let (m,checked,parts,lower,files,reused,fresh) ←
+      IO.ofExcept ((analyzeProgramCached src cfg.limits parts lower).mapError (diagnostic src))
+    let warnings := checked.items.flatMap (·.warnings)
+    reported.set warnings
+    return (⟨parts,lower,"",warnings,reused+fresh,some (inspectionJson m checked)⟩,files,reused)
   let (program,parts,lower,files,reused,fresh) ←
     IO.ofExcept ((checkProgramCached src cfg.limits cfg.grants parts lower).mapError (diagnostic src))
   let warnings := program.code.items.flatMap (·.warnings)
   reported.set warnings
   let code ← if cfg.mode matches .check then pure "OK" else
     IO.ofExcept ((program.emitC cfg.host.isSome).mapError (fun msg => s!"{cfg.file}:{msg}"))
-  return (⟨parts,lower,code,warnings,reused+fresh⟩,files,reused)
+  return (⟨parts,lower,code,warnings,reused+fresh,none⟩,files,reused)
 
 private def build (cfg : Config) (old : Option Snapshot) (dest : Option FilePath)
     (reported : IO.Ref (Array String)) : IO (Snapshot × Json) := do
@@ -91,6 +123,9 @@ private def build (cfg : Config) (old : Option Snapshot) (dest : Option FilePath
     ("code",toJson (if dest.isSome then "" else code)),
     ("parsedFiles",toJson (files-used)),("reusedFiles",toJson used),
     ("loweredFunctions",toJson (out.functions-kept)),("reusedFunctions",toJson kept)]
+  let result := match out.inspection with
+    | some info => result.setObjVal! "inspection" info
+    | none => result
   return (⟨out,src,deps,adapter,binary⟩,result)
 
 private def destination (mode : Mode) (cmd : String) : IO (Option FilePath) := do
@@ -99,6 +134,21 @@ private def destination (mode : Mode) (cmd : String) : IO (Option FilePath) := d
     if cmd.startsWith "build " && cmd.length > 6 then return some ⟨(cmd.drop 6).toString⟩
   if cmd == "build" then return none
   throw (IO.userError "INCREMENTAL: 需要 build、reset 或 quit")
+
+private def failure (e : IO.Error) (reported : IO.Ref (Array String)) : IO Json := do
+  return Json.mkObj [("ok",toJson false),("error",toJson e.toString),
+    ("warnings",toJson (← reported.get))]
+
+def inspectFile (file : FilePath) (root : Option FilePath) (limits : Stage.Limits) : IO UInt32 := do
+  let cfg : Config := ⟨.inspect,file,root,limits,[],none,none,false,false⟩
+  let reported ← IO.mkRef #[]
+  try
+    let (_,json) ← build cfg none none reported
+    IO.println json.compress
+    return 0
+  catch e =>
+    IO.println (← failure e reported).compress
+    return 1
 
 def run (cfg : Config) : IO Unit := do
   let stdin ← IO.getStdin
@@ -120,8 +170,7 @@ def run (cfg : Config) : IO Unit := do
         last := some next
         response := json
       catch e =>
-        response := Json.mkObj [("ok",toJson false),("error",toJson e.toString),
-          ("warnings",toJson (← reported.get))]
+        response ← failure e reported
     stdout.putStrLn response.compress
     stdout.flush
 

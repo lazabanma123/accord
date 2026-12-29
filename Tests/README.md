@@ -17,6 +17,7 @@ lake exe accord --check examples/invalid/moved.ac
 
 | 要验证的行为 | 命令 |
 | --- | --- |
+| 授权前的能力查看、严格授权、静态错误与缓存恢复 | `pwsh -NoProfile -File Tests/Checks/CheckInspect.ps1`（PowerShell 7.4 以上） |
 | Str 别名、泛型传参、静态 UTF-8 字节数、非法转义、私有字段 | `lake env lean --run Tests/Checks/CheckText.lean` |
 | 整数显示、十进制解析和 OOM 后的前缀 | `lake exe accord Tests/fixtures/format84.ac`（42），追加 `--heap-limit 1` 到文件名前得到 −2 |
 | 哈希碰撞、扩容失败与集合封装 | `lake env lean --run Tests/Checks/CheckHashMap.lean` |
