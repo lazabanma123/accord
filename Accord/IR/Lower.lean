@@ -199,6 +199,12 @@ private def closeScopes (c : Context) (t : Token) (frames : List Boundary)
   let ports := keep.map fun id => Op.port (.free id)
   return (st, chunks.foldr prependCleanup (.block ports))
 
+-- 显式离开时先执行沿途的归还与清理。正常落空还要把状态交给外层。
+private def exitCode (c : Context) (t : Token) (frames : List Boundary)
+    (dest : Exit) (keep : List Nat := []) : Check Code := do
+  let (_,cleanup) ← closeScopes c t frames (some dest) keep
+  return .seq cleanup (.exit dest)
+
 def requireTy (t : Token) (want got : Ty) : Check Unit := do
   if want != got then throw (t.error s!"TYPE: 需要 {want}，实际为 {got}")
 
@@ -1024,9 +1030,9 @@ private partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos
           requireTy x ty b.ty
           if ty.resource then keep := b.id :: keep
           ids := ids.push (b.id,ty)
-        let (_,drop) ← closeScopes c t frames (some .returned) keep
+        let tail ← exitCode c t frames .returned keep
         falls := false
-        pure (.seq (.block [.gather ids.toList,.push 0,.ret]) (.seq drop (.exit .returned)))
+        pure (.seq (.block [.gather ids.toList,.push 0,.ret]) tail)
       | .unpack t .. | .cases t .. | .propagate t .. | .bindOk t .. =>
         throw (t.error "内部错误：复合语句尚未展开")
       | .mark x take => do
@@ -1200,16 +1206,16 @@ private partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos
       | .ret t e => do
         let (out,ops) ← returnValue fs c t e result
         let keep ← handback out t
-        let (_, drop) ← closeScopes out t frames (some .returned) keep
+        let tail ← exitCode out t frames .returned keep
         -- return 表达式中的调用也会绑定临时值。后续分支不得复用其逻辑编号。
         c := {c with nextId := out.nextId, numbers := out.numbers}
         falls := false
-        pure (.seq (.block ops) (.seq drop (.exit .returned)))
+        pure (.seq (.block ops) tail)
       | .jump t => do
         let dest := if t.text == "break" then Exit.stop else Exit.again
-        let (_, drop) ← closeScopes c t frames (some dest)
+        let tail ← exitCode c t frames dest
         falls := false
-        pure (.seq drop (.exit dest))
+        pure tail
       | .scope t body => do
         if t.text == "#type_of" then
           -- 在当前可见绑定的快照上核对表达式，丢弃全部指令和移交。
