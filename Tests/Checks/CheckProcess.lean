@@ -109,7 +109,7 @@ private def commands : IO Unit := IO.FS.withTempDir fun dir => do
   expect accord (ioGrant ++ #["--native",copySrc,"--","x","y"]) 64
   let old ← cli #["--native","examples/move.ac"]
   unless old.exitCode == 0 && old.stdout.trimAscii == "42" && old.stderr.isEmpty do
-    throw (IO.userError s!"未导入 std.process 时应保持普通入口 {old.exitCode} {old.stdout}{old.stderr}")
+    throw (IO.userError s!"未导入 std.platform.process 时应保持普通入口 {old.exitCode} {old.stdout}{old.stderr}")
 
 def main (args : List String) : IO Unit := do
   let tool ← match args with

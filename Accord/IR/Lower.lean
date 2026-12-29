@@ -292,7 +292,7 @@ def Context.local? (c : Context) (x : Token) := c.vars.any (·.token.text == x.t
 
 def resolveValue (m : Module) (c : Context) (x : Token) : Check (Ty × List Op) := do
   -- heap 是根服务。点调用传递标准库的空值，局部名称不能截获生成的构造器。
-  if x.text == "heap" && m.libraries.contains "alloc" then
+  if x.text == "heap" && m.libraries.contains "memory.alloc" then
     unless (m.record? "HeapAlloc").any (fun d => d.copyable && d.fields.isEmpty) do
       throw (x.error "TYPE: 根分配器需要空的 HeapAlloc 值")
     return (.named "HeapAlloc",[.pack 0])
@@ -1411,7 +1411,7 @@ private def compileCore (fs : Module) (entry : Bool) (cache : Option LowerCache)
   for f in fs.funcs do
     if out.any (fun (p : Procedure) => p.name == f.name.text) then
       throw (f.name.error "DUPLICATE: 函数重名")
-    if fs.libraries.contains "bytes" then ByteView.validate f
+    if fs.libraries.contains "platform.bytes" then ByteView.validate f
     let hit := previous[out.size]?.filter (fun (body,_) => body == f.body)
     if hit.isSome then reused := reused + 1
     let lowered : Check Procedure := match hit with

@@ -1,4 +1,4 @@
-import std.task;
+import std.concurrency.task;
 
 fn change = (a: Array i32 2, n: i32) -> Array i32 2 {
     array_set a 0 n

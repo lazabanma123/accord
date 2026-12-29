@@ -19,7 +19,7 @@ private def usage : IO UInt32 := do
   IO.eprintln "用法  lake env lean --run Main.lean [--source-root DIR] [--l2-steps N] [--l2-heap N] [--l2-instances N] [--allow CAP] [--host FILE.c] [--check|--emit-c|--native|--build OUTPUT|--trace|--heap-limit N|--api|--trust|--layout] FILE.ac"
   IO.eprintln "      --host 仅用于 C11 生成与原生执行。只传入你信任的 C 适配器。"
   IO.eprintln "      --stack-reserve BYTES  放在 --native 或 --build 前，指定 Windows x64 Clang 栈预留字节数。"
-  IO.eprintln "      --native FILE.ac -- ARG...  向导入 std.process 或 std.io 的原生程序传参。"
+  IO.eprintln "      --native FILE.ac -- ARG...  向导入 std.platform.process 或 std.platform.io 的原生程序传参。"
   IO.eprintln "      --emit-header FILE.ac  |  --emit-lib FILE.ac  从 pub 函数生成 C 头文件或库源码。"
   IO.eprintln "      --freestanding  导出只依赖编译器内置头的整数与 ByteView 子集。"
   IO.eprintln "      --export-host  导出带可信 C 适配器的接口，仍须 --allow 授权。"
@@ -161,8 +161,8 @@ private def runFile (argv : List String) : IO UInt32 := do
         let code := Accord.Incremental.attachHost code (← host.mapM IO.FS.readFile)
         match args with
         | ["--native", _] =>
-          if !forwarded.isEmpty && !program.sourceModule.libraries.contains "process" then
-            IO.eprintln "参数转发需要 import std.process; 或 import std.io;"
+          if !forwarded.isEmpty && !program.sourceModule.libraries.contains "platform.process" then
+            IO.eprintln "参数转发需要 import std.platform.process; 或 import std.platform.io;"
             return 2
           return ← Accord.Native.run code forwarded stackReserve
         | ["--build", dest, _] => Accord.Native.build code ⟨dest⟩ stackReserve; return 0

@@ -166,7 +166,7 @@ private def hostCLI : IO Unit := IO.FS.withTempDir fun dir => do
   rejects (opts ++ #["--emit-c","examples/move.ac"]) 1 "没有可达的外部调用"
   rejects (#["--allow","Thread"] ++ opts ++ #["--emit-c","examples/tasks.ac"]) 1 "没有可达的外部调用"
   -- 能力集合为空的外部函数也可能访问非线程安全的宿主状态。
-  IO.FS.writeFile src "import std.task;
+  IO.FS.writeFile src "import std.concurrency.task;
     extern \"C\" fn external: i32 -> i32 mock identity;
     fn helper = x: i32 -> i32 { external x }
     fn work = x: i32 -> i32 { helper x }
@@ -179,7 +179,7 @@ private def hostCLI : IO Unit := IO.FS.withTempDir fun dir => do
     extern \"C\" fn spawn: ((i32 -> i32), a: shared Owned i32) -> Task depends a with Thread mock spawn;
     fn work = x: i32 -> i32 { x }
     fn main = () -> i32 { let a = heap.new 42; let t = spawn work a; result t }"
-  rejects (#["--allow","Thread"] ++ opts ++ #["--emit-c",src.toString]) 1 "std.task"
+  rejects (#["--allow","Thread"] ++ opts ++ #["--emit-c",src.toString]) 1 "std.concurrency.task"
   IO.FS.writeFile src "extern \"C\" fn twice: ((i32 -> i32), i32) -> i32 with Audio mock concurrent;
     fn inc = x: i32 -> i32 { add x 1 }
     fn main = () -> i32 { twice inc 40 }"

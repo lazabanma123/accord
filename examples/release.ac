@@ -1,4 +1,4 @@
-import std.release;
+import std.core.release;
 
 extern "C" fn handoff: (move Owned i32) -> () with Audio mock consume;
 

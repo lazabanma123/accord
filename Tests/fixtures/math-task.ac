@@ -1,5 +1,5 @@
-import std.math;
-import std.task;
+import std.numeric.math;
+import std.concurrency.task;
 
 // 两个动态计算走真实命名任务，退出码标出失败的边界。
 fn close = (x: f64, y: f64) -> Bool { math.abs (x - y) < 2e-15 }

@@ -1,4 +1,4 @@
-import std.rc;
+import std.experiments.runtime.rc;
 
 fn main = () -> i32 {
     let made = rc.try_new i32 42;

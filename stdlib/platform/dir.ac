@@ -1,4 +1,4 @@
-import std.io;
+import std.platform.io;
 
 struct DirEntry { name: Vec u8, directory: Bool }
 

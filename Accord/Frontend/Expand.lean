@@ -354,7 +354,7 @@ private partial def rewrite (m : Module) (ms : Modes) (env : Env) (e : Expr)
       let bufferArg := i == 0 &&
         (t.text == "#slice" || t.text.startsWith "#element_" || t.text.startsWith "#pool_" || t.text == "buffer_size")
       -- heap 是无状态的根分配器值。给泛型 mut 分配器形参一个独立的空绑定。
-      if mode == some .update && (a matches .var ⟨"heap",_,_,_⟩) && m.libraries.contains "alloc" then
+      if mode == some .update && (a matches .var ⟨"heap",_,_,_⟩) && m.libraries.contains "memory.alloc" then
         let root ← fresh name "allocator"
         emit (.bind root (some (.named "HeapAlloc")) a)
         cooked := cooked.push (.var root)
@@ -738,7 +738,7 @@ private def propagate (m : Module) (ms : Modes) (env : Env) (p dst : Token) (e :
 -- let 的成功路径继续使用原来的词法作用域。只给提前返回的一臂建立局部环境。
 private def bindOk (m : Module) (ms : Modes) (env : Env) (p x : Token)
     (ann : Option Ty) (rhs : Expr) : Gen Env := do
-  unless m.libraries.contains "result" do throw (p.error "RESULT: |? 需要 std.result")
+  unless m.libraries.contains "core.result" do throw (p.error "RESULT: |? 需要 std.core.result")
   let some (.choice n tag arms) ← make? m ms env x rhs
     | throw (p.error "RESULT: |? 需要 Result 绑定或直接调用")
   let (i,j) ← resultIndices m p n

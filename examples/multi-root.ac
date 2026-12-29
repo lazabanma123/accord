@@ -1,4 +1,4 @@
-import std.tracing;
+import std.experiments.runtime.tracing;
 
 fn three_roots = a: Gc -> b: Gc -> c: Gc -> Option (Owned GcRoot) {
     let roots = gc_root c None;

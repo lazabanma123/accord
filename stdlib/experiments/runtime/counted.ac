@@ -1,5 +1,5 @@
-import std.runtime;
-import std.option;
+import std.experiments.runtime.runtime;
+import std.core.option;
 
 // 可能交换句柄的池必须传入同一份只增不回退的 serial。不同编号源可能发出同一标签。
 // 池内 id 不复用。强句柄需要显式归还，弱句柄只保留两个编号。

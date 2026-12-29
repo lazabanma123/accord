@@ -1,5 +1,5 @@
-import std.vec;
-import std.task;
+import std.collections.vec;
+import std.concurrency.task;
 
 fn read_at = (input: ref Vec i32, i: usize) -> i32 {
     let v = vec.get input i;

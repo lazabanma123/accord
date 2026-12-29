@@ -1,4 +1,4 @@
-import std.tracing;
+import std.experiments.runtime.tracing;
 
 interface As { fn as_gc: mut GcRuntime -> Self -> Gc; }
 impl As for i32 {

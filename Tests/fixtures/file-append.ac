@@ -1,4 +1,4 @@
-import std.io;
+import std.platform.io;
 
 fn read_source = path: ref Vec u8 -> Result (Vec u8) IoError {
     let file = io.open path 0 (vec.len path) |?;

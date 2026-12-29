@@ -1,4 +1,4 @@
-import std.result;
+import std.core.result;
 
 fn renew = (x: mut Owned i32, fail: Bool) -> Result i32 (Owned i32) {
     if fail {

@@ -142,7 +142,7 @@ fn profile_shaders = () -> () {
     let side = unit (Vec3 0.9 0.45 (-0.65));
 ` + loops + '    ()\n}\n';
     edit(path.join(dir, 'src/main.ac'), [
-        ['import std.io;', 'import std.io;\nimport shader;'],
+        ['import std.platform.io;', 'import std.platform.io;\nimport shader;'],
         ['fn draw_scene =', shader + '\nfn draw_scene ='],
         ['render_report submitted;', 'render_report submitted;\n    profile_shaders ();']
     ]);

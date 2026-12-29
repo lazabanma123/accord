@@ -1,4 +1,4 @@
-import std.contract;
+import std.lang.contract;
 struct Pair { left: i32, right: i32 }
 impl Copy for Pair {}
 fn Both = A: Type -> Type { Pair }

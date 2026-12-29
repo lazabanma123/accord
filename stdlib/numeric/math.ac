@@ -1,4 +1,4 @@
-// 显式 import std.math。全程只用 f64 和整数，无宿主调用或运行时资源。
+// 显式 import std.numeric.math。全程只用 f64 和整数，无宿主调用或运行时资源。
 // 近似函数不承诺正确舍入。非法实数域返回 NaN，溢出和下溢遵循浮点语义。
 pub fn math.abs = x: f64 -> f64 {
     f64_from_bits ((f64_to_bits x) & 0x7fffffffffffffff)

@@ -61,7 +61,7 @@ private def eligible (callee : Code) (tail : Code := .block []) : Bool :=
 #guard eligible (block 4) (.seq (.block [.mem (.free 2) "free"]) (.exit .returned))
 
 private def src := r#"
-import std.vec;
+import std.collections.vec;
 
 fn test = () -> Result i32 AllocError {
     let xs = vec.try_new i32 1 |?;

@@ -1,5 +1,5 @@
-import std.io;
-import std.task;
+import std.platform.io;
+import std.concurrency.task;
 
 // 成功和读取失败都由当前作用域关闭文件，只有结果交给父线程。
 fn read_one = name: ref Vec u8 -> Result (Vec u8) IoError {

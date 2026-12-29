@@ -55,7 +55,7 @@ pub fn take = r: Reply -> i32 {
     }
 }"
 
-private def bar := "import std.option;
+private def bar := "import std.core.option;
 pub fn transform = x: i32 -> i32 {
     let v: Option i32 = Some x;
     match v {
@@ -85,13 +85,13 @@ private def project (src : FilePath) : IO Unit := do
   IO.FS.createDirAll app
   IO.FS.createDirAll foo
   -- 三条边指向同一个 common。两个 foo 模块继承同一个前缀，只有最近的前缀生效。
-  IO.FS.writeFile (src / "default.ach") "import std.int;"
+  IO.FS.writeFile (src / "default.ach") "import std.numeric.int;"
   IO.FS.writeFile (src / "common.ac") common
   IO.FS.writeFile (src / "math.ac") math
   IO.FS.writeFile (app / "default.ach") "import math; // app"
   IO.FS.writeFile (foo / "default.ach") "import common;"
   IO.FS.writeFile (foo / "bar.ac") bar
-  IO.FS.writeFile (foo / "baz.ac") "import std.int;
+  IO.FS.writeFile (foo / "baz.ac") "import std.numeric.int;
     pub fn other = () -> i32 {
         let r = checked_add 13 7;
         match r { Sum x => { return bump x; } Overflow => { return 0; } }
@@ -137,7 +137,7 @@ private def visibility (src : FilePath) : IO Unit := do
   }"
   IO.FS.writeFile main checked
   reject "依赖的标准库导入" main "PRIVATE"
-  IO.FS.writeFile main ("import std.int; " ++ checked)
+  IO.FS.writeFile main ("import std.numeric.int; " ++ checked)
   expect #[main.toString] "42"
   -- 未使用的普通函数也有固定签名。若将 T 错判为泛型，它就会从 API 消失。
   IO.FS.writeFile (src / "letter.ac") "pub struct T { value: i32 }"
@@ -176,12 +176,12 @@ private def macros (src : FilePath) : IO Unit := do
 private def methods (src : FilePath) : IO Unit := do
   IO.FS.createDirAll src
   let file := src / "main.ac"
-  IO.FS.writeFile (src / "worker.ac") "import std.task; pub fn inc = n: i32 -> i32 { add n 1 }"
+  IO.FS.writeFile (src / "worker.ac") "import std.concurrency.task; pub fn inc = n: i32 -> i32 { add n 1 }"
   let job := "import worker; fn main = () -> i32 {
       let n = 41; let j = task.spawn inc n; let x = task.result j; x }"
   IO.FS.writeFile file job
   reject "任务授权不提供导入" file "PRIVATE" #["--allow","Thread"]
-  IO.FS.writeFile file ("import std.task; " ++ job)
+  IO.FS.writeFile file ("import std.concurrency.task; " ++ job)
   expect #["--allow","Thread",file.toString] "42"
   IO.FS.writeFile (src / "animals.ac") "pub struct Animal { age: i32 }
     pub interface Speak { fn speak: ref Self -> i32; }
@@ -246,7 +246,26 @@ private def customRoot (root : FilePath) : IO Unit := do
   expect #[file] "7"
   expect #["--source-root",root.toString,file] "42"
 
+-- 直接从分发目录生成导入，避免目录移动后只测试到过期的登记名。
+private def catalog (file : FilePath) : IO Unit := do
+  let internal := ["core.prelude","lang.declarations","lang.reflect_types","platform.dir_host"]
+  let mut names := []
+  for path in ← (FilePath.mk "stdlib").walkDir do
+    if path.extension != some "ac" then continue
+    let name := String.intercalate "." (path.withExtension "").components.tail
+    IO.FS.writeFile file (s!"import std.{name}; " ++ "fn main = () -> i32 { 42 }")
+    if internal.contains name then
+      reject name file "IMPORT"
+    else
+      expect #["--check",file.toString] "OK"
+      names := name :: names
+  if names.isEmpty then throw (IO.userError "没有找到标准库源码")
+  let imports := String.join (names.mergeSort.map fun name => s!"import std.{name};\n")
+  IO.FS.writeFile file (imports ++ "fn main = () -> i32 { 42 }")
+  expect #[file.toString] "42"
+
 def main : IO Unit := IO.FS.withTempDir fun dir => do
+  catalog (dir / "catalog.ac")
   expect #["examples/imports/src/main.ac"] "42"
   project (dir / "src")
   visibility (dir / "src")

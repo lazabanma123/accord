@@ -1,5 +1,5 @@
-import std.vec;
-import std.task;
+import std.collections.vec;
+import std.concurrency.task;
 
 struct Pair { left: Vec i32, right: Vec i32 }
 

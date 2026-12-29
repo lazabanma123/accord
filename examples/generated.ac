@@ -1,4 +1,4 @@
-import std.contract;
+import std.lang.contract;
 fn provide = () -> Decl {
     quote { impl Score for i32 { fn score = x: i32 -> i32 { x } } }
 }

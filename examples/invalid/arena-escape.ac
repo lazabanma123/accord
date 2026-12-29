@@ -1,4 +1,4 @@
-import std.arena;
+import std.memory.arena;
 
 fn pass = x: Owned i32 -> Owned i32 { x }
 

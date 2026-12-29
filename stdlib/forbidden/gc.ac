@@ -1,4 +1,4 @@
-import std.lang.lift;
+import std.experiments.lang.lift;
 
 // 唯一的收集点在 program 返回后，所有被调函数的局部句柄均已离开作用域。
 // 此时只有返回值能被后续代码读取。入口保留这个根，读出结果后销毁池。

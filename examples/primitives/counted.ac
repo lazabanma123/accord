@@ -1,4 +1,4 @@
-import std.option;
+import std.core.option;
 
 // 单槽实验。所有操作显式传入同一个池，调用方配对领取和归还。
 struct Pool { data: Option (Owned i32), epoch: i32, count: i32 }

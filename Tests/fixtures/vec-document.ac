@@ -1,4 +1,4 @@
-import std.vec;
+import std.collections.vec;
 
 struct Document { bytes: Vec u8, nodes: Vec i32 }
 

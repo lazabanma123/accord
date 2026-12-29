@@ -1,4 +1,4 @@
-import std.vec;
+import std.collections.vec;
 
 // 保留打印器的点对、布尔、闭包、原语及文本路径，只构造合法的 96 层嵌套列表。
 struct Cell { tag: i32, a: usize, b: usize, word: i64 }

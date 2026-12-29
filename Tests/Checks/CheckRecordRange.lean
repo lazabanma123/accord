@@ -6,7 +6,7 @@ open Accord
 namespace RecordRangeTest
 
 private def src := r#"
-import std.vec;
+import std.collections.vec;
 
 struct Pair { a: u8, b: u8 }
 impl Copy for Pair {}

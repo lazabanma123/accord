@@ -23,7 +23,7 @@ private def writeBack (x : Nat) := Op.mem (.write x 0) "buf"
 #guard (fuse 1 [.elements (.swapLast 1 3) layout, writeBack 1]).isNone
 
 private def exampleSrc := r#"
-import std.vec;
+import std.collections.vec;
 fn exercise = () -> Result i32 AllocError {
     let rows = vec.try_new i64 1 |?;
     let n = vec.try_push rows (-13) |?;

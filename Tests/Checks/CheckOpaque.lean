@@ -55,7 +55,7 @@ def main : IO Unit := IO.FS.withTempDir fun root => do
   for code in ["let second = Block 42;", "let x = h.address;", "h.address = 2;",
       "let Block n = h;", "let b = clone h;", "let w = Wrapper h; let b = clone w;",
       "let q: Option Block = Some h; let b = clone q;"] do
-    reject file ("import vault; import std.option; struct Wrapper { value: Block }
+    reject file ("import vault; import std.core.option; struct Wrapper { value: Block }
       fn main = () -> i32 { let h = make 1; " ++ code ++ " 0 }")
   reject file "let v = import! vault; let B = v.Block;
     fn main = () -> i32 { let h = B 42; 0 }"

@@ -1,6 +1,6 @@
-import std.contract;
-import std.alloc;
-import std.option;
+import std.lang.contract;
+import std.memory.alloc;
+import std.core.option;
 
 // 元素仅占用 [0,len)。原始块和长度一起移交，外部不能单独改写字段。
 struct Vec T { buffer: Buffer, len: usize }

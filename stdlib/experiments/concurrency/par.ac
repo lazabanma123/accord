@@ -1,4 +1,4 @@
-import std.task;
+import std.concurrency.task;
 
 // 两个静态工作函数共享一份输入。先全部启动，再按参数顺序取结果并合并。
 fn par = name: Identifier -> left: Identifier -> right: Identifier -> merge: Identifier -> Decl {

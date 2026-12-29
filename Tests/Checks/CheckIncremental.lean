@@ -146,6 +146,13 @@ private def headers (src : FilePath) : IO Unit := do
   IO.FS.writeFile file "fn main = () -> i32 { number! () }"
   withSession #["--emit-c",file.toString] fun s => do
     let original ← s.build "父目录宏"
+    let canonical := "import std.numeric.int; " ++ template
+    IO.FS.writeFile near canonical
+    discard (s.build "最近前缀导入标准库")
+    IO.FS.writeFile near ("import std.int; " ++ template)
+    s.reject "IMPORT"
+    IO.FS.writeFile near canonical
+    discard (s.build "恢复完整导入路径" true)
     IO.FS.writeFile near (template.replace "42" "43")
     let localOut ← s.build "新增最近前缀"
     unless localOut.code != original.code do throw (IO.userError "最近前缀未生效")
@@ -156,7 +163,7 @@ private def headers (src : FilePath) : IO Unit := do
     unless restored.code == original.code do throw (IO.userError "父目录前缀未恢复")
 
 private def permissions (file : FilePath) : IO Unit := do
-  let tasks := "import std.task; fn inc = n: i32 -> i32 { add n 1 }
+  let tasks := "import std.concurrency.task; fn inc = n: i32 -> i32 { add n 1 }
     fn main = () -> i32 { let n = 41; let j = task.spawn inc n; let x = task.result j; x }"
   IO.FS.writeFile file "fn main = () -> i32 { 42 }"
   withSession #["--check",file.toString] (eof := true) fun s => do

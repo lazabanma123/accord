@@ -1,4 +1,4 @@
-import std.task;
+import std.concurrency.task;
 
 fn analyze = x: i32 -> i32 { add x 1 }
 fn inspect = x: i32 -> i32 { add x 2 }

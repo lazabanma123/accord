@@ -1,5 +1,5 @@
-import std.net;
-import std.process;
+import std.platform.net;
+import std.platform.process;
 
 fn retire = server: TcpListener -> () { () }
 

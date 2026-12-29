@@ -77,7 +77,7 @@ private def reject (src code : String) : IO Unit := do
   let .error why := checkSource src | throw (IO.userError s!"expected {code}")
   unless why.contains (code ++ ":") do throw (IO.userError s!"expected {code}, got {why}")
 
-private def operations := "import std.lang.managed;
+private def operations := "import std.experiments.lang.managed;
 fn main = () -> i32 {
     let serial = 0;
     let pool = gc_runtime serial;
@@ -117,7 +117,7 @@ fn program = () -> i32 {
     increment (increment start)
 }"
 
-private def lifted := "import std.lang.lift;
+private def lifted := "import std.experiments.lang.lift;
 fn main = () -> i32 {
     let serial = 0;
     let pool = gc_runtime serial;

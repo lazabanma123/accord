@@ -1,4 +1,4 @@
-import std.release;
+import std.core.release;
 
 // 反例。自动清理能否额外获得调用者持有的池？
 struct Handle { key: Owned i32 }

@@ -17,7 +17,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 [派生](derive.ac)自动生成 Copy 和 Eq。[反射](reflect.ac)在 L2 用 Vec 保存字段并生成访问函数。[静态方法复用](oop.ac)演示子类型覆盖和父类型转发。三个程序都返回 42。[不可复制的字段](invalid/derive-owned.ac)和[生成的二次移交](invalid/reflect-moved.ac)应分别报 `COPY` 和 `MOVED`。
 
-[条件接口](interfaces.ac)通过 `std.eq` 比较可复制的整数对，返回 42。[堆对象对](invalid/copy-required.ac)可以移交，传入需要 `Copy T` 的函数则会报错。
+[条件接口](interfaces.ac)通过 `std.core.eq` 比较可复制的整数对，返回 42。[堆对象对](invalid/copy-required.ac)可以移交，传入需要 `Copy T` 的函数则会报错。
 
 [引入两个模块](stdlib.ac)后，用 `exchange` 移交对象，再用 `checked_add` 计算并匹配结果。程序返回 42。[重复独占](invalid/stdlib-alias.ac)在调用处报 `ALIAS`。
 
@@ -25,7 +25,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 [逐项取得成功值](try-bind.ac) 用 `let x = source |?;` 组合四个缓冲区。`--heap-limit 0` 至 `--heap-limit 3` 分别在第一至第四次申请时失败，均返回 -1。配额为 4 时返回 42。
 
-[分配 Point](allocator.ac) 通过 `std.owned` 申请并移交一个对象。用 `--heap-limit 1` 返回 42，改用 `--heap-limit 0` 返回 -1。[初始化后复用旧名](invalid/allocator-moved.ac) 在检查时报告 `MOVED`。
+[分配 Point](allocator.ac) 通过 `std.memory.owned` 申请并移交一个对象。用 `--heap-limit 1` 返回 42，改用 `--heap-limit 0` 返回 -1。[初始化后复用旧名](invalid/allocator-moved.ac) 在检查时报告 `MOVED`。
 
 [嵌套资源](owned-audio.ac) 用两个槽运行返回 42，一个槽时返回 -1。[旧名反例](invalid/owned-moved.ac) 在打包后读取原值，报告 `MOVED`。[单链表](owned-list.ac) 在循环里创建三层所有权，再逐层解构求和。将末行 `sum head` 替换成 `42`，可以用 `--trace` 查看整棵树的清理顺序。
 
@@ -41,7 +41,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 运行时原型
 
-[共享头](runtimes/default.ach)导入 [std.counted](../stdlib/experiments/runtime/counted.ac) 和 [std.tracing](../stdlib/experiments/runtime/tracing.ac)。[Rc](runtimes/rc.ac)、[GC](runtimes/gc.ac) 和[两池共存](runtimes/mixed.ac)在解释和原生执行中都返回 42。Rc 需要显式归还，GC 需要指定根与清扫时机。
+[共享头](runtimes/default.ach)导入 [std.experiments.runtime.counted](../stdlib/experiments/runtime/counted.ac) 和 [std.experiments.runtime.tracing](../stdlib/experiments/runtime/tracing.ac)。[Rc](runtimes/rc.ac)、[GC](runtimes/gc.ac) 和[两池共存](runtimes/mixed.ac)在解释和原生执行中都返回 42。Rc 需要显式归还，GC 需要指定根与清扫时机。
 
 - [弱句柄](counted-weak.ac)在临时增持后检查计数恢复，归还给错误的池会拿回原句柄。
 - [多根清扫](multi-root.ac)使用一个环、重复根和一个独立节点，验证错误根不会影响下一轮清扫。
@@ -96,7 +96,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 [泛型句柄](slot-handle.ac)和[普通槽交换](slot-swap.ac)分别演示句柄移交和独占写回。[任务借读期间交换](invalid/slot-busy.ac)会被拒绝。共享句柄下的原子交接目前只在 [Lean 实验](../SHITalgebra/Examples/Atomic.lean)中建模。
 
-[双任务合并](par.ac)用 `std.par` 的声明生成器定义 `both`。在仓库根目录运行 `lake exe accord --allow Thread --trace examples/par.ac`，可见两次启动后两次等待，随后写回并返回 42。当前解释器按确定性顺序模拟任务。
+[双任务合并](par.ac)用 `std.experiments.concurrency.par` 的声明生成器定义 `both`。在仓库根目录运行 `lake exe accord --allow Thread --trace examples/par.ac`，可见两次启动后两次等待，随后写回并返回 42。当前解释器按确定性顺序模拟任务。
 
 对比[两个任务共享读取](tasks.ac)、[移交输入](task-owned.ac)和[启动失败](task-failure.ac)。在仓库根目录运行 `lake env lean --run Main.lean --allow Thread --trace examples/tasks.ac` 可查看模拟调度中的启动和等待顺序。
 
@@ -104,7 +104,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 逻辑契约
 
-[泛型约束](contract.ac)使用 `std.contract`，`checked_id 42` 返回 42。[传入零的反例](invalid/contract.ac)在 `i32` 特化完成后因违反入口条件被拒绝。自定义模板见[解释器说明](../docs/language/README.md#自定义约束)。
+[泛型约束](contract.ac)使用 `std.lang.contract`，`checked_id 42` 返回 42。[传入零的反例](invalid/contract.ac)在 `i32` 特化完成后因违反入口条件被拒绝。自定义模板见[解释器说明](../docs/language/README.md#自定义约束)。
 
 检查器接受 [clamp 的三个出口](clamp.ac)，并拒绝[错误的严格下界](invalid/clamp.ac)。[正数谓词](positive.ac)同时用于运行时分支和编译期契约。可在仓库根目录运行 `lake env lean --run Main.lean --trace examples/positive.ac` 查看调用与清理。
 

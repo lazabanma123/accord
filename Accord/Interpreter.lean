@@ -38,7 +38,7 @@ def Executable.run (program : Executable) (traceEvents := false) (fuel := 100000
 def Executable.emitC (program : Executable) (host := false) : Check String :=
   let m := program.sourceModule
   C11.emit program.code.items (if host then some m else none) m.libraries
-    (if m.libraries.contains "process" then some m else none)
+    (if m.libraries.contains "platform.process" then some m else none)
 
 def checkModule (src : SourceText) (target : IntTarget := {}) (limits : Stage.Limits := {})
     (grants : List String := []) : Check (Module × Array Procedure) := do

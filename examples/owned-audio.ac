@@ -1,4 +1,4 @@
-import std.owned;
+import std.memory.owned;
 
 struct Audio { volume: i32, samples: Owned i32 }
 

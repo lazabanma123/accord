@@ -50,7 +50,7 @@ private def scopeOf (name : String) (part : Module) (deps primitives : List Stri
   let tags := part.enums.toList.flatMap fun d =>
     d.variants.toList.map fun (tag,_) => d.name.text ++ "." ++ tag.text
   -- 带类型的任务调用由特化阶段识别，没有对应的外部函数声明。
-  let extra := if name == "task" then ["task.spawn","task.spawn_owned","task.result"] else []
+  let extra := if name == "concurrency.task" then ["task.spawn","task.spawn_owned","task.result"] else []
   {name, deps, symbols := ((topNames part ++ variants part).toList.map (·.text)) ++ tags ++ primitives ++ extra}
 
 -- 库与用户代码分开解析，避免用户语法模板改写库体。合并后共同特化、检查和执行。
@@ -72,8 +72,8 @@ private def attachParts (imports : Array Token) (user : Module) (track : Bool) :
     let body ← (Stage.Syntax.expand body {}).mapError origin
     pending := pending ++ deps.toList.map (fun dep => {t with text := dep.text})
     let handles := match t.text with
-      | "io" => m.handles.filter (fun h => ["ProcessFile","ProcessPath"].contains h.name.text)
-      | "dir" => m.handles.filter (fun h => h.name.text == "DirCursor")
+      | "platform.io" => m.handles.filter (fun h => ["ProcessFile","ProcessPath"].contains h.name.text)
+      | "platform.dir" => m.handles.filter (fun h => h.name.text == "DirCursor")
       | _ => #[]
     let part ← (tokens body m.target (some t.text) handles).mapError origin
     unless part.handles.isEmpty && part.layouts.isEmpty && part.funcs.all (·.ffi.isNone) do
@@ -82,8 +82,8 @@ private def attachParts (imports : Array Token) (user : Module) (track : Bool) :
     if track then
       let names := deps.toList.map (·.text)
       let names := match t.text with
-        | "io" => "process" :: names
-        | "dir" => "dir_host" :: names
+        | "platform.io" => "platform.process" :: names
+        | "platform.dir" => "platform.dir_host" :: names
         | _ => names
       scopes := scopes.push (scopeOf t.text part names lib.primitives)
     for imp in user.implementations do
@@ -111,19 +111,18 @@ def attach (imports : Array Token) (user : Module) : Except String Module := do
 -- 导入只引入契约，不授予能力。平台源码也不经过用户宏。
 def platformsFor (imports : Array Token) (target : IntTarget) : Except String (Array (String × Module)) := do
   let mut platforms := #[]
-  if imports.any (·.text == "bytes") then
-    let source ← lex (include_str "../../stdlib/platform/bytes.ac")
-    let handles := #[ByteView.handle]
-    let part ← tokens source target (imported := handles)
-    platforms := platforms.push ("bytes", {part with handles})
-  if imports.any (·.text == "task") then
-    platforms := platforms.push ("task", ← program (include_str "../../stdlib/concurrency/task.ac") target)
-  if imports.any (fun t => ["process","io","dir"].contains t.text) then
-    platforms := platforms.push ("process", ← program (include_str "../../stdlib/platform/process.ac") target)
-  if imports.any (·.text == "dir") then
-    platforms := platforms.push ("dir_host", ← program (include_str "../../stdlib/platform/dir_host.ac") target)
-  if imports.any (·.text == "net") then
-    platforms := platforms.push ("net", ← program (include_str "../../stdlib/platform/net.ac") target)
+  let needsDir := imports.any (·.text == "platform.dir")
+  for (key,src) in platformSources do
+    let implicitProcess := key == "platform.process" && (needsDir || imports.any (·.text == "platform.io"))
+    unless implicitProcess || imports.any (·.text == key) do continue
+    if key == "platform.bytes" then
+      let handles := #[ByteView.handle]
+      let part ← tokens (← lex src) target (imported := handles)
+      platforms := platforms.push (key, {part with handles})
+    else
+      platforms := platforms.push (key, ← program src target)
+    if key == "platform.process" && needsDir then
+      platforms := platforms.push ("platform.dir_host", ← program (include_str "../../stdlib/platform/dir_host.ac") target)
   return platforms
 
 def link (imports : Array Token) (platforms : Array (String × Module)) (user : Module)
@@ -137,7 +136,11 @@ def link (imports : Array Token) (platforms : Array (String × Module)) (user : 
       layouts := m.layouts ++ part.layouts
       implementations := m.implementations ++ part.implementations
       funcs := m.funcs ++ part.funcs.map fun f => {f with exported := false, library := some lib}}
+  -- 平台依赖中也有内部文件，不能用同批导入绕过公开入口检查。
   let names := platforms.toList.map Prod.fst
+  for t in imports do
+    if names.contains t.text && !isModule t.text then
+      throw (t.error s!"IMPORT: 未知标准库 std.{t.text}")
   let (linked,scopes) ← attachParts (imports.filter fun t => !names.contains t.text) m track
   let scopes := if track then scopes ++ platforms.map (fun (n,p) => scopeOf n p) else scopes
   return ({linked with libraries := names ++ linked.libraries},scopes)

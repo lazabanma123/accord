@@ -1,4 +1,4 @@
-import std.slotmap;
+import std.experiments.collections.slotmap;
 
 // 当前 Vec 支持扁平 Copy 元素。每个端点保留下标和世代。
 struct GraphEdge {

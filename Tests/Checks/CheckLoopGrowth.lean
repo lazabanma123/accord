@@ -39,7 +39,7 @@ example : Rounds 3 1 2 := .next (by decide) (.next (by decide) (.stop 3))
 example : Rounds 3 1 1 := .next (by decide) (.stop 2)
 
 private def src := r#"
-import std.vec;
+import std.collections.vec;
 
 fn scan = limit: usize -> Result i32 AllocError {
     let xs = vec.try_new u8 2 |?;

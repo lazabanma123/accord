@@ -66,7 +66,7 @@ def both : Code := .seq (.branch early (.block [])) other
 end Slots
 
 private def src := r#"
-import std.vec;
+import std.collections.vec;
 
 fn scan = limit: usize -> Result i32 AllocError {
     let xs = vec.try_new i32 2 |?;

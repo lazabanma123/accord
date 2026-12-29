@@ -1,5 +1,5 @@
 // 1024 × 768 updates. Expected checksum: 783446508.
-import std.vec;
+import std.collections.vec;
 
 struct Cell { start: usize, stop: usize, num: i64, real: f64 }
 impl Copy for Cell {}

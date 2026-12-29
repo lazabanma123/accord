@@ -59,7 +59,7 @@ private def prototype (k : Token) (args : List Ty) (result : Ty) : Func :=
 
 private def prelude (site : Token) (withDecls : Bool) : Check Module := do
   let extra := if withDecls then include_str "../../stdlib/lang/declarations.ac" else ""
-  let m ← Parse.program ((include_str "../../stdlib/lang/reflect.ac") ++ "\n" ++ extra)
+  let m ← Parse.program ((include_str "../../stdlib/lang/reflect_types.ac") ++ "\n" ++ extra)
   let mut fs := #[]
   for (k,t) in m.interfaces.flatMap (·.methods) do
     let mut args := #[]
@@ -188,7 +188,7 @@ private def generate (prepare : Prepare) (snapshot : Module) (g : Generator) (ar
   let m := {m with target := snapshot.target, funcs := m.funcs.push f}
   -- 只引入生成器实际调用的 Vec 库，不导入目标程序的函数和 FFI。
   let usesVec := (scan [] body [] true).names.any (·.startsWith "vec.")
-  let libs := if usesVec && snapshot.libraries.contains "vec" then #[{site with text := "vec"}] else #[]
+  let libs := if usesVec && snapshot.libraries.contains "collections.vec" then #[{site with text := "collections.vec"}] else #[]
   let (m,next) ← prepare (← Stdlib.attach libs m) limits
   let ps ← compile (← Data.prepare m limits.instances) false
   let some p := ps.find? (·.name == "main") | throw "L2: 缺少生成器"

@@ -1,0 +1,34 @@
+// L2 独立编译。句柄只能在这次生成过程中使用。
+struct RefType { key: i32 }
+struct Interface { key: i32 }
+struct Identifier { key: i32 }
+struct SyntaxValue { key: i32 }
+impl Copy for RefType {}
+impl Copy for Interface {}
+impl Copy for Identifier {}
+impl Copy for SyntaxValue {}
+
+struct Field { name: Identifier, ty: RefType }
+struct Method {
+    name: Identifier, owner: Interface, signature: RefType, result: RefType, unary: Bool
+}
+struct Fields { source: RefType, len: usize }
+struct Methods { source: RefType, len: usize }
+impl Copy for Field {}
+impl Copy for Method {}
+impl Copy for Fields {}
+impl Copy for Methods {}
+
+// 仅声明签名。解释器只在本次 L2 求值中提供这些无资源的调用。
+interface Compiler {
+    fn fields_of: RefType -> Fields;
+    fn methods_of: RefType -> Methods;
+    fn field_at: Fields -> usize -> Field;
+    fn method_at: Methods -> usize -> Method;
+    fn implements: RefType -> Interface -> Bool;
+    fn interface_named: Interface -> SyntaxValue -> Bool;
+    fn same_interface: Interface -> Interface -> Bool;
+    fn same_type: RefType -> RefType -> Bool;
+    fn same_name: Identifier -> Identifier -> Bool;
+    fn reflect_error: () -> SyntaxValue;
+}

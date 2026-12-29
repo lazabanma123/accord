@@ -1,4 +1,4 @@
-import std.owned;
+import std.memory.owned;
 
 struct Point { x: i32, y: i32 }
 impl Copy for Point {}

@@ -36,7 +36,7 @@ private def missing (path : FilePath) : IO Unit := do
 private def permissions (dir : FilePath) : IO Unit := do
   let invalid := dir / "closed.ac"
   for opener in ["io.create","io.open_append"] do
-    IO.FS.writeFile invalid ("import std.io;
+    IO.FS.writeFile invalid ("import std.platform.io;
     fn run = () -> Result () IoError {
         let path = io.arg 0 |?;
         let file = " ++ opener ++ " path 0 (vec.len path) |?;

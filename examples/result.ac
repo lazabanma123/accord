@@ -1,4 +1,4 @@
-import std.result;
+import std.core.result;
 
 struct Failure T { code: i32, original: T }
 

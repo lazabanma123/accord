@@ -10,44 +10,54 @@ structure Library where
 
 -- 编译期只收录库内给出的声明生成器，不注册同名指令。
 def templates? : String → Option String
-  | "contract" => some (include_str "../../stdlib/lang/contract.ac")
+  | "lang.contract" => some (include_str "../../stdlib/lang/contract.ac")
   | _ => none
 
 def generators? : String → Option String
   | "forbidden.gc" => some (include_str "../../stdlib/forbidden/gc.ac")
-  | "lang.lift" => some (include_str "../../stdlib/experiments/lang/lift.ac")
+  | "experiments.lang.lift" => some (include_str "../../stdlib/experiments/lang/lift.ac")
   | "lang.di" => some (include_str "../../stdlib/lang/di.ac")
-  | "lang.reflect" => some (include_str "../../stdlib/lang/derive.ac")
+  | "lang.reflect" => some (include_str "../../stdlib/lang/reflect.ac")
   | "lang.oop" => some (include_str "../../stdlib/lang/oop.ac")
-  | "par" => some (include_str "../../stdlib/experiments/concurrency/par.ac")
+  | "experiments.concurrency.par" => some (include_str "../../stdlib/experiments/concurrency/par.ac")
   | _ => none
 
 def library? : String → Option Library
-  | "math" => some {source := include_str "../../stdlib/numeric/math.ac"}
-  | "float" => some {source := include_str "../../stdlib/numeric/float.ac"}
-  | "io" => some {source := include_str "../../stdlib/platform/io.ac"}
-  | "dir" => some {source := include_str "../../stdlib/platform/dir.ac"}
-  | "runtime" => some {source := include_str "../../stdlib/experiments/runtime/runtime.ac"}
-  | "slotmap" => some {source := include_str "../../stdlib/experiments/collections/slotmap.ac", privateFields := ["SlotMap"]}
-  | "tracing" => some {
+  | "numeric.math" => some {source := include_str "../../stdlib/numeric/math.ac"}
+  | "numeric.float" => some {source := include_str "../../stdlib/numeric/float.ac"}
+  | "platform.io" => some {source := include_str "../../stdlib/platform/io.ac"}
+  | "platform.dir" => some {source := include_str "../../stdlib/platform/dir.ac"}
+  | "experiments.runtime.runtime" => some {source := include_str "../../stdlib/experiments/runtime/runtime.ac"}
+  | "experiments.collections.slotmap" => some {source := include_str "../../stdlib/experiments/collections/slotmap.ac", privateFields := ["SlotMap"]}
+  | "experiments.runtime.tracing" => some {
       source := include_str "../../stdlib/experiments/runtime/tracing.ac", privateClone := true
       privateFields := ["Gc","GcRuntime","GcNode","GcVisit","GcRoot"]}
-  | "counted" => some {
+  | "experiments.runtime.counted" => some {
       source := include_str "../../stdlib/experiments/runtime/counted.ac", privateClone := true
       privateFields := ["Strong","Weak","RcRuntime","RcEntry","RcQuery"]}
-  | "lang.managed" => some {source := include_str "../../stdlib/experiments/lang/managed.ac"}
-  | "graph" => some {source := include_str "../../stdlib/experiments/collections/graph.ac", privateFields := ["Graph"]}
-  | "rc" => some {source := include_str "../../stdlib/experiments/runtime/rc.ac", privateFields := ["Rc"]}
-  | "vec" => some {source := include_str "../../stdlib/collections/vec.ac", privateFields := ["Vec"]}
-  | "arena" => some {source := include_str "../../stdlib/memory/arena.ac"}
-  | "alloc" => some {source := include_str "../../stdlib/memory/alloc.ac", primitives := ["valid_layout","buffer_size","buffer_align","buffer_byte"]}
-  | "owned" => some {source := include_str "../../stdlib/memory/owned.ac", primitives := ["value_size","value_align","init_buffer"]}
-  | "release" => some {source := include_str "../../stdlib/core/release.ac"}
-  | "eq" => some {source := include_str "../../stdlib/core/eq.ac"}
-  | "int" => some {source := include_str "../../stdlib/numeric/int.ac", primitives := ["add_overflow"]}
-  | "result" => some {source := include_str "../../stdlib/core/result.ac"}
-  | "option" => some {source := include_str "../../stdlib/core/option.ac"}
-  | "mem" => some {source := include_str "../../stdlib/memory/mem.ac", primitives := ["replace"]}
+  | "experiments.lang.managed" => some {source := include_str "../../stdlib/experiments/lang/managed.ac"}
+  | "experiments.collections.graph" => some {source := include_str "../../stdlib/experiments/collections/graph.ac", privateFields := ["Graph"]}
+  | "experiments.runtime.rc" => some {source := include_str "../../stdlib/experiments/runtime/rc.ac", privateFields := ["Rc"]}
+  | "collections.vec" => some {source := include_str "../../stdlib/collections/vec.ac", privateFields := ["Vec"]}
+  | "memory.arena" => some {source := include_str "../../stdlib/memory/arena.ac"}
+  | "memory.alloc" => some {source := include_str "../../stdlib/memory/alloc.ac", primitives := ["valid_layout","buffer_size","buffer_align","buffer_byte"]}
+  | "memory.owned" => some {source := include_str "../../stdlib/memory/owned.ac", primitives := ["value_size","value_align","init_buffer"]}
+  | "core.release" => some {source := include_str "../../stdlib/core/release.ac"}
+  | "core.eq" => some {source := include_str "../../stdlib/core/eq.ac"}
+  | "numeric.int" => some {source := include_str "../../stdlib/numeric/int.ac", primitives := ["add_overflow"]}
+  | "core.result" => some {source := include_str "../../stdlib/core/result.ac"}
+  | "core.option" => some {source := include_str "../../stdlib/core/option.ac"}
+  | "memory.mem" => some {source := include_str "../../stdlib/memory/mem.ac", primitives := ["replace"]}
   | _ => none
+
+-- 公开的平台模块也按相对路径登记。dir_host 仅由 dir 隐式带入。
+def platformSources : List (String × String) := [
+  ("platform.bytes", include_str "../../stdlib/platform/bytes.ac"),
+  ("concurrency.task", include_str "../../stdlib/concurrency/task.ac"),
+  ("platform.process", include_str "../../stdlib/platform/process.ac"),
+  ("platform.net", include_str "../../stdlib/platform/net.ac")]
+
+def isModule (path : String) : Bool :=
+  (library? path).isSome || platformSources.any (·.1 == path)
 
 end Accord.Stdlib

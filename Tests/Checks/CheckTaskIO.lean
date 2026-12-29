@@ -24,7 +24,7 @@ private def permissions (dir : FilePath) : IO Unit := do
   let denied := fun (src why : String) (permissions : Array String) => do
     IO.FS.writeFile file src
     for mode in ["--check","--emit-c"] do reject (permissions ++ #[mode,file.toString]) why
-  let worker := "import std.task; import std.io;
+  let worker := "import std.concurrency.task; import std.platform.io;
     fn reader = x: i32 -> i32 { let p = process_path (); x }
     fn main = () -> i32 { let t = task.spawn reader 2; task.result t }"
   -- 唯一的 IO 依赖在工作侧，不靠父过程的 io.arg 触发授权检查。
@@ -34,13 +34,13 @@ private def permissions (dir : FilePath) : IO Unit := do
   IO.FS.writeFile file worker
   reject (grants ++ #["--trace",file.toString]) "UNBOUND_FFI: process_path"
   for caps in [""," with IO"] do
-    denied ("import std.task;
+    denied ("import std.concurrency.task;
       extern \"C\" fn process_read: i32 -> i32" ++ caps ++ " mock identity;
       fn helper = x: i32 -> i32 { process_read x }
       fn reader = x: i32 -> i32 { helper x }
       fn main = () -> i32 { let t = task.spawn reader 2; task.result t }")
       "TASK_CAPABILITY" grants
-  denied "import std.task; import std.io;
+  denied "import std.concurrency.task; import std.platform.io;
     fn reader = x: ProcessFile -> i32 { process_read x }
     fn main = () -> i32 {
         let file = process_open_arg 0;
@@ -49,7 +49,7 @@ private def permissions (dir : FilePath) : IO Unit := do
     }" "TASK_MODE" grants
   denied (← change worker "i32 { let p = process_path (); x }" "ProcessPath { process_path () }")
     "TASK_MODE" grants
-  denied "import std.task; import std.io;
+  denied "import std.concurrency.task; import std.platform.io;
     fn open_file = path: ref Vec u8 -> Result ProcessFile IoError { io.open path 0 (vec.len path) }
     fn main = () -> i32 {
         let arg = io.arg 0;

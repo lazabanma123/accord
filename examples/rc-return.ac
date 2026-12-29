@@ -1,4 +1,4 @@
-import std.rc;
+import std.experiments.runtime.rc;
 
 // 返回克隆的句柄。原句柄在 keep 的作用域结束时先退出。
 pub fn keep = x: Rc i32 -> Rc i32 {

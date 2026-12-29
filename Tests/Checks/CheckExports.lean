@@ -107,7 +107,7 @@ private def checkBytes (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun dir
     reject fixture #[] "CAPABILITY"
     let seen := "pub fn size = x: ref ByteView -> usize { bytes_len x }"
     let source := dir / "probe.ac"
-    IO.FS.writeFile source ("import std.bytes;\n" ++ seen)
+    IO.FS.writeFile source ("import std.platform.bytes;\n" ++ seen)
     let plain ← cli mode source
     unless plain.exitCode == 0 && !plain.stdout.contains "accord_host_" do
       throw (IO.userError s!"{mode} 纯字节入口不需要宿主回调 {plain.stderr}")
@@ -128,7 +128,7 @@ private def checkBytes (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun dir
           "extern \"C\" fn cb: (writeback ByteView, usize, usize) -> () with ByteVisit;\n" ++
           "fn helper = x: mut ByteView -> () { cb x 0 1; leak (bytes_address x); () }\n" ++
           "pub fn bad = x: mut ByteView -> () { helper x; () }")] do
-      IO.FS.writeFile source ("import std.bytes;\n" ++ body)
+      IO.FS.writeFile source ("import std.platform.bytes;\n" ++ body)
       reject source flags code
     let out ← cli mode fixture flags
     unless out.exitCode == 0 && out.stdout.contains "accord_host_touch(ac_slice_u8" &&

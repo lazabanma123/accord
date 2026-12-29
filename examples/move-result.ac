@@ -1,4 +1,4 @@
-import std.result;
+import std.core.result;
 
 struct Reply {
     current: Owned i32,

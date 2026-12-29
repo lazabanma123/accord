@@ -41,7 +41,7 @@ private def pack (text : String) : String := Id.run do
   return src
 
 private def header := r#"
-import std.float;
+import std.numeric.float;
 
 fn writeBytes = (input: mut Vec u8, data: u64, count: usize) -> Bool {
     let word = data;

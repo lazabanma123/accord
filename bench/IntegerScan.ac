@@ -1,5 +1,5 @@
 // 2048 * 32768 checked increments. Expected checksum: 69204992.
-import std.vec;
+import std.collections.vec;
 
 fn scan = () -> Result i32 AllocError {
     let size: usize = 2048;

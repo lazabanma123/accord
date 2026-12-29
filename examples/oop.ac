@@ -1,4 +1,4 @@
-import std.contract;
+import std.lang.contract;
 import std.lang.oop;
 
 struct Animal { age: Owned i32 }

@@ -1,5 +1,5 @@
-import std.int;
-import std.mem;
+import std.numeric.int;
+import std.memory.mem;
 
 pub fn update = (a: mut Owned i32, b: Owned i32) -> i32 {
     let old = exchange a b;

@@ -24,8 +24,8 @@ def forbiddenHost? (ps : Array Procedure) (name : String) (processLib : Option M
   (Boundary.summarize ps name).trusted.find? fun symbol =>
     !(["process_path", "process_path_byte", "process_path_drop", "process_open_path",
        "process_status", "process_read", "process_close", "process_file_finish"].contains symbol &&
-      processLib.any fun m => m.libraries.contains "process" && m.funcs.any fun f =>
-        f.name.text == symbol && f.library == some "process" &&
+      processLib.any fun m => m.libraries.contains "platform.process" && m.funcs.any fun f =>
+        f.name.text == symbol && f.library == some "platform.process" &&
         f.ffi.any fun s => s.symbol == symbol && s.caps == ["IO"])
 
 def wrapper (site : Token) (worker : Func) : Func :=

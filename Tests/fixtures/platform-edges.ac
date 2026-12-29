@@ -1,5 +1,5 @@
-import std.dir;
-import std.net;
+import std.platform.dir;
+import std.platform.net;
 
 // 主动丢弃已打开的游标、监听器和连接，检查错误出口中的作用域清理。
 fn run = () -> Result () IoError {

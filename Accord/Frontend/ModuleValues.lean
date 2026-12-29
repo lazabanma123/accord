@@ -152,7 +152,7 @@ private def standard (ctx : Context) (t : Token) (lib : String) : Resolve Space 
   for n in scope.symbols do
     let f := m.funcs.find? (·.name.text == n)
     let visible := !f.any (·.libraryPrivate)
-    let name := (n.dropPrefix (lib ++ ".")).toString
+    let name := (n.dropPrefix (Stdlib.stem lib ++ ".")).toString
     members := members.insert name ⟨n,visible⟩
   let s : Space := {members}
   modify fun st => {st with std := st.std.insert lib s, imports := st.imports.push k}
@@ -166,12 +166,19 @@ private def space (ctx : Context) (t : Token) (path : String) : Resolve Space :=
 
 private partial def member (ctx : Context) (t : Token) (path n : String) : Resolve Value := do
   if path == "std" then
-    let lib :: rest := n.splitOn "." | throw (t.error "MODULE: 缺少标准库名字")
-    let sub := "std." ++ lib
-    if rest.isEmpty then
-      discard (standard ctx t lib)
-      return .mod sub
-    return ← member ctx t sub (String.intercalate "." rest)
+    -- 从根选择模块时，按完整登记路径分开模块与成员，不把目录当模块。
+    let mut parts := n.splitOn "."
+    let mut key := ""
+    while let part :: rest := parts do
+      key := if key.isEmpty then part else key ++ "." ++ part
+      if Stdlib.isModule key then
+        let sub := "std." ++ key
+        if rest.isEmpty then
+          discard (standard ctx t key)
+          return .mod sub
+        return ← member ctx t sub (String.intercalate "." rest)
+      parts := rest
+    throw (t.error s!"IMPORT: 未知标准库 std.{n}")
   let s ← space ctx t path
   let some decl := s.members[n]? | throw (t.error s!"MODULE: {path} 没有成员 {n}")
   unless decl.visible do throw (t.error s!"PRIVATE: {path}.{n} 未公开")

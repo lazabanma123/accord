@@ -279,7 +279,7 @@ private partial def expression (m : Module) (env : Env) (e : Expr) (expected : O
   let some (n,tag) ← construct? m env k expected | do
     if let .call _ _ := e then
       -- L2 已选定具体方法。实参中的构造器也需要与签名相同的具体布局名。
-      let (k,args,f) ← if m.libraries.contains "task" &&
+      let (k,args,f) ← if m.libraries.contains "concurrency.task" &&
           (TypedTask.isSpawn k.text || k.text == "task.result") then do
         let some (Expr.var x) := args[0]? | throw (k.error "TASK: 需要工作函数或任务绑定")
         let spawn := TypedTask.isSpawn k.text
@@ -457,7 +457,7 @@ private def elaborate (m : Module) : Gen Module := do
 
 def prepare (m : Module) (limit : Nat) : Except String Module := do
   validate m
-  if m.enums.isEmpty && m.records.isEmpty && !m.libraries.contains "task" then return m
+  if m.enums.isEmpty && m.records.isEmpty && !m.libraries.contains "concurrency.task" then return m
   return (← (elaborate m).run {remaining := limit}).1
 
 end Accord.Data

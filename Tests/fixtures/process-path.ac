@@ -1,4 +1,4 @@
-import std.process;
+import std.platform.process;
 
 fn main = () -> i32 {
     let path = process_path ();

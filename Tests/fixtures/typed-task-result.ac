@@ -1,5 +1,5 @@
-import std.vec;
-import std.task;
+import std.collections.vec;
+import std.concurrency.task;
 
 // 每个 Ok 都携带一个新缓冲区。Err 没有需要释放的缓冲区。
 fn produce = (src: ref Vec i32, index: usize) -> Result (Vec i32) AllocError {

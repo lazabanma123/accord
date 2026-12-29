@@ -1,4 +1,4 @@
-import std.contract;
+import std.lang.contract;
 
 fn provide_square = source: Decls -> Decls {
     quote {

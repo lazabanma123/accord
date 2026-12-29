@@ -1,4 +1,4 @@
-import std.task;
+import std.concurrency.task;
 
 repr(C) packed struct Packet { tag: u8, data: Array i32 2 }
 impl Copy for Packet {}

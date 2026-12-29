@@ -1,4 +1,4 @@
-import std.vec;
+import std.collections.vec;
 
 struct Point { x: i32, y: i32 }
 impl Copy for Point {}

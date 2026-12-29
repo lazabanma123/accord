@@ -1,5 +1,5 @@
-import std.task;
-import std.slotmap;
+import std.concurrency.task;
+import std.experiments.collections.slotmap;
 
 fn replace_entry = pool: SlotMap -> old: NodeId -> i32 {
     let removed = slotmap.remove pool old;

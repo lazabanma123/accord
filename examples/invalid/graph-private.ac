@@ -1,4 +1,4 @@
-import std.graph;
+import std.experiments.collections.graph;
 
 fn main = () -> i32 {
     let made = graph.try_new 2;

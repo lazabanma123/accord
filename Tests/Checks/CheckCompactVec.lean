@@ -57,7 +57,7 @@ private structure Case where
 private def filled (c : Case) (capacity := 2053) (count := 2053) : String :=
   let decl := if c.fields.isEmpty then "" else
     "struct " ++ c.name ++ " { " ++ c.fields ++ " }\nimpl Copy for " ++ c.name ++ " {}\n"
-  "import std.vec;\n" ++ decl ++
+  "import std.collections.vec;\n" ++ decl ++
   "fn exercise = () -> Result i32 AllocError {
     let xs = vec.try_new " ++ c.name ++ " " ++ toString capacity ++ " |?;
     let x: " ++ c.name ++ " = " ++ c.init ++ ";

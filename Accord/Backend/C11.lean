@@ -161,7 +161,7 @@ private def checked {α} (x : Check α) : Emit α := do
   | .ok a => return a
   | .error msg => fail msg
 
--- std.task 由 Stdlib 单独解析并保留名字。用户声明的同名 mock 不能启动线程。
+-- std.concurrency.task 由 Stdlib 单独解析并保留名字。用户声明的同名 mock 不能启动线程。
 private inductive TaskOp where
   | shared | taken | result | wait
   deriving BEq
@@ -176,11 +176,11 @@ private def taskOp? (s : External) : Emit (Option TaskOp) := do
   | _, _, _, _, _ => return none
 
 private def bindHost (s : External) : Emit C11Host.Binding := do
-  if s.sync || s.depends.isSome || s.model == "spawn" then fail "原生任务需要 std.task 的平台契约"
+  if s.sync || s.depends.isSome || s.model == "spawn" then fail "原生任务需要 std.concurrency.task 的平台契约"
   let st ← get
   -- 只绑定平台模块实际引入的声明。用户自写的同名 extern 不能接通进程 API。
   let builtin := st.processLib.any fun m => m.funcs.any fun f =>
-    f.name.text == s.symbol && f.library == some "process"
+    f.name.text == s.symbol && f.library == some "platform.process"
   let some m := (if builtin then st.processLib else st.host)
     | fail s!"外部调用 {s.symbol} 需要 --host FILE.c"
   requireGeneral
@@ -660,7 +660,7 @@ private def ops (ps : Array Procedure) (p : Procedure) (xs : List Op) (exiting :
       let i ← resolve ps name
       let target := ps[i]!
       unless (← get).taskLibrary && target.modes == [.value] && target.arity == 1 &&
-          target.output.isNone && !bundle target do fail (t.error "TASK: 需要 std.task 的静态一元任务入口")
+          target.output.isNone && !bundle target do fail (t.error "TASK: 需要 std.concurrency.task 的静态一元任务入口")
       -- 没有 with 的外部声明仍可能触及不安全的宿主状态。
       unless (Boundary.summarize ps name).trusted.isEmpty do
         fail (t.error s!"TASK_FFI: 工作函数 {name} 不能调用外部实现")
@@ -1111,7 +1111,7 @@ def emitLibrary (ps : Array Procedure) (roots : Array Nat) (exports : String)
 def emit (ps : Array Procedure) (host : Option Module := none) (libraries : List String := [])
     (processLib : Option Module := none) : Check String := do
   let some root := ps.findIdx? (·.name == "main") | throw "C11: 缺少 main"
-  let taskLibrary := libraries.contains "task"
+  let taskLibrary := libraries.contains "concurrency.task"
   let result := match generate ps #[root] false host taskLibrary processLib with
     | .error .general => generate ps #[root] true host taskLibrary processLib
     | other => other

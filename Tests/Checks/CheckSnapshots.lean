@@ -6,7 +6,7 @@ open Accord
 
 -- 第一行只有 -0.0 需要单独存高半字，第二行的两个宽字段必须保留记录。
 private def program := r#"
-import std.vec;
+import std.collections.vec;
 
 struct Row { a: i32, b: u32, c: f64, d: i32, e: i64, f: i32, g: i32 }
 impl Copy for Row {}
@@ -53,7 +53,7 @@ fn run_test = () -> i32 {
 
 private def serialSrc := program ++ "fn main = () -> i32 { run_test () }"
 
-private def taskSrc := "import std.task;\n" ++ program ++ r#"
+private def taskSrc := "import std.concurrency.task;\n" ++ program ++ r#"
 fn plus = a: i32 -> i32 { add a 1 }
 
 fn main = () -> i32 {

@@ -1,4 +1,4 @@
-/* Trusted Win64 adapter for std.net and std.dir. All calls run on the owner
+/* Trusted Win64 adapter for std.platform.net and std.platform.dir. All calls run on the owner
    thread. Lean's toolchain shadows <windows.h> with a two-function stub. */
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX

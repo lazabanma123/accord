@@ -1366,7 +1366,7 @@ def twoEnvs := recursiveClosure.replace "run f 1"
 
 namespace Staging
 
-def generic := "import std.contract; interface Score { fn score: mut Self -> i32; }
+def generic := "import std.lang.contract; interface Score { fn score: mut Self -> i32; }
 impl Score for Owned i32 {
     fn score = x: mut Owned i32 -> i32 { x.write (add (x.read ()) 1); x.read () }
 }
@@ -1376,7 +1376,7 @@ pub fn twice = x: mut T -> i32 restrict! Score T {
     add a b
 }
 fn main = () -> i32 { let v = heap.new 20; twice v }"
-def hkt := "import std.contract; struct Pair { left: i32, right: i32 } impl Copy for Pair {}
+def hkt := "import std.lang.contract; struct Pair { left: i32, right: i32 } impl Copy for Pair {}
 fn Both = A: Type -> Type { Pair }
 fn Left = A: Type -> Type { Pair }
 interface Map { fn mapped: (i32 -> i32) -> Self i32 -> Self i32; }
@@ -1426,7 +1426,7 @@ def contract (src : String) := (Api.snapshot src).toOption.bind (·.exports.head
 def shared := generic.replace "x.write (add (x.read ()) 1); " "" |>.replace "new 20" "new 21" |>.replace ": mut " ": ref "
 #guard Aggregates.runs shared 1 42 1
 #guard (contract shared).map (·.groups) == some [["shared Owned i32"]]
-#guard rejects ("import std.contract; interface Score { fn score: Self -> i32; }
+#guard rejects ("import std.lang.contract; interface Score { fn score: Self -> i32; }
 impl Score for Owned i32 {
     fn score = x: Owned i32 -> i32 { let y = x; y.read () }
 }
@@ -1439,7 +1439,7 @@ fn main = () -> i32 { let v = heap.new 20; twice v }") "MOVED"
 #guard rejects (generic.replace "Self -> i32" "Self -> Bool") "INTERFACE"
 #guard rejects (generic.replace "twice v" "twice 21") "INTERFACE"
 #guard rejects (generic.replace "twice v" "0") "API"
-#guard result ("import std.contract; fn provide = () -> Decl {
+#guard result ("import std.lang.contract; fn provide = () -> Decl {
     quote { impl Score for i32 { fn score = x: i32 -> i32 { x } } }
 }
 interface Score { fn score: Self -> i32; }
@@ -1456,13 +1456,13 @@ fn main = () -> i32 { sum_twice 21 }") == some 42
 #guard result ("fn id = x: T -> T { x } " ++ mainFn "let x = id true; if x {return id 42;} 0") == some 42
 #guard rejects ("fn id = T: Type -> x: T -> T { x } " ++ mainFn "id 42") "ARITY"
 #guard rejects ("fn id = x: Typo -> Typo { x } " ++ mainFn "id 42") "TYPE"
-#guard result ("import std.result; fn pass = x: Result T E -> Result T E { x } " ++ mainFn
+#guard result ("import std.core.result; fn pass = x: Result T E -> Result T E { x } " ++ mainFn
   "let a: Result i32 Bool = Ok 42; let b = pass a;
    match b { Ok n => {return n;} Err _ => {return 0;} }") == some 42
-#guard result ("import std.option; fn pass = x: Option (Owned T) -> Option (Owned T) { x } " ++ mainFn
+#guard result ("import std.core.option; fn pass = x: Option (Owned T) -> Option (Owned T) { x } " ++ mainFn
   "let a = heap.new 42; let p = Option.Some a; let r = pass p;
    match r { Some u => {return u.read ();} None => {return 0;} }") == some 42
-#guard rejects ("import std.option; fn pair = a: Option T -> b: Option T -> i32 { 42 } " ++ mainFn
+#guard rejects ("import std.core.option; fn pair = a: Option T -> b: Option T -> i32 { 42 } " ++ mainFn
   "let a = Option.Some 1; let b = Option.Some true; pair a b") "实参类型不一致"
 #guard result ("struct Wrap T { value: T } fn id = x: T -> T { x } " ++ mainFn
   "let w = Wrap 42; let Wrap x = w; id x") == some 42
@@ -1494,10 +1494,10 @@ def typeFlow := include_str "../examples/type-flow.ac"
 #guard Aggregates.runs ("fn take = x: Owned i32 -> i32 { x.read () } " ++
   mainFn "let h = heap.new 42; let R = type_of (take h); let y: R = h.read (); y") 1 42 1
 
-def keepOption := "import std.option; fn keep = x: Option T -> y: T -> T { y } "
+def keepOption := "import std.core.option; fn keep = x: Option T -> y: T -> T { y } "
 #guard result (keepOption ++ mainFn "let n: i32 = 42; keep None n") == some 42
 #guard rejects (keepOption ++ mainFn "let a: Option Bool = None; let n: i32 = 42; keep a n") "TYPE"
-def maybePass := "import std.option; fn pass = x: Option T -> Option T { x } "
+def maybePass := "import std.core.option; fn pass = x: Option T -> Option T { x } "
 #guard result (maybePass ++ mainFn "let y: Option i32 = pass None; 42") == some 42
 #guard rejects (maybePass ++ mainFn "let y = pass None; 42") "无法从入参确定"
 #guard rejects (maybePass ++ mainFn "let A = type_of None; 42") "TYPE"
@@ -1506,7 +1506,7 @@ def chooseType := "struct A {x: i32} struct B {x: i32}
   fn Pick = T: Type -> Type { if equal T A {return Bool;} i32 } "
 #guard result (chooseType ++ mainFn
   "let Alias = A; let c: Pick Alias = true; let n: Pick B = 42; if c {return n;} 0") == some 42
-#guard result ("import std.result; fn Pair = T: Type -> U: Type -> Type { Result T U } " ++
+#guard result ("import std.core.result; fn Pair = T: Type -> U: Type -> Type { Result T U } " ++
   mainFn "let x: Pair i32 Bool = Ok 42; match x {Ok n => {return n;} Err _ => {return 0;}}") == some 42
 #guard result ("fn Map = T: Type -> Type { if equal T i32 {return Bool;} T }
   fn test = x: Map i32 -> Bool { x } " ++ mainFn "if test true {return 42;} 0") == some 42
@@ -1629,7 +1629,7 @@ def repeatLayout := "fn loop = n: i32 -> x: i32 -> i32 { let A = Array i32 n;
 #guard rejects ("fn unused = x: Missing i32 -> i32 { 1 } " ++ mainFn "42") "TYPE"
 #guard rejects ("struct X { n: Missing i32 } impl Copy for X {} " ++ mainFn "42") "TYPE"
 #guard rejects ("enum X { Some Missing i32, None } " ++ mainFn "42") "TYPE"
-#guard rejects "import std.contract; interface Score { fn score: Self -> i32; }
+#guard rejects "import std.lang.contract; interface Score { fn score: Self -> i32; }
 impl Score for Owned i32 {
     fn score = x: Owned i32 -> i32 { let y = x; y.read () }
 }
@@ -1979,13 +1979,13 @@ private def parallelLib := include_str "../examples/par.ac"
 #guard (run ownedLib 1).map (·.value) == some 42
 #guard (run failedLib 2).map (·.value) == some 41
 #guard (run failedLib 3).map (·.value) == some 42
-#guard result ("import std.task; " ++ mainFn "42") == some 42
-#guard rejects ("import std.task; " ++ decl ++ mainFn "42") "IMPORT"
+#guard result ("import std.concurrency.task; " ++ mainFn "42") == some 42
+#guard rejects ("import std.concurrency.task; " ++ decl ++ mainFn "42") "IMPORT"
 #guard rejects (include_str "../examples/invalid/task-busy.ac") "TASK_BUSY"
 #guard rejects (include_str "../examples/invalid/task-escape.ac") "TASK_BUSY"
 #guard rejects (include_str "../examples/invalid/task-worker.ac") "TASK_CAPABILITY"
 
-private def usingTask (body : String) := "import std.task; fn work = x: i32 -> i32 { add x 1 } " ++
+private def usingTask (body : String) := "import std.concurrency.task; fn work = x: i32 -> i32 { add x 1 } " ++
   mainFn ("let audio = heap.new 41; let t = spawn work audio; " ++ body)
 #guard schedule (usingTask "join t; audio.write 42; audio.read ()") ==
   some ["Start task 2@0","Join task 2@0","W audio = 42","F audio"]
@@ -2000,9 +2000,9 @@ private def usingTask (body : String) := "import std.task; fn work = x: i32 -> i
 #guard schedule parallelLib == some ["Start task 2@0","Start task 3@0","Join task 2@0","Join task 3@0"]
 #guard (run parallelLib).map (·.value) == some 42
 #guard (run (parallelLib.replace "upper, add" "upper, sub")).map (·.value) == some (-2)
-#guard (run ("import std.task; " ++ parallelLib)).map (·.value) == some 42
+#guard (run ("import std.concurrency.task; " ++ parallelLib)).map (·.value) == some 42
 #guard rejects parallelLib "CAPABILITY"
-#guard rejects (parallelLib.replace "import std.par;" "import std.task;") "MACRO"
+#guard rejects (parallelLib.replace "import std.experiments.concurrency.par;" "import std.concurrency.task;") "MACRO"
 #guard rejects (parallelLib.replace "fn lower" "extern \"C\" fn effect: i32 -> i32 with IO mock identity;
    fn lower" |>.replace "sub x 1" "effect x") "TASK_CAPABILITY"
 
@@ -2022,7 +2022,7 @@ def facts : List Edge := [⟨1,2,0⟩,⟨2,3,1⟩]
 #guard !replay facts ⟨1,3,1⟩ []
 #guard !replay facts ⟨1,3,2⟩ facts
 
-def clamp := "import std.contract; pub fn clamp = (lo: i32, hi: i32, x: i32) -> i32
+def clamp := "import std.lang.contract; pub fn clamp = (lo: i32, hi: i32, x: i32) -> i32
     requires! (lo <= hi) ensures! (lo <= out) ensures! (out <= hi) {
     if x < lo { return lo; }
     if x > hi { return hi; }
@@ -2042,14 +2042,14 @@ def wrapper := "fn wrap = (a: i32, b: i32) -> i32 requires! (a < b)
 #guard rejects (clamp ++ wrapper.replace "requires! (a < b)" "" ++ mainFn "wrap 2 9")
   "clamp requires 无法证明"
 #guard rejects (clamp ++ mainFn "let alias = clamp; alias 5 0 3") "暂只支持直接调用"
-#guard rejects "import std.contract; fn main = () -> i32 requires! (false) { 0 }" "main requires"
-#guard rejects "import std.contract; fn main = () -> i32 requires! (1) { 0 }" "TYPE"
+#guard rejects "import std.lang.contract; fn main = () -> i32 requires! (false) { 0 }" "main requires"
+#guard rejects "import std.lang.contract; fn main = () -> i32 requires! (1) { 0 }" "TYPE"
 #guard rejects (clamp.replace "lo <= hi" "lo <= out" ++ mainFn "0") "UNBOUND"
 #guard rejects (clamp.replace "lo <= hi" "old(lo) <= hi" ++ mainFn "0") "old"
 #guard rejects (clamp.replace "lo <= hi" "lo <= 2147483648" ++ mainFn "0") "OVERFLOW"
 
 def positive := "total fn positive = n: i32 -> Bool { n > 0 } "
-def required := "import std.contract; " ++ positive ++ "fn use = n: i32 -> i32 requires! (positive n) { n } "
+def required := "import std.lang.contract; " ++ positive ++ "fn use = n: i32 -> i32 requires! (positive n) { n } "
 def guarded := "fn guarded = n: i32 -> i32 {
     if n <= 0 { return 0; }
     use n
@@ -2070,8 +2070,8 @@ def guarded := "fn guarded = n: i32 -> i32 {
 def staged := required ++ mainFn "let n = use 2; let A = Array i32 n; array_len A"
 #guard result staged == some 2
 #guard rejects (staged.replace "use 2" "use 0") "use requires"
-def reset := "import std.contract; fn reset = n: mut i32 -> () ensures! (n == 0) { n = 0; () } "
-def writeBack := (required.replace "import std.contract; " "") ++ guarded.replace "use n" "reset n; use n" ++ mainFn "let a = 1; guarded a"
+def reset := "import std.lang.contract; fn reset = n: mut i32 -> () ensures! (n == 0) { n = 0; () } "
+def writeBack := (required.replace "import std.lang.contract; " "") ++ guarded.replace "use n" "reset n; use n" ++ mainFn "let a = 1; guarded a"
 #guard rejects (reset ++ writeBack) "use requires 已证违反"
 #guard rejects (reset.replace "ensures! (n == 0)" "" ++ writeBack) "use requires 无法证明"
 #guard rejects (required ++ mainFn "let n = 1; { let n = 0; use n; } 0") "use requires"
@@ -2080,23 +2080,23 @@ def writeBack := (required.replace "import std.contract; " "") ++ guarded.replac
 #guard rejects (required ++ mainFn "let n = 1; while n > 0 { n = 0; } use n") "use requires"
 #guard result (required ++ mainFn "let n = 1; while n > 0 { use n; n = 0; } 42") == some 42
 
-def maintain := "import std.contract; fn set = n: mut i32 -> () maintains! (n > 0) { n = 0; n = 1; () } "
+def maintain := "import std.lang.contract; fn set = n: mut i32 -> () maintains! (n > 0) { n = 0; n = 1; () } "
 def runSet := mainFn "let a = 2; set a; a"
 #guard result (maintain ++ runSet) == some 1
 #guard rejects (maintain ++ runSet.replace "a = 2" "a = 0") "set maintains"
 #guard rejects (maintain.replace "n = 1;" "" ++ runSet) "set maintains"
 #guard rejects (maintain.replace "maintains! (n > 0)" "preserves! n" ++ runSet) "set preserves"
-def restore := "import std.contract; fn set = n: mut Bool -> () preserves! n { let saved = n; n = true; n = saved; () } "
+def restore := "import std.lang.contract; fn set = n: mut Bool -> () preserves! n { let saved = n; n = true; n = saved; () } "
 #guard result (restore ++ mainFn "let a = false; set a; if a { return 0; } 1") == some 1
 #guard rejects (restore.replace "n = saved;" "" ++ mainFn "0") "set preserves"
-def inc := "import std.contract; fn inc = n: i32 -> i32 ensures! (out > old(n)) { n + 1 } "
+def inc := "import std.lang.contract; fn inc = n: i32 -> i32 ensures! (out > old(n)) { n + 1 } "
 #guard result (inc ++ mainFn "inc 41") == some 42
 #guard failsAtRun (inc ++ mainFn "inc 2147483647") "OVERFLOW"
 #guard rejects (inc.replace "n + 1" "n - 1" ++ mainFn "0") "inc ensures"
 #guard rejects (inc.replace "n + 1" "wrapping_add n 1" ++ mainFn "0") "inc ensures"
 
 -- 业务分支中的调用仍然执行。只用于 requires 的调用不会进入运行轨迹。
-def allocate := "import std.contract; " ++ positive ++ "pub fn allocate = n: i32 -> Owned i32 requires! (positive n) { heap.new n } "
+def allocate := "import std.lang.contract; " ++ positive ++ "pub fn allocate = n: i32 -> Owned i32 requires! (positive n) { heap.new n } "
 def allocBody := mainFn "let a = allocate 42; a.read ()"
 #guard (runSource (allocate ++ allocBody) true).toOption ==
   (runSource (allocate.replace " requires! (positive n)" "" ++ allocBody) true).toOption
@@ -2112,11 +2112,11 @@ def readBody := "let a = heap.new 42; let n = a.read (); if n > 0 { return use n
 #guard result (required ++ mainFn readBody) == some 42
 #guard rejects (required ++ mainFn (readBody.replace "use n" "use (a.read ())")) "无法证明"
 #guard rejects (required ++ mainFn "let a = heap.new 42; use (a.read ())") "无法证明"
-def nonzero := "import std.contract; fn nz = n: i32 -> i32 requires! (n != 0) { n }
+def nonzero := "import std.lang.contract; fn nz = n: i32 -> i32 requires! (n != 0) { n }
   fn g = n: i32 -> i32 { if n == 0 { return 0; } nz n } "
 #guard result (nonzero ++ mainFn "g (-1)") == some (-1)
 #guard rejects (nonzero ++ mainFn "nz 0") "nz requires 已证违反"
-def step := "import std.contract; fn step = n: i32 -> i32 requires! (n > 0) ensures! (out > 0) {
+def step := "import std.lang.contract; fn step = n: i32 -> i32 requires! (n > 0) ensures! (out > 0) {
   if n <= 1 { return n; }
   step (n - 1)
 } "
@@ -2150,12 +2150,12 @@ private def directTrace (src : String) := (runSource (src.replace "x: T" "x: ref
 #guard result (checked.replace "x > 0" "x == x" |>.replace "checked_id 42"
   "if checked_id true { return checked_id 42; } 0") == some 42
 #guard rejects (checked.replace "checked_id 42" "if checked_id true { return checked_id 42; } 0") "TYPE"
-#guard rejects (checked.replace "import std.contract;" "import std.vec;") "未声明的模板"
+#guard rejects (checked.replace "import std.lang.contract;" "import std.collections.vec;") "未声明的模板"
 #guard Staging.denied checked "LIMIT" {expansions := 2}
-#guard result ("import std.contract; " ++ mainFn "let requires = 42; requires") == some 42
+#guard result ("import std.lang.contract; " ++ mainFn "let requires = 42; requires") == some 42
 
 -- 单项模板不能暗中加第二项。模板不能写入函数体或让 impl 头承担值契约。
-private def combined := "import std.contract;
+private def combined := "import std.lang.contract;
   fn positive_copy = A: Type -> n: Identifier -> Constraints {
       quote { restrict! Copy #A requires! (#n > 0) ensures! (out == old (#n)) }
   }
@@ -2165,15 +2165,15 @@ private def combined := "import std.contract;
 #guard rejects (combined.replace "Constraints" "Constraint") "Constraint 需要一项"
 #guard rejects (combined.replace "restrict! Copy #A" "fn extra = () -> i32 {0}") "约束模板只能生成"
 #guard rejects ("fn hole = () -> Constraints {quote {}} fn main = () -> i32 hole! () {42}") "至少需要一项"
-#guard rejects ("import std.contract; struct Z T {x:T} impl Copy for Z T requires! (true) {} " ++
+#guard rejects ("import std.lang.contract; struct Z T {x:T} impl Copy for Z T requires! (true) {} " ++
   mainFn "42") "impl 头只接受接口约束"
-#guard rejects ("import std.contract; " ++ mainFn "requires! (true) 42") "需要标识符"
+#guard rejects ("import std.lang.contract; " ++ mainFn "requires! (true) 42") "需要标识符"
 #guard rejects (maintain.replace "maintains! (n > 0)" "preserves! (n + 1)" ++ runSet) "单个名称"
 #guard rejects (maintain.replace "maintains! (n > 0)" "preserves! missing" ++ runSet) "UNBOUND"
 
 -- 同一个结果类型有两个解。类型限制可筛选，值契约不能参与选择。
 private def ambiguous := include_str "../examples/invalid/ambiguous-type.ac"
-private def choice (cl : String) := "import std.contract; " ++
+private def choice (cl : String) := "import std.lang.contract; " ++
   ambiguous.replace "i32 { 0 }" ("i32 " ++ cl ++ " { 42 }")
 #guard result (choice "restrict! Copy T") == some 42
 #guard rejects (choice "requires! (true)") "AMBIGUOUS"
@@ -2187,37 +2187,37 @@ end ContractTests
 namespace StandardLibrary
 
 def checkSum (args : String) :=
-  "import std.int; " ++ mainFn ("let r = checked_add " ++ args ++ ";
+  "import std.numeric.int; " ++ mainFn ("let r = checked_add " ++ args ++ ";
     match r { Sum n => { return n; } Overflow => { return 91; } }")
 
 #guard result (checkSum "7 35") == some 42
 #guard result (checkSum "2147483647 0") == some 2147483647
 #guard result (checkSum "2147483647 1") == some 91
 #guard result (checkSum "(-2147483648) (-1)") == some 91
-#guard rejects ("import std.int; " ++ mainFn
+#guard rejects ("import std.numeric.int; " ++ mainFn
   "let r = checked_add 1 2; match r { Sum n => { return n; } }") "MATCH"
-#guard rejects ("import std.int; " ++ mainFn
+#guard rejects ("import std.numeric.int; " ++ mainFn
   "let x: u8 = 7; let r = checked_add x 2; 0") "TYPE"
 #guard rejects (mainFn "let r = checked_add 7 35; 0") "UNBOUND"
-#guard rejects ("import std.mem; " ++ mainFn "let r = checked_add 7 35; 0") "UNBOUND"
+#guard rejects ("import std.memory.mem; " ++ mainFn "let r = checked_add 7 35; 0") "UNBOUND"
 #guard rejects ("import std.unknown; " ++ mainFn "0") "IMPORT"
-#guard rejects ("import std.int; import std.int; " ++ mainFn "0") "IMPORT"
-#guard rejects (mainFn "0" ++ " import std.int;") "IMPORT"
-#guard rejects ("import std.int;
+#guard rejects ("import std.numeric.int; import std.numeric.int; " ++ mainFn "0") "IMPORT"
+#guard rejects (mainFn "0" ++ " import std.numeric.int;") "IMPORT"
+#guard rejects ("import std.numeric.int;
 fn checked_add = () -> i32 { 1 } " ++ mainFn "0") "2:4: IMPORT"
-#guard rejects ("import std.int; struct Overflow { a: i32 } " ++ mainFn "0") "IMPORT"
-#guard rejects ("import std.int; fn add_overflow = () -> i32 { 1 } " ++ mainFn "0") "IMPORT"
-#guard rejects ("import std.mem; fn replace = () -> i32 { 1 } " ++ mainFn "0") "IMPORT"
-#guard result ("import std.int; " ++ mainFn "let checked_add = 42; checked_add") == some 42
-#guard result ("import std.int; fn id = T: Type -> x: T -> T { x } " ++ mainFn
+#guard rejects ("import std.numeric.int; struct Overflow { a: i32 } " ++ mainFn "0") "IMPORT"
+#guard rejects ("import std.numeric.int; fn add_overflow = () -> i32 { 1 } " ++ mainFn "0") "IMPORT"
+#guard rejects ("import std.memory.mem; fn replace = () -> i32 { 1 } " ++ mainFn "0") "IMPORT"
+#guard result ("import std.numeric.int; " ++ mainFn "let checked_add = 42; checked_add") == some 42
+#guard result ("import std.numeric.int; fn id = T: Type -> x: T -> T { x } " ++ mainFn
   "let r = checked_add 7 35; match r { Sum n => { return id i32 n; } Overflow => { return 0; } }") == some 42
 
 def sample := include_str "../examples/stdlib.ac"
 #guard (runSource sample (heapLimit := some 2)).toOption.map (·.value) == some 42
 #guard rejects (include_str "../examples/invalid/stdlib-alias.ac") "5:26: ALIAS"
-#guard rejects ("import std.mem; " ++ mainFn
+#guard rejects ("import std.memory.mem; " ++ mainFn
   "let a = heap.new 7; let b = heap.new 35; let old = exchange a b; b.read ()") "MOVED"
-#guard result ("import std.mem; " ++ mainFn
+#guard result ("import std.memory.mem; " ++ mainFn
   "let a = heap.new 7; let b = heap.new 35; let old = exchange a b; sub (a.read ()) (old.read ())") == some 28
 #guard (Api.snapshot sample).toOption.any fun s =>
   s.exports.map (·.name) == ["update"] &&
@@ -2225,12 +2225,12 @@ def sample := include_str "../examples/stdlib.ac"
 
 -- 布局检查沿按值字段展开，只有 Owned 截断递归。
 private def nodeDecl (ty : String) :=
-  "import std.option; struct Node { value: i32, next: " ++ ty ++ " } "
+  "import std.core.option; struct Node { value: i32, next: " ++ ty ++ " } "
 
 #guard result (nodeDecl "Option (Owned Node)" ++ mainFn "42") == some 42
 #guard result (nodeDecl "Owned Node" ++ mainFn "42") == some 42
 #guard result ("enum Link T { End, More T } struct N { tail: Link (Owned N) } " ++ mainFn "42") == some 42
-#guard result ("import std.option; struct A { b: Option B } struct B { a: Owned A } " ++ mainFn "42") == some 42
+#guard result ("import std.core.option; struct A { b: Option B } struct B { a: Owned A } " ++ mainFn "42") == some 42
 #guard rejects (nodeDecl "Node" ++ mainFn "0") "按值递归"
 #guard rejects (nodeDecl "ref Node" ++ mainFn "0") "PARAM"
 #guard rejects (nodeDecl "Option (Owned Node)" ++ "struct Bad { n: Bad } " ++ mainFn "0") "按值递归"
@@ -2239,7 +2239,7 @@ private def nodeDecl (ty : String) :=
 #guard rejects (nodeDecl "Option (Owned Missing)" ++ mainFn "0") "未知 Owned 目标类型"
 #guard rejects (nodeDecl "Option" ++ mainFn "0") "缺少类型实参"
 #guard rejects ("struct Node { next: Option (Owned Node) } " ++ mainFn "0") "未解析的类型构造器"
-#guard rejects ("import std.option; struct Node { next: Option (Owned Node) } impl Copy for Node {} " ++ mainFn "0") "COPY"
+#guard rejects ("import std.core.option; struct Node { next: Option (Owned Node) } impl Copy for Node {} " ++ mainFn "0") "COPY"
 #guard result (nodeDecl "Option (Owned Node)" ++ mainFn "let n = Node 7 None; 0") == some 0
 #guard result (nodeDecl "Option (Owned Node)" ++ "fn f = n: Node -> i32 { 0 } " ++ mainFn "0") == some 0
 #guard result (nodeDecl "Option (Owned Node)" ++ "fn f = n: Owned Node -> i32 { 0 } " ++ mainFn "0") == some 0
@@ -2264,9 +2264,9 @@ private def failure := exampleSrc.replace "update a false" "update a true"
   f.groups == [["move Owned i32","Bool"]] && f.result == "Result[Owned i32, Failure[Owned i32]]" &&
   f.records.contains "Failure[Owned i32] { code: i32, original: Owned i32 }"
 
-private def opt (body : String) := "import std.option; " ++ mainFn body
+private def opt (body : String) := "import std.core.option; " ++ mainFn body
 private def pair (body : String) :=
-  "import std.option; struct Pair T { left: T, right: T } " ++ mainFn body
+  "import std.core.option; struct Pair T { left: T, right: T } " ++ mainFn body
 
 #guard result (opt "let a: Option i32 = Some 42; match a {Some n => {return n;} None => {}} 0") == some 42
 #guard result (opt "let a = Option.Some 42; let b: Option Bool = Some true;
@@ -2285,13 +2285,13 @@ private def pair (body : String) :=
   "let r: R = Ok (); match r { Ok u => {return 42;} Empty => {}} 0") == some 42
 #guard rejects ("enum R { Ok (), Empty } " ++ mainFn "let r: R = Empty (); 0") "ARITY"
 #guard rejects ("enum R { Ok (), Empty } " ++ mainFn "let r: R = Ok; 0") "ARITY"
-#guard result ("import std.result; enum Other { Ok i32, Err } " ++ mainFn
+#guard result ("import std.core.result; enum Other { Ok i32, Err } " ++ mainFn
   "let a: Result i32 Bool = Ok 1; let b = Other.Ok 42; match b {Ok n => {return n;} Err => {}} 0") == some 42
-#guard rejects ("import std.result; " ++ mainFn "let a = Result.Ok 42; 0") "类型参数 E"
-#guard result ("import std.result; import std.option; " ++ mainFn
+#guard rejects ("import std.core.result; " ++ mainFn "let a = Result.Ok 42; 0") "类型参数 E"
+#guard result ("import std.core.result; import std.core.option; " ++ mainFn
   "let r: Result (Option i32) () = Ok (Some 42);
    match r { Ok x => { match x { Some y => {return y;} None => {} } } Err _ => {} } 0") == some 42
-#guard result ("import std.option; fn get = a: Option i32 -> i32 {
+#guard result ("import std.core.option; fn get = a: Option i32 -> i32 {
   match a { Some n => {return n;} None => {return 0;} } } " ++ mainFn
   "let a = Option.Some 42; get a") == some 42
 #guard rejects (pair "let p = Pair Option.None (Option.Some 42); 0") "类型参数 T"
@@ -2302,18 +2302,18 @@ private def pair (body : String) :=
 #guard rejects ("struct Id T { i: i32 } impl Copy for Id T {} " ++ mainFn "let a: Id Bool = Id 1; let b: Id i32 = a; 0") "TYPE"
 #guard rejects ("struct Bad T { v: T } impl Copy for Bad T {} " ++ mainFn "let a = heap.new 2; let b = Bad a; 0") "COPY"
 #guard rejects ("struct Bad T { next: Bad T } " ++ mainFn "0") "按值递归"
-#guard rejects ("import std.option; struct Bad T { next: Option (Bad T) } " ++ mainFn "0") "按值递归"
-#guard result ("import std.option; struct Node T { next: Option (Owned (Node T)) }
+#guard rejects ("import std.core.option; struct Bad T { next: Option (Bad T) } " ++ mainFn "0") "按值递归"
+#guard result ("import std.core.option; struct Node T { next: Option (Owned (Node T)) }
   struct Root { n: Node i32 } " ++ mainFn "42") == some 42
 #guard result ("struct Phantom T { n: i32 } struct Good T { end: Phantom (Good T) } " ++ mainFn "42") == some 42
 #guard rejects ("enum Bad T T { Keep T } " ++ mainFn "0") "DUPLICATE"
-#guard rejects ("import std.result; " ++ mainFn "let r: Result i32 = Ok 2; 0") "ARITY"
+#guard rejects ("import std.core.result; " ++ mainFn "let r: Result i32 = Ok 2; 0") "ARITY"
 #guard (runSource (opt "let a = Option.Some 1; let b = Option.Some 2; 42")
   (limits := {instances := 1})).toOption.map (·.value) == some 42
 #guard (runSource (opt "let a = Option.Some 1; let b = Option.Some true; 42")
   (limits := {instances := 1})).toOption.isNone
 
-private def tryNew := "import std.result;
+private def tryNew := "import std.core.result;
 fn allocate = () -> Result (Owned i32) i32 {
   match heap.try_new 42 { Ok a => {return Ok a;} Err _ => {return Err 9;} }
 }
@@ -2325,7 +2325,7 @@ fn main = () -> i32 {
 #guard runs tryNew 0 9 0
 #guard rejects ("struct Id T { i: i32 } impl Copy for Id T {} " ++ mainFn
   "let a: Id (Owned Missing) = Id 42; a.i") "TYPE"
-#guard result ("import std.option; fn maybe = T: Type -> x: T -> Option T { Some x } " ++ mainFn
+#guard result ("import std.core.option; fn maybe = T: Type -> x: T -> Option T { Some x } " ++ mainFn
   "let r = maybe i32 42; match r { Some n => {return n;} None => {} } 0") == some 42
 #guard rejects (opt "let a = Option.Some true; let b: Option i32 = a; 0") "TYPE"
 #guard result (opt "let Some = 42; let a = Option.Some Some;
@@ -2338,7 +2338,7 @@ namespace BindResult
 open Aggregates
 
 -- 两个出口都只用两份堆配额。失败时跳过写回，调用者拿到原对象，局部对象单独清理。
-private def relay := "import std.result;
+private def relay := "import std.core.result;
 fn prepare = fail: Bool -> Result (Owned i32) (Owned i32) {
   let item = heap.new 9;
   if fail { return Err item; }
@@ -2370,7 +2370,7 @@ fn main = () -> i32 {
 #guard rejects (relay.replace "reached = 1;" "let again = source |?;") "MOVED"
 #guard rejects (relay.replace "reached = 1;" "let local = 0;") "DUPLICATE"
 
-private def step := "import std.result; fn step = () -> Result i32 i32 { Ok 42 } "
+private def step := "import std.core.result; fn step = () -> Result i32 i32 { Ok 42 } "
 private def direct := step ++ "fn read = () -> Result i32 i32 { let n = step () |?; Ok n } " ++
   mainFn "let r = read (); match r { Ok x => { return x; } Err _ => { return -1; } }"
 
@@ -2379,7 +2379,7 @@ private def direct := step ++ "fn read = () -> Result i32 i32 { let n = step () 
 #guard rejects (direct.replace "fn read = () -> Result i32 i32" "fn read = () -> Result i32 Bool") "RESULT"
 #guard rejects (step ++ mainFn "let n = step () |?; n") "RESULT"
 #guard rejects (step ++ mainFn "let n = 42 |?; n") "RESULT"
-#guard rejects ("import std.result;
+#guard rejects ("import std.core.result;
   fn use = input: ref Result (Owned i32) i32 -> Result i32 i32 {
     let x = input |?; Ok 1
   } " ++ mainFn "0") "BALANCE"
@@ -2399,19 +2399,19 @@ def point := include_str "../examples/allocator.ac"
 #guard (runSource point true (heapLimit := some 1)).toOption.any fun r =>
   r.events.contains "Request Buffer size=8 align=4" &&
   (r.events.filter fun e => e.startsWith "C " && e != "C heap").size == 1
-#guard runs ("import std.alloc; import std.result; " ++ point) 1 42 1
+#guard runs ("import std.memory.alloc; import std.core.result; " ++ point) 1 42 1
 #guard rejects (include_str "../examples/invalid/allocator-moved.ac") "MOVED"
 #guard rejects (point.replace "HeapAlloc ()" "42") "INTERFACE"
 #guard rejects (point.replace "impl Copy for Point {}" "") "COPY"
 #guard rejects (point.replace "try_new Point" "try_new i32") "TYPE"
-#guard rejects ("import std.owned; fn buffer_size = () -> i32 { 0 } " ++ mainFn "0") "IMPORT"
+#guard rejects ("import std.memory.owned; fn buffer_size = () -> i32 { 0 } " ++ mainFn "0") "IMPORT"
 #guard runs (point.replace "let moved = item;" "let moved = clone item;
     let q = Point (-7) 49; moved.write q;
     let orig = item.read (); if orig.x != 7 {return 1;}") 2 42 2
 #guard runs ((point.replace "x: i32" "x: i8").replace "Point 7" "Point (-7)" |>.replace
     "return add point.x point.y;" "if point.x == -7 {return 42;} return 1;") 1 42 1
 
-private def alloc (shape body : String) := "import std.alloc; " ++ mainFn
+private def alloc (shape body : String) := "import std.memory.alloc; " ++ mainFn
   ("let h = HeapAlloc (); let l = Layout " ++ shape ++ "; let r = allocate h l;
     match r {Ok bytes => {" ++ body ++ "} Err e => {
       match e { InvalidLayout => {return -2;} OutOfMemory => {return -1;} } }}")
@@ -2432,7 +2432,7 @@ private def alloc (shape body : String) := "import std.alloc; " ++ mainFn
 #guard rejects (mainFn "let x = heap.new 7; let q = init_buffer x 42; 0") "TYPE"
 
 -- 故意违反调用者要求。必须先验证实际收到的块，再写入。失败也只清理一次。
-private def custom (shape : String) := "import std.owned;
+private def custom (shape : String) := "import std.memory.owned;
   struct Small {} impl Copy for Small {}
   impl Allocator for Small {
     fn allocate = self: mut Small -> request: Layout -> Result Buffer AllocError {
@@ -2451,7 +2451,7 @@ private def custom (shape : String) := "import std.owned;
 #guard runs (custom "8 8") 1 42 1
 #guard runs (custom "4 4") 0 (-1) 0
 
-private def roundTrip (ty value : String) := "import std.owned; " ++ mainFn
+private def roundTrip (ty value : String) := "import std.memory.owned; " ++ mainFn
   ("let h = HeapAlloc (); let v: " ++ ty ++ " = " ++ value ++ ";
     let r = try_new " ++ ty ++ " h v;
     match r {Ok x => {if x.read () == v {return 42;} return 1;} Err _ => {return 0;}}")
@@ -2549,8 +2549,8 @@ def escape := include_str "../examples/invalid/arena-escape.ac"
 #guard rejects (escape.replace "Owned i32 { x }" "Owned i32 { if false { return pass x; } x }") "ARENA_ESCAPE"
 
 -- 只改一个实参。a 在调用者中，b 是局部实例，两者的类型和容量都相同。
-def twoPools := "import std.owned;
-import std.arena;
+def twoPools := "import std.memory.owned;
+import std.memory.arena;
 
 fn make = a: mut Arena -> Result (Owned i32) AllocError {
     let pool = arena.try_new 4;
@@ -2578,7 +2578,7 @@ fn main = () -> i32 {
   } fn make").replace "Ok b => { return a.try_new 42;" "Ok b => { return pick true a b;") "ARENA_ESCAPE"
 
 private def withPool (body : String) :=
-  "import std.arena; import std.owned; " ++ mainFn ("let pool = arena.try_new 8;
+  "import std.memory.arena; import std.memory.owned; " ++ mainFn ("let pool = arena.try_new 8;
     match pool { Ok poolValue => {" ++ body ++ "} Err _ => {return -2;} }")
 
 -- 失败请求不能推进游标。最后一块跳过填充，刚好填到末尾。
@@ -2672,12 +2672,12 @@ def mixed := include_str "../examples/try-new-result.ac"
 -- 只有未绑定的 arena 才是模块名。池实例和默认堆都走普通 Allocator 特化。
 #guard runs (mixed.replace "pool" "arena") 3 42 3
 #guard rejects (mixed.replace "pool.try_new" "missing.try_new") "UNBOUND"
-#guard rejects (mixed.replace "std.arena" "std.owned") "IMPORT"
+#guard rejects (mixed.replace "std.memory.arena" "std.memory.owned") "IMPORT"
 #guard rejects (mixed.replace "Ok pool => {" "Ok pool => { let bogus = 42; let r = bogus.try_new 1;") "INTERFACE"
 #guard rejects (mixed.replace "heap.try_new 7" "heap.try_new 7 8") "ARITY"
-#guard rejects ("import std.arena; " ++ mainFn "let r = try_arena 8; return 0;") "UNBOUND"
+#guard rejects ("import std.memory.arena; " ++ mainFn "let r = try_arena 8; return 0;") "UNBOUND"
 
-def typed := "import std.owned; " ++ mainFn "
+def typed := "import std.memory.owned; " ++ mainFn "
   let n: u8 = 42;
   let r = heap.try_new n;
   match r {
@@ -2688,10 +2688,10 @@ def typed := "import std.owned; " ++ mainFn "
 #guard runs typed 0 (-1) 0
 #guard runs (typed.replace "let n:" "let HeapAlloc = 1; let n:") 1 42 1
 #guard runs (typed.replace "let r = heap.try_new n;" "let h = HeapAlloc (); let r = h.try_new n;") 1 42 1
-#guard rejects (typed.replace "import std.owned;" "") "IMPORT"
+#guard rejects (typed.replace "import std.memory.owned;" "") "IMPORT"
 #guard (runSource typed true).toOption.any (·.events.contains "Request Buffer size=1 align=1")
 
-#guard runs ("import std.owned; struct Point { x: i32 } impl Copy for Point {} " ++ mainFn "
+#guard runs ("import std.memory.owned; struct Point { x: i32 } impl Copy for Point {} " ++ mainFn "
   let p = Point 42;
   let Point = 1;
   let r = heap.try_new p;
@@ -2726,7 +2726,7 @@ def moved := include_str "../examples/invalid/vec-moved.ac"
 #guard rejects (owned.replace "vec.pop v" "vec.get v 0") "COPY"
 
 private def withVec (body : String) (ty := "i32") (n := "1") :=
-  "import std.vec; " ++ mainFn ("let made = vec.try_new " ++ ty ++ " " ++ n ++ ";
+  "import std.collections.vec; " ++ mainFn ("let made = vec.try_new " ++ ty ++ " " ++ n ++ ";
     match made {Ok v => {" ++ body ++ "} Err _ => {return -1;}}")
 
 #guard rejects (withVec "v.len = 3; return 0;") "VEC_PRIVATE"
@@ -2734,7 +2734,7 @@ private def withVec (body : String) (ty := "i32") (n := "1") :=
 #guard rejects (withVec "let forged: Vec i32 = Vec v.buffer 3; return 0;") "VEC_PRIVATE"
 #guard rejects (withVec "let r = vec.try_push v true; return 0;") "TYPE"
 #guard rejects (withVec "let r = vec.pop i32 v; return 0;") "ARITY"
-#guard rejects ("import std.vec; " ++ mainFn "let r = vec.try_new 1; 0") "ARITY"
+#guard rejects ("import std.collections.vec; " ++ mainFn "let r = vec.try_new 1; 0") "ARITY"
 #guard runs ((withVec "if vec.len v == 0 {return num (T 42);} return 0;").replace "fn main"
   "struct T { n: i32 } impl Copy for T {} fn num = x: T -> i32 { x.n } fn main") 1 42 1
 #guard rejects (withVec "let r: Option u8 = vec.pop v; return 0;") "TYPE"
@@ -2754,7 +2754,7 @@ match popped { Some x => {return x;} None => {return -4;} }" "i32" "4") 1 42 1
   let y = vec.get v 0;
   match y {Some z => {if z == 18446744073709551615 {return 42;} return 0;} None => {return -2;}}"
   "u64") 1 42 1
-#guard runs "import std.vec;
+#guard runs "import std.collections.vec;
 fn main = () -> i32 {
   let made = vec.try_new i32 1;
   match made {
@@ -2780,7 +2780,7 @@ fn main = () -> i32 {
     Err _ => {return -1;}
   }
 }" 2 66 5
-#guard runs "import std.vec;
+#guard runs "import std.collections.vec;
 fn count = T: Type -> v: ref Vec T -> usize { vec.len v }
 fn main = () -> i32 {
   let m = vec.try_new i32 1;
@@ -2789,8 +2789,8 @@ fn main = () -> i32 {
     Err _ => {return 0;}
   }
 }" 1 42 1
-#guard runs "import std.arena;
-import std.vec;
+#guard runs "import std.memory.arena;
+import std.collections.vec;
 fn main = () -> i32 {
   let r = arena.try_new 16;
   match r {
@@ -2811,7 +2811,7 @@ fn main = () -> i32 {
 
 
 -- stride 12，alignment 4。若误用 stride 作为对齐，第一次申请就会失败。
-private def points := "import std.vec;
+private def points := "import std.collections.vec;
 struct Point { x: i32, y: i32, z: i32 } impl Copy for Point {}
 
 fn main = () -> i32 {
@@ -2883,7 +2883,7 @@ private def lifetime := #["Rc start key=0 count=1", "Rc retain key=0 count=2",
 #guard log scopeCase 0 == some #[]
 
 private def withHandle (body : String) (pre := "") :=
-  "import std.rc; " ++ pre ++ mainFn ("let made = rc.try_new i32 42;
+  "import std.experiments.runtime.rc; " ++ pre ++ mainFn ("let made = rc.try_new i32 42;
     match made { Ok a => { " ++ body ++ " } Err _ => {return -1;} }")
 
 #guard rejects moved "MOVED"
@@ -2907,7 +2907,7 @@ private def withHandle (body : String) (pre := "") :=
   if rc.count a != 2 {return -2;} return rc.get b;") 1 42 3
 
 -- 克隆失败变体时，非活跃位置不能增加计数或触发清理。
-private def inactive := "import std.rc; fn main = () -> i32 {
+private def inactive := "import std.experiments.runtime.rc; fn main = () -> i32 {
   let m = rc.try_new i32 42; let n = clone m;
   match n {Ok a => {return rc.get a;} Err _ => {return -1;}}
 }"
@@ -2915,7 +2915,7 @@ private def inactive := "import std.rc; fn main = () -> i32 {
 #guard log inactive 1 == some lifetime
 
 -- 另一个对象替换克隆句柄时，原池项仍由第一张凭证持有。
-private def replace := "import std.rc;
+private def replace := "import std.experiments.runtime.rc;
 
 fn main = () -> i32 {
     let made = rc.try_new i32 35;
@@ -2940,7 +2940,7 @@ fn main = () -> i32 {
   "Rc retain key=0 count=2", "Rc release key=0 count=1", "Rc reclaim key=1", "Rc reclaim key=0"]
 
 -- 非末次退出不归还配额。末次退出后下一个对象可以复用配额。
-private def reuse := "import std.rc;
+private def reuse := "import std.experiments.runtime.rc;
 fn main = () -> i32 {
     {
         let made = rc.try_new i32 35;
@@ -2995,7 +2995,7 @@ private def moved := include_str "../examples/invalid/graph-moved.ac"
     let stale =") 2 42 2
 
 -- 初始容量一。触发一次节点扩容、两次边扩容，删除时保留末项换位后的非关联自环。
-private def edges := "import std.graph;
+private def edges := "import std.experiments.collections.graph;
 
 fn test = g: Graph -> a: NodeId -> b: NodeId -> i32 {
     let first = graph.try_connect g a b;
@@ -3043,7 +3043,7 @@ fn main = () -> i32 {
 #guard runs edges 3 42 5
 
 -- 复用两个空槽后再扩容，失败时保留两个新值。
-private def freeChain := "import std.slotmap;
+private def freeChain := "import std.experiments.collections.slotmap;
 fn main = () -> i32 {
     let made = slotmap.try_new 2;
     match made {
@@ -3073,7 +3073,7 @@ fn main = () -> i32 {
 #guard runs freeChain 1 42 1
 
 -- 节点扩容失败后，已有节点和边都应保持有效。
-private def failed := "import std.graph;
+private def failed := "import std.experiments.collections.graph;
 fn main = () -> i32 {
     let made = graph.try_new 1;
     match made {
@@ -3126,31 +3126,31 @@ open Aggregates
 
 private def exampleSrc := include_str "../examples/interfaces.ac"
 private def needCopy := include_str "../examples/invalid/copy-required.ac"
-private def pair := "import std.contract; struct Pair T { left: T, right: T }
+private def pair := "import std.lang.contract; struct Pair T { left: T, right: T }
   impl Copy for Pair T restrict! Copy T {} "
 
 #guard result exampleSrc == some 42
 #guard result (exampleSrc.replace "same p q" "equal p q") == some 42
 #guard result (exampleSrc.replace "duplicate p" "Pair 21 22") == some 0
 #guard result (exampleSrc.replace "same p q" "same (Pair p p) (Pair q q)") == some 42
-#guard result ("import std.eq; " ++ mainFn
+#guard result ("import std.core.eq; " ++ mainFn
   "if equal true false {return 0;} if equal false false {return 42;} 0") == some 42
 #guard result (pair ++ mainFn "let a = Pair 21 21; let b = a; add a.left b.right") == some 42
-#guard result ("import std.contract; struct P T U { x: T, y: U } impl Copy for P T U restrict! Copy T restrict! Copy U {} " ++
+#guard result ("import std.lang.contract; struct P T U { x: T, y: U } impl Copy for P T U restrict! Copy T restrict! Copy U {} " ++
   mainFn "let a = P 42 true; let b = a; if a.y {return b.x;} 0") == some 42
 #guard result ("struct Id T { x: i32 } impl Copy for Id T {} " ++
   mainFn "let a: Id (Owned i32) = Id 21; let b = a; add a.x b.x") == some 42
-#guard result ("import std.contract; fn dup = x: T -> T restrict! Copy T { x } " ++ mainFn "dup 42") == some 42
+#guard result ("import std.lang.contract; fn dup = x: T -> T restrict! Copy T { x } " ++ mainFn "dup 42") == some 42
 #guard rejects needCopy "缺少实现 Copy Pair (Owned i32)"
 #guard runs (needCopy.replace "duplicate p" "p") 2 0 2
 #guard rejects (needCopy.replace "duplicate p" "p; let r = p") "MOVED"
-#guard rejects (exampleSrc.replace "import std.eq;" "interface Eq { fn equal: Self -> Self -> Bool; }")
+#guard rejects (exampleSrc.replace "import std.core.eq;" "interface Eq { fn equal: Self -> Self -> Bool; }")
   "缺少实现 Eq i32"
 #guard rejects (pair ++ "impl Copy for Pair i32 {} " ++ mainFn "0") "DUPLICATE"
 #guard rejects (pair.replace "Copy T {}" "Copy U {}" ++ mainFn "0") "INTERFACE"
 #guard rejects (pair.replace "Copy T {}" "Unknown T {}" ++ mainFn "0") "INTERFACE"
 #guard rejects (pair.replace " restrict! Copy T" "" ++ mainFn "0") "COPY"
-#guard rejects ((pair.replace "import std.contract;" "struct T {} impl Copy for T {} ").replace " restrict! Copy T" "" ++ mainFn "0") "COPY"
+#guard rejects ((pair.replace "import std.lang.contract;" "struct T {} impl Copy for T {} ").replace " restrict! Copy T" "" ++ mainFn "0") "COPY"
 #guard rejects ("struct X: Copy { x: i32 } " ++ mainFn "0") "impl Copy for X"
 #guard rejects ("interface Copy {} impl Copy for Owned i32 {} " ++ mainFn "0") "COPY"
 #guard rejects ("impl Copy for Owned i32 {} " ++ mainFn "0") "COPY"
@@ -3181,7 +3181,7 @@ private def removed := dog.replace "impl Speak for Dog { fn speak = d: ref Dog -
 #guard rejects (include_str "../examples/invalid/derive-owned.ac") "COPY"
 #guard rejects (include_str "../examples/invalid/reflect-moved.ac") "MOVED"
 #guard rejects (derived.replace "derive! Eq Point;" "derive! Copy Point;") "DUPLICATE"
-#guard rejects (derived.replace "import std.eq;" "") "INTERFACE"
+#guard rejects (derived.replace "import std.core.eq;" "") "INTERFACE"
 #guard rejects (derived.replace "derive! Copy Point;" "derive! Copy Missing;") "TYPE"
 
 -- 同一个生成器实际运行向量的申请、写入、读取和隐式清理。L1 不需要堆。
@@ -3317,10 +3317,10 @@ private def packetHook := "Call #impl[Release,Packet].release"
 #guard calls (packet ++ "struct Outer { p: Packet }
   impl Release for Outer { fn release = self: Outer -> () { () } }" ++
   mainFn (mk ++ "let obj = Outer p; 42")) == some ["Call #impl[Release,Outer].release",packetHook]
-#guard rejects ("import std.task; " ++ packet ++ "fn work = n: i32 -> i32 { n }" ++
+#guard rejects ("import std.concurrency.task; " ++ packet ++ "fn work = n: i32 -> i32 { n }" ++
   mainFn (mk ++ "let reader = spawn work p.payload; p = Packet (heap.new 1); 0")) "TASK_BUSY"
 
-private def choice := "import std.result; " ++ packet ++
+private def choice := "import std.core.result; " ++ packet ++
   "fn build = ok: Bool -> Result Packet i32 {
      if ok { " ++ mk ++ "return Ok p; } Err 7
    }"
@@ -3339,7 +3339,7 @@ private def bindPacket := choice ++
 
 #guard rejects (valid.replace "-> () { () }" "-> () { self = Packet (heap.new 7); () }") "RELEASE"
 
-#guard calls "import std.release;
+#guard calls "import std.core.release;
 extern \"C\" struct Device { release close_device; }
 extern \"C\" fn open: () -> Device mock open 7;
 extern \"C\" fn close_device: (move Device) -> () mock release;
@@ -3358,8 +3358,8 @@ fn main = () -> i32 {
     s.buf.read ()
 }" == some ["FFI open","Call #impl[Release,Speaker].release","FFI stop","FFI close_device"]
 
-#guard calls "import std.release;
-import std.task;
+#guard calls "import std.core.release;
+import std.concurrency.task;
 struct Worker { h: Task }
 impl Release for Worker { fn release = self: Worker -> () { () } }
 fn go = x: i32 -> i32 { x }
@@ -3370,8 +3370,8 @@ fn main = () -> i32 {
     42
 }" == some ["FFI spawn","Call #impl[Release,Worker].release","FFI wait_task"]
 
-#guard (run "import std.rc;
-import std.release;
+#guard (run "import std.experiments.runtime.rc;
+import std.core.release;
 
 struct Holder { handle: Rc i32 }
 impl Release for Holder {
@@ -3394,7 +3394,7 @@ fn main = () -> i32 {
 }").any (·.value == 42)
 
 -- 借给闭包的完整对象先归还，再由原位置调用一次用户的 Release。
-private def captured := "import std.release;
+private def captured := "import std.core.release;
 extern \"C\" fn handoff: (move Owned i32) -> () with Audio mock consume;
 struct Audio { n: i32, buf: Owned i32 }
 impl Release for Audio { fn release = self: Audio -> () { let Audio n buf = self; handoff buf; () } }
@@ -3466,10 +3466,10 @@ private def peek := "fn peek = a: Owned i32 -> i32 { a.read () } "
   mainFn "let a = heap.new 42; let x = peek a; a.read ()") 1 42 1
 #guard rejects "fn bad = a: ref Owned i32 -> () { a.write 42; () } fn main = () -> i32 { 0 }" "ACCESS"
 #guard rejects "fn bad = a: mut Owned i32 -> Owned i32 { a } fn main = () -> i32 { 0 }" "BALANCE"
-#guard runs "import std.result;
+#guard runs "import std.core.result;
   fn edit = x: mut Owned i32 -> Result i32 i32 { x = heap.new 42; return Err 1; }
   fn main = () -> i32 { let a = heap.new 7; let r = edit a; a.read () }" 2 42 2
-#guard rejects "import std.result;
+#guard rejects "import std.core.result;
   fn bad = x: mut Owned i32 -> Result i32 (Owned i32) { return Err x; }
   fn main = () -> i32 { 0 }" "BALANCE"
 
@@ -3593,7 +3593,7 @@ fn main = () -> i32 {
 #guard (checkSource chained (limits := {expansions := 1})).toOption.isNone
 
 private def contract := "import std.lang.di;
-import std.contract;
+import std.lang.contract;
 inject! (z,i32);
 pub fn plus = x: i32 -> i32 requires! (x > 0) { add z x }
 fn main = () -> i32 {
@@ -3693,7 +3693,7 @@ namespace RuntimeTests
 
 -- 从正式库源码复原零导入程序，保留对错误实现的对照。
 private def standalone (src : String) : String :=
-  ((src.replace "import std.runtime;" "").replace "import std.option;" "").replace "pub fn " "fn "
+  ((src.replace "import std.experiments.runtime.runtime;" "").replace "import std.core.option;" "").replace "pub fn " "fn "
 
 private def runtime :=
   (include_str "../stdlib/core/option.ac") ++ "\n" ++
@@ -3712,8 +3712,8 @@ private def traced := include_str "../examples/runtimes/gc.ac"
 #guard result ((runtime.replace "RcQuery key.id 1" "RcQuery key.id 0") ++ counted) == some (-16)
 #guard result ((runtime.replace "q.right = right;" "q.right = 0;") ++ traced) == some (-9)
 
-private def several := (include_str "../examples/multi-root.ac").replace "import std.tracing;" ""
-private def weak := (include_str "../examples/counted-weak.ac").replace "import std.counted;" ""
+private def several := (include_str "../examples/multi-root.ac").replace "import std.experiments.runtime.tracing;" ""
+private def weak := (include_str "../examples/counted-weak.ac").replace "import std.experiments.runtime.counted;" ""
 #guard result (runtime ++ several) == some 42
 #guard result (runtime ++ weak) == some 42
 -- 验证根链时如果提前标记，即使拒绝了错池根，下一次清空也会遗留对象。
@@ -3779,7 +3779,7 @@ private def tasks (source : String) : Check String := do
   c.contains "ac_value answer = ac_task_wait(r1)" && !c.contains "ac_apply("
 #guard (tasks (include_str "../examples/task-owned.ac")).toOption.any fun c =>
   c.contains "ac_task_start(v1, r2, r2)"
-#guard (tasks "import std.task; fn main = () -> i32 { 42 }").toOption.any fun c =>
+#guard (tasks "import std.concurrency.task; fn main = () -> i32 { 42 }").toOption.any fun c =>
   !c.contains "ac_thread_start("
 #guard (tasks (include_str "../examples/task-failure.ac")).toOption.isNone
 #guard (hosted (include_str "../examples/task-failure.ac")).toOption.any fun c =>

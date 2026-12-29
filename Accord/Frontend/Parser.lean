@@ -110,6 +110,9 @@ def Stdlib.cellName : String := Id.run do
 
 #guard !Stdlib.cellName.isEmpty
 
+-- 模块身份始终包含目录。只有库内限定函数名和既有诊断码使用文件名。
+def Stdlib.stem (path : String) : String := (path.splitOn ".").getLast!
+
 inductive Expr where
   | num (t : Token) (n : Int)
   | real (t : Token) (bits : UInt64)
@@ -384,7 +387,7 @@ def requireFields (hidden : List (String × String)) (x : Token) (n : String) :
       if lib.startsWith "#" then
         let name := (ty.splitOn "#").headD ty
         throw (x.error s!"PRIVATE: 只能在定义模块内构造、访问字段或克隆不透明类型 {name}")
-      throw (x.error s!"{lib.toUpper}_PRIVATE: 请通过 std.{lib} 操作 {ty}")
+      throw (x.error s!"{(Stdlib.stem lib).toUpper}_PRIVATE: 请通过 std.{lib} 操作 {ty}")
 
 namespace Parse
 
@@ -773,7 +776,7 @@ def functionParts (exported : Bool) (library : Option String := none) : Parser F
   expect "fn"
   let root ← name
   -- 只有标准库可在自己的模块名下声明限定入口，普通声明保持无点标识符。
-  let n ← if exported && library == some root.text && (← peek).text == "." then do
+  let n ← if exported && library.map Stdlib.stem == some root.text && (← peek).text == "." then do
       expect "."
       let member ← name
       pure {root with text := root.text ++ "." ++ member.text}
@@ -1017,7 +1020,7 @@ private def modulePass (handles : Array Handle) (ts : Array Token) (target : Int
         m := {m with funcs := m.funcs.push f}
       if capture then ends := ends.push (← get).pos
     return (m,ends)
-  return (← p.run {ts,handles,target,rcLibrary := library == some "rc"}).1
+  return (← p.run {ts,handles,target,rcLibrary := library == some "experiments.runtime.rc"}).1
 
 -- 只在 L2 请求声明视图时记录源码顺序。沿用模块解析器的全部声明边界。
 def declarationEnds (ts : Array Token) (target : IntTarget) (handles : Array Handle) :

@@ -133,7 +133,7 @@ private def generate (m : Module) (ps : Array Procedure) (grants : List String)
   let mut roots := #[]
   let entries := m.funcs.filter fun f => f.exported && f.library.isNone
   let views := entries.any (·.params.any (·.2 == ByteView.ty))
-  let taskLibrary := m.libraries.contains "task"
+  let taskLibrary := m.libraries.contains "concurrency.task"
   let mut hosts : Array C11Host.Binding := #[]
   let mut byteOps := []
   for f in entries do
@@ -152,7 +152,7 @@ private def generate (m : Module) (ps : Array Procedure) (grants : List String)
         let action := ByteView.action? g
         if action.isNone || action matches some (.visit _) then
           throw (f.name.error s!"FREESTANDING: {n} 不支持宿主调用或任务 {symbol}")
-      if taskLibrary && (g.library == some "task" || (TypedTask.start? symbol).isSome ||
+      if taskLibrary && (g.library == some "concurrency.task" || (TypedTask.start? symbol).isSome ||
           (TypedTask.result? symbol).isSome) then continue
       let name := "accord_host_" ++ symbol
       if entries.any (·.name.text == name) then throw (err s!"与导出名 {name} 冲突")

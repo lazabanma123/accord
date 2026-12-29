@@ -1,4 +1,4 @@
-import std.arena;
+import std.memory.arena;
 fn main = () -> i32 {
     match arena.try_new 8 {
         Ok pool => {

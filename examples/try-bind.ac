@@ -1,4 +1,4 @@
-import std.vec;
+import std.collections.vec;
 
 struct Machine {
     ram: Vec i32, screen: Vec i32, regs: Vec i32, stack: Vec i32

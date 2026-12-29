@@ -93,7 +93,7 @@ private partial def Access.expr (a : Access) (bound : List String) (e : Expr) : 
     unless bound.contains t.text do a.check t t.text
     if let [x,k] := t.text.splitOn "." then
       if k == "try_new" && (x == "heap" || bound.contains x) then
-        if a.hidden["try_new"]? == some "owned" then a.check t "try_new"
+        if a.hidden["try_new"]? == some "memory.owned" then a.check t "try_new"
       else if bound.contains x && a.part.libs.contains "lang.oop" && !a.table.contains t.text then
         a.check t k
     for arg in args do visit arg

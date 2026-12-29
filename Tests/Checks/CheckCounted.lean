@@ -1,11 +1,11 @@
 import Accord.Interpreter
 import Tests.RuntimeChecks
 
-/-! 运行 lake env lean --run Tests/Checks/CheckCounted.lean。只通过 std.counted 的公开入口操作两个池。 -/
+/-! 运行 lake env lean --run Tests/Checks/CheckCounted.lean。只通过 std.experiments.runtime.counted 的公开入口操作两个池。 -/
 open System Accord RuntimeChecks
 
 private def reject (label code : String) (decl := "") : IO Unit := do
-  let src := "import std.counted; " ++ decl ++ "
+  let src := "import std.experiments.runtime.counted; " ++ decl ++ "
     fn main = () -> i32 {
         let serial = 0;
         let p = rc_runtime serial;
@@ -32,14 +32,14 @@ def main : IO Unit := do
   -- 两池首项的池内编号相同。不同的载荷检出错池访问，相同的载荷检出过期编号复活。
   let scenario ← IO.FS.readFile "examples/counted-weak.ac"
   let program ← IO.ofExcept (checkProgram scenario)
-  unless primitiveOnly program.code.items && !program.sourceModule.libraries.contains "tracing" do
-    throw (IO.userError "std.counted: unexpected runtime support")
+  unless primitiveOnly program.code.items && !program.sourceModule.libraries.contains "experiments.runtime.tracing" do
+    throw (IO.userError "std.experiments.runtime.counted: unexpected runtime support")
   let out ← IO.ofExcept (program.run true)
-  unless out.value == 42 do throw (IO.userError s!"std.counted: returned {out.value}")
+  unless out.value == 42 do throw (IO.userError s!"std.experiments.runtime.counted: returned {out.value}")
   -- 依次归还临时借读、错池拒收、原件、副本、新建对象、另一池的对象。
   let frees ← freedPerCall out.events "rc_return"
   unless frees == [0,0,0,1,1,1] do
-    throw (IO.userError s!"std.counted: unexpected payload releases {frees}")
+    throw (IO.userError s!"std.experiments.runtime.counted: unexpected payload releases {frees}")
   discard (IO.ofExcept (program.emitC false))
   reject "forge strong" "let forged = Strong 1 1;"
   reject "forge weak" "let forged = Weak 1 1;"
@@ -58,6 +58,6 @@ def main : IO Unit := do
   reject "derive Copy" "let alias = h; let n = rc_count p h;"
     "import std.lang.reflect; derive! Copy Strong;"
   reject "call private helper" "let next = rc_insert p 7;"
-  reject "forge tracing handle" "let forged = Gc 1 1;" "import std.tracing;"
-  reject "mark outside collection" "let g = gc_runtime serial; gc_mark g 1;" "import std.tracing;"
-  IO.println s!"std.counted: {out.value}, payload releases {frees}, rejected 16 invalid programs"
+  reject "forge tracing handle" "let forged = Gc 1 1;" "import std.experiments.runtime.tracing;"
+  reject "mark outside collection" "let g = gc_runtime serial; gc_mark g 1;" "import std.experiments.runtime.tracing;"
+  IO.println s!"std.experiments.runtime.counted: {out.value}, payload releases {frees}, rejected 16 invalid programs"

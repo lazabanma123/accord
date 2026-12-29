@@ -41,7 +41,7 @@ private def tasks (tool : Toolchain) : IO Unit := do
 
 -- 测试桥只传位串。标准库本身没有导入外部函数，比较器也不参与任务执行。
 private def bridge := r#"
-import std.math;
+import std.numeric.math;
 pub fn probe_root = x: u64 -> u64 { f64_to_bits (math.sqrt (f64_from_bits x)) }
 pub fn probe_log = x: u64 -> u64 { f64_to_bits (math.log (f64_from_bits x)) }
 pub fn probe_exp = x: u64 -> u64 { f64_to_bits (math.exp (f64_from_bits x)) }
@@ -90,4 +90,4 @@ def main : IO Unit := do
   let tool ← clang
   tasks tool
   reference tool
-  IO.println "std.math OK: interpreter, two native tasks, Thread checks, 4094 scalar reference rows"
+  IO.println "std.numeric.math OK: interpreter, two native tasks, Thread checks, 4094 scalar reference rows"

@@ -1,4 +1,4 @@
-import std.contract;
+import std.lang.contract;
 
 pub fn checked_id = x: T -> T
     restrict! Copy T

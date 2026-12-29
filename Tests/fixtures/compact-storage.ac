@@ -1,4 +1,4 @@
-import std.vec;
+import std.collections.vec;
 
 struct Sample { key: i64, mask: u64, reading: f64, delta: i64 }
 impl Copy for Sample {}

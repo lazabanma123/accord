@@ -1,4 +1,4 @@
-import std.bytes;
+import std.platform.bytes;
 
 extern "C" fn touch: (writeback ByteView, usize, usize) -> () with ByteVisit;
 extern "C" fn inspect: (shared ByteView, usize, usize) -> () with ByteVisit;

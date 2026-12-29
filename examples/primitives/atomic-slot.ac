@@ -1,4 +1,4 @@
-import std.option;
+import std.core.option;
 
 // 串行 Mock。调度器只在 try_put 和 take 的调用之间切换。
 struct Slot { item: Option (Owned i32) }

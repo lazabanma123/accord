@@ -16,7 +16,7 @@ function Read-Original([string]$name) {
 $app = (Read-Original 'src/main.ac').Replace('    if ready listener == false { return Err ReadFailed; }','')
 [IO.File]::WriteAllText("$dest/main.ac",$app)
 [IO.File]::WriteAllText("$dest/socket.ac",@'
-import std.net;
+import std.platform.net;
 pub opaque struct Link { raw: TcpStream }
 pub fn listen_local = () -> TcpListener { net_listen () }
 pub fn accept_local = sock: mut TcpListener -> Link { Link (net_accept sock 15000) }
@@ -29,7 +29,7 @@ pub fn receive_byte = sock: mut Link -> i32 { net_read sock.raw 10000 }
 pub fn finish = sock: mut Link -> i32 { net_finish sock.raw }
 '@)
 $walk = Read-Original 'src/walk.ac'
-$walk = "import std.dir;`nimport data;`npub fn make_dir = path: ref Vec u8 -> Result () IoError { dir.create path }`n" +
+$walk = "import std.platform.dir;`nimport data;`npub fn make_dir = path: ref Vec u8 -> Result () IoError { dir.create path }`n" +
     $walk.Substring($walk.IndexOf('fn read_file ='))
 $walk = $walk.Replace('search_path path','dir.open path')
 $walk = $walk.Substring(0,$walk.IndexOf('        let kind = dir_next')) + @'

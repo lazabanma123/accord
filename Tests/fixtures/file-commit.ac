@@ -1,4 +1,4 @@
-import std.io;
+import std.platform.io;
 
 // 读取结束就关闭输入，打开临时文件之前已经交回读句柄。
 fn read_source = path: ref Vec u8 -> Result (Vec u8) IoError {

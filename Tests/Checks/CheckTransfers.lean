@@ -21,7 +21,7 @@ end TransferGuards
 
 -- 五字段记录由引用计数管理。第二次调用覆盖结果暂存区，第一次的值仍要可用。
 private def row := r#"
-import std.result;
+import std.core.result;
 
 struct Row { a: i32, b: i32, c: i32, d: i32, e: i32 }
 impl Copy for Row {}
@@ -49,7 +49,7 @@ fn main = () -> i32 {
 
 -- 参数和返回值在函数退出后都要存活。调用者覆盖写回参数时不能破坏快照。
 private def writeback := r#"
-import std.result;
+import std.core.result;
 struct Row { a: i32, b: i32, c: i32, d: i32, e: i32 }
 impl Copy for Row {}
 fn adjust = r: mut Row -> Result Row i32 {
@@ -72,7 +72,7 @@ fn main = () -> i32 {
 
 -- Owned 走独立资源端口，交出 ac_cell 的责任。
 private def owned := r#"
-import std.result;
+import std.core.result;
 fn make = n: i32 -> Result (Owned i32) i32 {
     let value = heap.new n;
     return Ok value;

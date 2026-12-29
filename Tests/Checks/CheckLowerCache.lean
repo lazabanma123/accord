@@ -59,7 +59,7 @@ private def checks (src : String) : Check Unit := do
     throw s!"除零位置错误，普通编译 {fresh}，增量编译 {actual}"
 
   -- 仅改变 total 谓词，必须重新核对仍能复用的调用方。
-  let contract := "import std.contract; total fn positive = n: i32 -> Bool { n > 0 }
+  let contract := "import std.lang.contract; total fn positive = n: i32 -> Bool { n > 0 }
     fn use = n: i32 -> i32 requires! (positive n) { n }
     fn main = () -> i32 { use 1 }"
   let proven ← run (← Stage.prepare contract) .empty 0 3 1

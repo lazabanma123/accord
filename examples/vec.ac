@@ -1,4 +1,4 @@
-import std.vec;
+import std.collections.vec;
 
 fn main = () -> i32 {
     let made = vec.try_new i32 1;

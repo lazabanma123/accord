@@ -2,7 +2,7 @@
 
 [RcRuntime 双池实验](RcRuntime.md)直接比较显式归还与自动清理，并用分支反例检查父对象的身份能否跨函数保留。
 
-以下七个可执行程序只用普通 Accord 语句、类型和标量堆操作。四个程序导入的 [std.option](../../stdlib/core/option.ac) 只定义了一个枚举。没有导入 std.rc、Vec、Graph、Task 或外部函数，也没有增加编译器规则。
+以下七个可执行程序只用普通 Accord 语句、类型和标量堆操作。四个程序导入的 [std.core.option](../../stdlib/core/option.ac) 只定义了一个枚举。没有导入 std.experiments.runtime.rc、Vec、Graph、Task 或外部函数，也没有增加编译器规则。
 
 ## 复现
 

@@ -134,7 +134,7 @@ private def route (src : SourceText) (original : Array Procedure) : IO Unit := d
 
 open RuntimeChecks
 
--- 槽表复用向量元素与分配原语。除 std.task 平台入口外，不能调用宿主或旧计数池。
+-- 槽表复用向量元素与分配原语。除 std.concurrency.task 平台入口外，不能调用宿主或旧计数池。
 private def poolOps (ps : Array Procedure) : Bool :=
   ps.all fun p => p.code.allOps fun op =>
     match op with
@@ -224,7 +224,7 @@ def main : IO Unit := do
           throw (IO.userError "parallel-pool: missing worker or removal")
         probes := probes + 1
       if dir == "examples" && name == "rc" && (primitiveOnly ps || poolOps ps) then
-        throw (IO.userError "primitive audit failed to reject std.rc")
+        throw (IO.userError "primitive audit failed to reject std.experiments.runtime.rc")
       if dir == "examples" && name == "release-route" then
         route src ps
         probes := probes + 1

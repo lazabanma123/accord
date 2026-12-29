@@ -1,4 +1,4 @@
-import std.option;
+import std.core.option;
 
 // 预留两个独立单元。借出实际所有权，归还时接管同类型单元。
 struct Slab { a: Option (Owned i32), b: Option (Owned i32) }

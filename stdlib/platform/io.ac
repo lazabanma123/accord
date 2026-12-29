@@ -1,4 +1,4 @@
-import std.vec;
+import std.collections.vec;
 
 enum IoError {
     InvalidArgument, InvalidPath, OpenFailed, ReadFailed, WriteFailed, InvalidRange, NoBuffer,

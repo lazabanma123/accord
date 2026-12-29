@@ -1,5 +1,5 @@
-import std.arena;
-import std.vec;
+import std.memory.arena;
+import std.collections.vec;
 
 fn bad = v: mut Vec (Owned i32) -> () {
     let r = arena.try_new 16;

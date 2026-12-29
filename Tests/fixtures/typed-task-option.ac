@@ -1,5 +1,5 @@
-import std.task;
-import std.option;
+import std.concurrency.task;
+import std.core.option;
 
 fn score = item: ref Option (Owned i32) -> i32 {
     match item { Some _ => { return 40; } None => { return 2; } }

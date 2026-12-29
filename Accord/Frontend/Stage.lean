@@ -102,12 +102,12 @@ private def allocation? (ctx : Context) (env : Env) (site : Token) (xs : Array (
     else do
       let some binding := env.lookup receiver | do
         if (find? ctx.m site.text).isSome || ctx.m.enums.any (·.name.text == receiver) then return none
-        if receiver == "arena" then throw (site.error "IMPORT: 需要 import std.arena;")
+        if receiver == "arena" then throw (site.error "IMPORT: 需要 import std.memory.arena;")
         throw (site.error s!"UNBOUND: 未绑定的分配器 {receiver}")
       pure (Expr.var (atSite receiver),binding.ty)
-  unless ctx.m.libraries.contains "owned" do
-    throw (site.error "IMPORT: 分配器点调用需要 import std.owned;")
-  let some f := find? ctx.m "try_new" | throw (site.error "IMPORT: 缺少 std.owned 的构造函数")
+  unless ctx.m.libraries.contains "memory.owned" do
+    throw (site.error "IMPORT: 分配器点调用需要 import std.memory.owned;")
+  let some f := find? ctx.m "try_new" | throw (site.error "IMPORT: 缺少 std.memory.owned 的构造函数")
   let #[(value,payload)] := xs | throw (site.error "ARITY: try_new 需要一个初值")
   let name ← match payload with
     | .integer k => pure (toString k)
@@ -128,7 +128,7 @@ private def boxedElement (m : Module) (ty : Ty) : Bool :=
 -- 仅在标准库模板中选择 element.try_new 的表示。直接存储时消去失败臂，
 -- 复合载荷则沿用 heap.try_new 的两条清理路径。
 private def prepareElement (m : Module) (job : Job) (body : Array Stmt) : Array Stmt := Id.run do
-  unless job.f.library == some "vec" do return body
+  unless job.f.library == some "collections.vec" do return body
   let #[.bind _ _ (.call t #[value]),.cases p _ #[(ok,some x,yes),(err,some unused,no)]] := body
     | return body
   unless t.text == "element.try_new" && ok.text == "Ok" && err.text == "Err" && unused.text == "_" do
@@ -183,8 +183,8 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
       if t.text == "pool_width" then return (.num t width,.integer .usize)
       let result := if t.text == "pool_start" then Ty.ticket else if t.text == "pool_count" then .integer .usize else a
       return (.call {t with text := "#" ++ t.text} args,result)
-    -- 这些内部调用只由 std.vec 模板产生。元素布局来自本次特化的 T。
-    if job.f.library == some "vec" && t.text.startsWith "element_" then
+    -- 这些内部调用只由 std.collections.vec 模板产生。元素布局来自本次特化的 T。
+    if job.f.library == some "collections.vec" && t.text.startsWith "element_" then
       let some a := job.types.lookup "T" | throw (t.error "TYPE: 缺少元素类型")
       let stored := if boxedElement ctx.m a then Ty.cell a else a
       let l ← ofExcept (elementLayout ctx.m t stored)
@@ -213,7 +213,7 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
       modify fun s => {s with queries := s.queries.push probe}
       return (e,a)
     let xs ← args.mapM go
-    if ctx.m.libraries.contains "task" then
+    if ctx.m.libraries.contains "concurrency.task" then
       if TypedTask.isSpawn t.text then
         if let some (Expr.var x) := args[0]? then
           return (.call t (xs.map Prod.fst),TypedTask.handle x.text)
@@ -436,7 +436,7 @@ private def process (ctx : Context) (job : Job) : Gen Func := do
   for (x,a) in f.params do env := (x.text,⟨a,none,none⟩) :: env
   if let some original := job.original then
     -- 等数据类型具化后再核对装箱布局，连只构造空向量的程序也必须通过。
-    if f.library == some "vec" && original.name.text == "vec.try_new" then
+    if f.library == some "collections.vec" && original.name.text == "vec.try_new" then
       if let some a := job.types.lookup "T" then
         if boxedElement ctx.m a then
           let site := f.instantiatedAt.getD f.name

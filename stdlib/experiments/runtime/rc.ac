@@ -1,4 +1,4 @@
-import std.alloc;
+import std.memory.alloc;
 
 // 每个句柄独占一张凭证，只有显式 clone 新增凭证。
 struct Rc T { ticket: RcKey }

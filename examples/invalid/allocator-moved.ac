@@ -1,4 +1,4 @@
-import std.alloc;
+import std.memory.alloc;
 fn main = () -> i32 {
     let heapalloc = HeapAlloc ();
     let layout = Layout 32 8;

@@ -1,5 +1,5 @@
-import std.mem;
-import std.arena;
+import std.memory.mem;
+import std.memory.arena;
 
 fn swap = (x: mut Owned i32, y: mut Owned i32) -> () {
     y = exchange x y;

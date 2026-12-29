@@ -1,4 +1,4 @@
-import std.contract;
+import std.lang.contract;
 interface Score { fn score: Self -> i32; }
 impl Score for Owned i32 {
     fn score = x: Owned i32 -> i32 { let y = x; y.read () }

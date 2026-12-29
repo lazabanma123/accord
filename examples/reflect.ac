@@ -1,5 +1,5 @@
 import std.lang.reflect;
-import std.vec;
+import std.collections.vec;
 
 struct Point { x: i32, y: i32 }
 derive! Copy Point;

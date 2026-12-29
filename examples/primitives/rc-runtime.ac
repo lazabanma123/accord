@@ -1,7 +1,7 @@
 import std.lang.oop;
-import std.arena;
-import std.option;
-import std.release;
+import std.memory.arena;
+import std.core.option;
+import std.core.release;
 
 // 每个 Runtime 同时持有至多一份载荷。tag 由调用者分配，必须互异。
 // 凭证存在本实例的 Arena 中，载荷在堆中，可以先于 Arena 回收。

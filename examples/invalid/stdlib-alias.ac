@@ -1,4 +1,4 @@
-import std.mem;
+import std.memory.mem;
 
 fn main = () -> i32 {
     let a = heap.new 7;

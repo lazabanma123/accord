@@ -1,4 +1,4 @@
-import std.dir;
+import std.platform.dir;
 
 fn show = () -> Result () IoError {
     let path = io.arg 0 |?;

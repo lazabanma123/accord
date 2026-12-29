@@ -62,7 +62,7 @@ private def failedRequests (tool : Toolchain) (file : String) (errors : List Str
 -- 每次命中和越界都应在不分配空记录的情况下交付 Option。
 private def vectorReads (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun dir => do
   let file := dir / "reads.ac"
-  IO.FS.writeFile file "import std.vec;
+  IO.FS.writeFile file "import std.collections.vec;
     fn main = () -> i32 {
       match vec.try_new i32 1 {
         Err _ => { return -1; }
@@ -212,7 +212,7 @@ def main (args : List String) : IO Unit := do
       fn main = () -> i32 {let A = type_of (heap.new 1); let n: Value i32 = 42; keep n}",
       .ok (42,0)),
     -- 把两个 mut 写回和 Result 分开，验证原生路径是否交换了实际槽。
-    ("import std.mem; fn swap = (a: mut Owned i32, b: mut Owned i32) -> () {
+    ("import std.memory.mem; fn swap = (a: mut Owned i32, b: mut Owned i32) -> () {
        b = exchange a b; ()
      } fn main = () -> i32 {
        let a = heap.new 7; let b = heap.new 35; swap a b;
@@ -257,7 +257,7 @@ def main (args : List String) : IO Unit := do
     ("fn main = () -> i32 { let x: i64 = -9223372036854775808; div x (-1); 0 }",
       .error "OVERFLOW"),
     -- 清理子对象不回退 Arena 游标，第三次分配走 Err，并跳出循环。
-    ("import std.arena; fn main = () -> i32 {
+    ("import std.memory.arena; fn main = () -> i32 {
        let pool = arena.try_new 8;
        match pool {
          Ok p => {
@@ -273,7 +273,7 @@ def main (args : List String) : IO Unit := do
      }",
       .ok (2,3)),
     -- 不解构递归 Owned，校验清理 head 时也释放 tail。
-    ("import std.option; struct Node { value: i32, next: Option (Owned Node) }
+    ("import std.core.option; struct Node { value: i32, next: Option (Owned Node) }
      fn main = () -> i32 {
        let a = Node 7 None; let tail = heap.new a;
        let b = Node 35 (Some tail); let head = heap.new b;

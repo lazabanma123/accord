@@ -1,4 +1,4 @@
-import std.graph;
+import std.experiments.collections.graph;
 
 fn reuse = g: Graph -> a: NodeId -> old: NodeId -> i32 {
     let forward = graph.try_connect g a old;

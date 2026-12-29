@@ -23,10 +23,10 @@ private def reject (path : FilePath) : IO Unit := do
             pub fn bad = x: i32 -> i32 { let f = part x; f 1 }"),
       ("IO", "extern \"C\" fn readone: i32 -> i32 with IO mock identity;
               pub fn bad = x: i32 -> i32 { readone x }"),
-      ("ByteVisit", "import std.bytes;
+      ("ByteVisit", "import std.platform.bytes;
             extern \"C\" fn visit: (shared ByteView, usize, usize) -> () with ByteVisit;
             pub fn bad = x: ref ByteView -> () { visit x 0 0; () }"),
-      ("Thread", "import std.task;
+      ("Thread", "import std.concurrency.task;
             fn echo = x: i32 -> i32 { x }
             pub fn bad = x: i32 -> i32 {
               let b = heap.new x; let t = spawn echo b; result t
@@ -69,7 +69,7 @@ private def strict (tool : Toolchain) (dir src : FilePath) (name entry : String)
   IO.println s!"PASS {name} / x86_64 ELF -O0 -O2"
 
 private def probe := r#"
-import std.bytes;
+import std.platform.bytes;
 fn unused = x: i32 -> i32 { let b = heap.new x; b.read () }
 pub fn bump = n: mut i32 -> () { n = n + 1; () }
 pub fn quotient = x: i32 -> i32 { 42 / x }

@@ -1,5 +1,5 @@
-import std.arena;
-import std.task;
+import std.memory.arena;
+import std.concurrency.task;
 
 fn worker = x: Owned i32 -> i32 { x.read () }
 

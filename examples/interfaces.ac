@@ -1,5 +1,5 @@
-import std.contract;
-import std.eq;
+import std.lang.contract;
+import std.core.eq;
 
 struct Pair T { left: T, right: T }
 impl Copy for Pair T restrict! Copy T {}

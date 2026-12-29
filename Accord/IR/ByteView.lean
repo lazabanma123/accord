@@ -5,7 +5,7 @@ import Accord.Frontend.Modes
 namespace Accord.ByteView
 
 def handle : Handle :=
-  ⟨⟨"ByteView",1,1,"std.bytes"⟩,⟨"#borrowed",1,1,"std.bytes"⟩,false⟩
+  ⟨⟨"ByteView",1,1,"std.platform.bytes"⟩,⟨"#borrowed",1,1,"std.platform.bytes"⟩,false⟩
 
 def ty := Ty.handle handle.name.text handle.release.text
 
@@ -27,7 +27,7 @@ def action? (f : Func) : Option Action := do
   let args := f.params.toList.map Prod.snd
   let check := fun (tail : List Ty) result mode =>
     args == ty :: tail && f.result == result && s.modes == mode :: tail.map (fun _ => Passing.value)
-  if f.library == some "bytes" && s.caps.isEmpty then
+  if f.library == some "platform.bytes" && s.caps.isEmpty then
     match s.symbol with
     | "bytes_len" => guard (check [] u .shared); return .len
     | "bytes_address" => guard (check [] u .shared); return .address

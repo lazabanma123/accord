@@ -74,12 +74,12 @@ def main (args : List String) : IO Unit := do
     expect tool "deny" (← emit admission (some deny.toString)) 41 2 1
     let file := dir / "worker.ac"
     -- 仅有空的任务槽。存在条件清理指令，不能生成无调用方的启动函数。
-    IO.FS.writeFile file "import std.task; import std.option;
+    IO.FS.writeFile file "import std.concurrency.task; import std.core.option;
       fn main = () -> i32 { let t: Option Task = None; 42 }"
     let empty ← emit file.toString
     if empty.contains "ac_thread_start(" then throw (IO.userError "空任务槽引入了启动代码")
     expect tool "inactive" empty 42 0 0
-    IO.FS.writeFile file "import std.task;
+    IO.FS.writeFile file "import std.concurrency.task;
       fn work = x: i32 -> i32 { x }
       fn main = () -> i32 {
           let a = heap.new 1;
@@ -90,7 +90,7 @@ def main (args : List String) : IO Unit := do
       }"
     expect tool "early join" (← emit file.toString) 42 2 1
     -- 两个工作线程各建一个局部槽，合并计数后包括输入、两个任务和两个局部槽。
-    IO.FS.writeFile file "import std.task;
+    IO.FS.writeFile file "import std.concurrency.task;
       fn worker = x: i32 -> i32 { let local = heap.new x; add (local.read ()) 1 }
       fn main = () -> i32 {
           let data = heap.new 20;
@@ -101,7 +101,7 @@ def main (args : List String) : IO Unit := do
           add x y
       }"
     expect tool "worker heap" (← overlap (← emit file.toString)) 42 5 2 2
-    IO.FS.writeFile file "import std.task;
+    IO.FS.writeFile file "import std.concurrency.task;
       fn worker = x: i32 -> i32 { div 1 x }
       fn main = () -> i32 { let data = heap.new 0; let a = spawn worker data; result a }"
     expectError tool (← emit file.toString) "DIV_ZERO"

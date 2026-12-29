@@ -1,4 +1,4 @@
-import std.owned;
+import std.memory.owned;
 
 // 一份独占的后备存储。释放单个子块不会回退游标。
 struct Arena { backing: Buffer }

@@ -1,4 +1,4 @@
-import std.result;
+import std.core.result;
 
 // Buffer 的释放由作用域生成。实现只交付唯一所有者，不能手动释放。
 struct Layout { size: usize, align: usize }

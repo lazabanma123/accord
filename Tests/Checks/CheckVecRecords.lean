@@ -32,7 +32,7 @@ private def reject (src why : String) : IO Unit := do
   | .ok _ => throw (IO.userError s!"missing {why}: {src}")
 
 -- 弹出没有活跃载荷的分支。另一个分支连同它的两个缓冲区留在向量中，交给作用域清理。
-private def variant := "import std.vec;
+private def variant := "import std.collections.vec;
 struct Pools { bytes: Vec u8, nodes: Vec i32 }
 enum Doc { Tree Pools, Empty }
 fn run = () -> Result i32 AllocError {
@@ -58,7 +58,7 @@ fn main = () -> i32 {
 }"
 
 -- 原有单一 Owned 元素不额外分配包装，替换最后一项也保留旧值。
-private def direct := "import std.vec;
+private def direct := "import std.collections.vec;
 fn run = () -> Result i32 AllocError {
     let values = vec.try_new (Owned i32) 1 |?;
     let a = heap.new 17;
@@ -94,8 +94,8 @@ def main (args : List String) : IO Unit := do
   reject (src.replace "vec.replace docs 0 d" "vec.set docs 0 d") "COPY"
   reject (src.replace "let b = document 12" "let again = score a; let b = document 12") "MOVED"
   reject (src.replace "match exchanged" "let again = score d; match exchanged") "MOVED"
-  reject "import std.vec;
-import std.release;
+  reject "import std.collections.vec;
+import std.core.release;
 struct Audio { data: Owned i32 }
 impl Release for Audio { fn release = self: Audio -> () { () } }
 enum Wrapped { Item Audio }

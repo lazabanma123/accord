@@ -1,5 +1,5 @@
-import std.mem;
-import std.task;
+import std.memory.mem;
+import std.concurrency.task;
 
 fn inspect = n: i32 -> i32 { n }
 

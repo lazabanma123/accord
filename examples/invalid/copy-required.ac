@@ -1,4 +1,4 @@
-import std.contract;
+import std.lang.contract;
 struct Pair T { left: T, right: T }
 impl Copy for Pair T restrict! Copy T {}
 

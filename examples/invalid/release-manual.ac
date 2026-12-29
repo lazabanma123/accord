@@ -1,4 +1,4 @@
-import std.release;
+import std.core.release;
 
 struct Packet { payload: Owned i32 }
 

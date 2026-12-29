@@ -1,5 +1,5 @@
 // 对照组。普通槽需要独占写回，三次 Move 本身不提供同步。
-import std.mem;
+import std.memory.mem;
 
 struct Slot T { item: T }
 

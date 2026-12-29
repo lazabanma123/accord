@@ -1,4 +1,4 @@
-import std.contract;
+import std.lang.contract;
 total fn positive = n: i32 -> Bool { n > 0 }
 
 pub fn allocate = n: i32 -> Owned i32

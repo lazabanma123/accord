@@ -71,7 +71,7 @@ private def positive (file : FilePath) : IO Unit := do
     let b = import! math.squares;
     fn main = () -> i32 { plus (a.square 5) (add (b.square 4) 1) }"
   accept file "标准库限定调用" "fn main = () -> i32 {
-        let m = import! std.int;
+        let m = import! std.numeric.int;
         let r = m.checked_add 19 23;
         match r { Sum n => { return n; } Overflow => { return 0; } }
     }"
@@ -82,14 +82,14 @@ private def positive (file : FilePath) : IO Unit := do
   accept file "模块实参跨文件传入" "let a = import! apply;
     let sq: Module = import! math.squares;
     fn main = () -> i32 { add 6 (a.apply sq 6) }"
-  accept file "编译期选择标准库" "let s = import! std; let i = s.int; let sum = i.checked_add;
+  accept file "编译期选择标准库" "let s = import! std; let i = s.numeric.int; let sum = i.checked_add;
     fn main = () -> i32 {
       let r = sum 40 2;
       match r { Sum n => { return n; } Overflow => { return 0; } }
     }"
   accept file "局部名字不能捕获标准库目标" "fn fake = n: i32 -> i32 { 7 }
     fn main = () -> i32 {
-      let r = import! std.runtime; let runtime_id = fake;
+      let r = import! std.experiments.runtime.runtime; let runtime_id = fake;
       let n = 41; r.runtime_id n }"
   accept file "局部函数变量可以遮蔽模板" "fn pick = m: Module -> i32 { 0 }
     fn id = n: i32 -> i32 { n } fn main = () -> i32 { let pick = id; pick 42 }"
@@ -108,6 +108,42 @@ private def positive (file : FilePath) : IO Unit := do
   accept file "递归模块模板" "let a = import! math.squares;
     fn calc = (m: Module, n: i32) -> i32 { if n < 0 { return calc m 6; } m.square n }
     fn main = () -> i32 { add (calc a (-1)) 6 }"
+
+private def hierarchy (dir : FilePath) : IO Unit := do
+  let app := dir / "app"
+  IO.FS.createDirAll app
+  for (folder,n) in [("game",40),("tools",2)] do
+    IO.FS.createDirAll (dir / folder)
+    IO.FS.writeFile (dir / folder / "physics.ac") ("pub fn value = () -> i32 { " ++ toString n ++ " }")
+  let file := app / "entry.ac"
+  accept file "从项目源码根查找两个同名文件" "let a = import! game.physics;
+    let b = import! tools.physics;
+    fn main = () -> i32 { add (a.value ()) (b.value ()) }"
+  accept file "标准库与项目都按目录导入" "import game.physics;
+    import std.collections.vec;
+    let v = import! std.collections.vec;
+    let s = import! std;
+    let get = s.collections.vec.get;
+    fn main = () -> i32 {
+        let made = v.try_new i32 1;
+        match made {
+          Err _ => { return -1; }
+          Ok xs => {
+            let r = vec.try_push xs (value ());
+            match r { Err _ => { return -2; } Ok _ => {} }
+            let item = get xs 0;
+            match item { Some n => { return add n 2; } None => { return -3; } }
+          }
+        }
+    }"
+  let entry := "fn main = () -> i32 { 42 }"
+  for bad in ["import std.vec;", "let v = import! std.vec;",
+              "let s = import! std; let v = s.vec;", "import std.memory.vec;",
+              "import std.collections;", "import std.collections.vec; import std.collections.vec;",
+              "import std.platform.dir; import std.platform.dir_host;"] do
+    reject file bad (bad ++ entry) "IMPORT"
+  IO.FS.writeFile (app / "physics.ac") "pub fn value = () -> i32 { 99 }"
+  reject file "子目录中没有隐式的短名查找" ("import physics;" ++ entry) "IMPORT: MISSING"
 
 private def negative (file : FilePath) : IO Unit := do
   let start := "let m = import! math.squares;\n"
@@ -137,7 +173,7 @@ private def negative (file : FilePath) : IO Unit := do
   reject file "静态模块不能作为字段" "struct S { x: Module } fn main = () -> i32 { 42 }"
   reject file "拒绝重复绑定" (start ++ "let m = import! math.twice; fn main = () -> i32 { 42 }") "DUPLICATE"
   reject file "局部标准库成员没有打开其他函数的裸名" "fn f = () -> i32 {
-    let i = import! std.int; let r = i.checked_add 1 2; 0 }
+    let i = import! std.numeric.int; let r = i.checked_add 1 2; 0 }
     fn main = () -> i32 { let r = checked_add 1 2; 0 }" "PRIVATE"
   reject file "单字母类型别名不会变成泛型" "let d = import! data; let T = d.Point;
     fn use = p: T -> i32 { 42 } fn main = () -> i32 { let x = 7; use x }" "TYPE"
@@ -168,4 +204,5 @@ def main : IO Unit := IO.FS.withTempDir fun dir => do
   positive file
   negative file
   budget file
+  hierarchy src
   IO.println "Module values OK: aliases, static arguments, visibility, ownership, interpreter and C11"

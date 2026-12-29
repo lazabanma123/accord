@@ -1,4 +1,4 @@
-import std.process;
+import std.platform.process;
 
 fn echo_arg = index: i32 -> stream: i32 -> i32 {
     let pos = 0;

@@ -71,11 +71,11 @@ def main : IO Unit := IO.FS.withTempDir fun tmp => do
   expect #["--api",path] 1 ["default.ach:2:1:", "无法识别"]
   IO.FS.writeFile hdr "fn main = () -> i32 {3}"
   expect #["--check",path] 1 ["entry.ac:1:4:", "DUPLICATE"]
-  IO.FS.writeFile hdr "import std.contract;\nfn require_positive = x: i32 -> i32 requires! (x > 0) {x}"
+  IO.FS.writeFile hdr "import std.lang.contract;\nfn require_positive = x: i32 -> i32 requires! (x > 0) {x}"
   IO.FS.writeFile file "\nfn main = () -> i32 {require_positive 0}"
   expect #["--emit-c",path] 1 ["entry.ac:2:", "LIR:"]
   IO.FS.writeFile file "fn main = () -> i32 {7}"
-  IO.FS.writeFile hdr "import std.contract;\nfn f = x: i32 -> i32 ensures! (out > 0) {0}"
+  IO.FS.writeFile hdr "import std.lang.contract;\nfn f = x: i32 -> i32 ensures! (out > 0) {0}"
   expect #["--api",path] 1 ["default.ach:2:", "LIR:"]
   IO.FS.writeFile hdr "repr(C) struct Frame { value: i32 }"
   expect #["--layout",path] 0 ["Frame size=4"]

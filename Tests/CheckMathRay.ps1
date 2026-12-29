@@ -36,7 +36,7 @@ pub fn attenuation = x: f64 -> f64 {
 }
 fn transfer = x: f64 -> f64 { math.exp ((math.log x) * (1.0 / 2.2)) }
 '@
-$source = @('import std.math;', $original.Substring(0, $start), $replacement, $original.Substring($stop))
+$source = @('import std.numeric.math;', $original.Substring(0, $start), $replacement, $original.Substring($stop))
 Set-Content -LiteralPath $path -Encoding utf8 -Value $source
 & "$dest/tests/precision.ps1" -Output "$dest/precision"
 $thread = @('--allow', 'Thread')

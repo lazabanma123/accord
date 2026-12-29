@@ -21,7 +21,7 @@ lake env lean --run Main.lean --check examples/move.ac
 | `lake exe accord --build demo.exe examples/godhood.ac` | 保存独立程序，不运行入口。输出目录须存在、与临时目录同卷并支持硬链接，已有文件受到保护 |
 | `lake exe accord --stack-reserve 16777216 --native Tests/fixtures/frames-render.ac` | Windows x64 的 Clang 链接器为程序预留 16 MiB 栈。也适用于 `--build`，省略时保留平台默认值。见[栈预留大小测试](../../Tests/Checks/CheckStackReserve.lean) |
 
-静态检查失败和后端暂不支持的可达操作都返回 1，后者带有 `C11` 诊断，不会自动改用解释器。命令参数、调用工具链或写文件失败返回 2。默认原生程序正常时打印 Accord 入口的值并返回 0。导入 `std.process` 或 `std.io` 后，原生入口直接返回进程退出码。除零等运行错误写到标准错误并返回 1。
+静态检查失败和后端暂不支持的可达操作都返回 1，后者带有 `C11` 诊断，不会自动改用解释器。命令参数、调用工具链或写文件失败返回 2。默认原生程序正常时打印 Accord 入口的值并返回 0。导入 `std.platform.process` 或 `std.platform.io` 后，原生入口直接返回进程退出码。除零等运行错误写到标准错误并返回 1。
 
 普通运行把 `main` 的返回值 `42` 打印到标准输出。加 `--trace` 后，成功运行的资源事件写到标准错误。加 `--check` 会完成编译期求值和检查，跳过运行期入口，成功输出 `OK`。退出码 0 表示成功，1 表示源程序检查或执行失败，2 表示命令用法或文件读取错误。
 
@@ -53,6 +53,13 @@ F heap
 
 ## 本地模块
 
+标准库和项目内文件都按目录层级导入。每一级目录对应路径中的一段，最后一段是文件名，省略 `.ac`。从子目录发起导入也使用同一源码根。
+
+| 源文件 | 在文件头导入 | 绑定模块 |
+| --- | --- | --- |
+| `stdlib/collections/vec.ac` | `import std.collections.vec;` | `let v = import! std.collections.vec;` |
+| `src/math/digits.ac` | `import math.digits;` | `let d = import! math.digits;` |
+
 在[入口](../../examples/imports/src/main.ac)和其他 `.ac` 文件开头写 `import math.digits;`，从同一个源码根加载 [math/digits.ac](../../examples/imports/src/math/digits.ac)。源码根按[目录源码前缀](#目录源码前缀)的规则从入口确定。路径由点分隔的标识符组成，`std.*` 保留给内置标准库。解析实际路径后仍须在根内，不能跨入另一个项目。
 
 - 直接导入可使用依赖的 `pub fn`、`pub struct`、`pub enum` 和 `pub interface`。公开枚举带出变体，公开接口带出方法。普通名字默认私有。模块之间不自动转发导入。依赖的公开签名不能直接提及本文件的私有类型。
@@ -60,7 +67,7 @@ F heap
 - 多条依赖路径到达同一个模块只加载一次。同文件重复写同一条开放导入 `import`、循环导入、两个模块路径指向同一实际文件都会报错。仅用开放导入时沿用共用顶层名字表的规则，跨文件同名声明即使私有也会冲突。
 - 每个文件分别选前缀并展开 L2 宏。一个模块导入的宏不改变另一个文件的语法。前缀里的普通声明会随每个文件各插入一次，共享实现应移入独立模块。前缀导入同目录模块时应留意该模块也会继承前缀，可能形成自导入。
 
-用 `let m = import! math.full;` 把模块绑定到文件、函数或块中，只通过 `m.add` 等限定名访问公开成员。不同的绑定模块可以各有同名函数和私有辅助函数。同一路径可取多个别名。可以写 `let a = m;` 或 `let plus = m.add;`。标准库也支持 `let s = import! std; let i = s.int;`。
+用 `let m = import! math.full;` 把模块绑定到文件、函数或块中，只通过 `m.add` 等限定名访问公开成员。不同的绑定模块可以各有同名函数和私有辅助函数。同一路径可取多个别名。可以写 `let a = m;` 或 `let plus = m.add;`。标准库也支持 `let s = import! std; let i = s.numeric.int;`。单独的目录不能充当普通模块。旧短路径须改为[目录中的完整路径](../../stdlib/README.md)。函数名保持不变，例如导入 `std.collections.vec` 后仍写 `vec.len xs`。
 
 参数 `m: Module` 只在编译期使用。调用时一次给齐实参，编译器按模板和模块路径组合生成函数，别名复用同一实例。实例数受 `--l2-instances` 限制。运行时不能传递、储存或返回模块。见[按模块选择加法](../../examples/module-values/src/main.ac)。
 
@@ -84,7 +91,7 @@ lake exe accord --trace examples/modules/src/main.ac
 按[标准库目录](../../stdlib/README.md)选择模块，在文件开头按组导入。标准库依赖自动加载一次，导入后直接使用函数和枚举变体的名字。
 
 ```accord
-import std.int;
+import std.numeric.int;
 
 fn main = () -> i32 {
     let r = checked_add 7 35;
@@ -95,24 +102,24 @@ fn main = () -> i32 {
 }
 ```
 
-- [std.math](../../stdlib/numeric/math.ac) 提供 `math.abs`、`math.floor`、`math.sqrt`、`math.atan2`、`math.tan_reduced`、`math.exp` 和 `math.log`。这些纯标量函数可在工作线程使用。近似函数不保证正确舍入。`math.tan_reduced` 的输入为绝对值不超过 `1.0471975511965979` 的弧度，超出范围返回 NaN。见[工作线程示例](../../Tests/fixtures/math-task.ac)和[浮点误差对照](../../Tests/Checks/CheckMath.lean)。
-- [std.int](../../stdlib/numeric/int.ac) 的 `checked_add` 接受两个 `i32`，返回 `CheckedI32`。溢出得到 `Overflow`，成功得到 `Sum n`。调用者要在取值时覆盖两种结果。
-- [std.mem](../../stdlib/memory/mem.ac) 的 `let old = exchange a b;` 接受两个已绑定的 `Owned i32`。b 移入 a，原对象交给 old。此后原名 b 失效。`exchange a a` 报 `ALIAS`。要[交换两个对象](../../examples/mut-swap.ac)，可以写 `b = exchange a b;`，在同一条语句中补齐 b。见[组合示例](../../examples/stdlib.ac)。
-- [std.option](../../stdlib/core/option.ac) 提供 `Option T`，用 `Some` 或 `None` 表达有值与无值。
-- [std.result](../../stdlib/core/result.ac) 提供 `Result T E`，用 `Ok` 和 `Err` 分别交付成功值与错误值。见[两条路径归还同一个堆对象](../../examples/result.ac)。
-- [std.alloc](../../stdlib/memory/alloc.ac) 提供 `Allocator` 和 `HeapAlloc`，并导入 std.result。
-- [std.release](../../stdlib/core/release.ac) 允许结构体实现[自动清理](#自动清理)。
-- [std.rc](../../stdlib/experiments/runtime/rc.ac) 提供共享同一标量对象的 [Rc 句柄](#共享句柄-rc)。
-- [std.counted](../../stdlib/experiments/runtime/counted.ac) 用普通 Accord 提供显式计数池。用 `rc_share` 增持、`rc_return` 归还，`rc_read_weak` 只在读取期间持有临时份额。
-- [std.tracing](../../stdlib/experiments/runtime/tracing.ac) 提供图节点和显式收集。多次调用 `gc_root` 建立根链，`gc_collect_many` 接管整条链并返回可选的回收数量。可能互传句柄的池要共用同一个递增的编号源。[多根收集示例](../../examples/multi-root.ac)覆盖重复登记、错误的池和已失效的根。
-- [std.slotmap](../../stdlib/experiments/collections/slotmap.ac) 和 [std.graph](../../stdlib/experiments/collections/graph.ac) 提供可重用的槽位和[图与节点 ID](#图与节点-id)。
+- [std.numeric.math](../../stdlib/numeric/math.ac) 提供 `math.abs`、`math.floor`、`math.sqrt`、`math.atan2`、`math.tan_reduced`、`math.exp` 和 `math.log`。这些纯标量函数可在工作线程使用。近似函数不保证正确舍入。`math.tan_reduced` 的输入为绝对值不超过 `1.0471975511965979` 的弧度，超出范围返回 NaN。见[工作线程示例](../../Tests/fixtures/math-task.ac)和[浮点误差对照](../../Tests/Checks/CheckMath.lean)。
+- [std.numeric.int](../../stdlib/numeric/int.ac) 的 `checked_add` 接受两个 `i32`，返回 `CheckedI32`。溢出得到 `Overflow`，成功得到 `Sum n`。调用者要在取值时覆盖两种结果。
+- [std.memory.mem](../../stdlib/memory/mem.ac) 的 `let old = exchange a b;` 接受两个已绑定的 `Owned i32`。b 移入 a，原对象交给 old。此后原名 b 失效。`exchange a a` 报 `ALIAS`。要[交换两个对象](../../examples/mut-swap.ac)，可以写 `b = exchange a b;`，在同一条语句中补齐 b。见[组合示例](../../examples/stdlib.ac)。
+- [std.core.option](../../stdlib/core/option.ac) 提供 `Option T`，用 `Some` 或 `None` 表达有值与无值。
+- [std.core.result](../../stdlib/core/result.ac) 提供 `Result T E`，用 `Ok` 和 `Err` 分别交付成功值与错误值。见[两条路径归还同一个堆对象](../../examples/result.ac)。
+- [std.memory.alloc](../../stdlib/memory/alloc.ac) 提供 `Allocator` 和 `HeapAlloc`，并导入 std.core.result。
+- [std.core.release](../../stdlib/core/release.ac) 允许结构体实现[自动清理](#自动清理)。
+- [std.experiments.runtime.rc](../../stdlib/experiments/runtime/rc.ac) 提供共享同一标量对象的 [Rc 句柄](#共享句柄-rc)。
+- [std.experiments.runtime.counted](../../stdlib/experiments/runtime/counted.ac) 用普通 Accord 提供显式计数池。用 `rc_share` 增持、`rc_return` 归还，`rc_read_weak` 只在读取期间持有临时份额。
+- [std.experiments.runtime.tracing](../../stdlib/experiments/runtime/tracing.ac) 提供图节点和显式收集。多次调用 `gc_root` 建立根链，`gc_collect_many` 接管整条链并返回可选的回收数量。可能互传句柄的池要共用同一个递增的编号源。[多根收集示例](../../examples/multi-root.ac)覆盖重复登记、错误的池和已失效的根。
+- [std.experiments.collections.slotmap](../../stdlib/experiments/collections/slotmap.ac) 和 [std.experiments.collections.graph](../../stdlib/experiments/collections/graph.ac) 提供可重用的槽位和[图与节点 ID](#图与节点-id)。
 - [std.lang.reflect](../../stdlib/lang/reflect.ac) 与 [std.lang.oop](../../stdlib/lang/oop.ac) 提供[编译期反射、派生和方法转发](#l2-声明生成器)。
-- [std.task](../../stdlib/concurrency/task.ac) 提供任务句柄、启动和等待。[std.par](../../stdlib/experiments/concurrency/par.ac) 生成两个任务共享输入的普通函数，见[任务与等待](#任务与等待)。
-- [std.vec](../../stdlib/collections/vec.ac) 提供可扩容的 `Vec T`，见[动态向量](#动态向量)。
-- [std.arena](../../stdlib/memory/arena.ac) 导入 `std.owned`，提供固定容量的 `Arena` 和 `arena.try_new`。见[父子一同返回](../../examples/arena.ac)。
-- [std.owned](../../stdlib/memory/owned.ac) 导入 std.alloc，提供[可失败的构造函数](#分配与初始化) `try_new`。
+- [std.concurrency.task](../../stdlib/concurrency/task.ac) 提供任务句柄、启动和等待。[std.experiments.concurrency.par](../../stdlib/experiments/concurrency/par.ac) 生成两个任务共享输入的普通函数，见[任务与等待](#任务与等待)。
+- [std.collections.vec](../../stdlib/collections/vec.ac) 提供可扩容的 `Vec T`，见[动态向量](#动态向量)。
+- [std.memory.arena](../../stdlib/memory/arena.ac) 导入 `std.memory.owned`，提供固定容量的 `Arena` 和 `arena.try_new`。见[父子一同返回](../../examples/arena.ac)。
+- [std.memory.owned](../../stdlib/memory/owned.ac) 导入 std.memory.alloc，提供[可失败的构造函数](#分配与初始化) `try_new`。
 
-未知模块、重复导入、在声明后导入和顶层重名会报 `IMPORT`。当前导入 `std.int` 时不能在顶层重新定义 `add_overflow`，导入 `std.mem` 时同理不能重新定义 `replace`。局部名字仍可遮蔽。库函数不会自动成为调用方的公开 API。修改库源码后重新构建解释器即可，运行时无需指定库路径。
+未知模块、重复导入、在声明后导入和顶层重名会报 `IMPORT`。当前导入 `std.numeric.int` 时不能在顶层重新定义 `add_overflow`，导入 `std.memory.mem` 时同理不能重新定义 `replace`。局部名字仍可遮蔽。库函数不会自动成为调用方的公开 API。修改库源码后重新构建解释器即可，运行时无需指定库路径。
 
 ## 特化与编译期执行
 
@@ -121,7 +128,7 @@ fn main = () -> i32 {
 [接口示例](../../examples/specialize.ac)为 `Owned i32` 选中一个会写回的实现。同一份源码中的 `score x` 两次调用共用一个对象，读到 21 和 22。接口、实现与调用者都要提供匹配的权限。`impl` 的形参修饰必须与接口一致。
 
 ```accord
-import std.contract;
+import std.lang.contract;
 
 interface Score { fn score: mut Self -> i32; }
 impl Score for Owned i32 {
@@ -175,7 +182,7 @@ fn pass = x: Container T -> Container T { x }
 [示例前缀](../../examples/modules/src/default.ach)里的模板接收后续声明。`#source` 把它们插回生成的函数之后。对应的[主文件](../../examples/modules/src/main.ac)只写 `fn main = () -> i32 { square 6 }`。
 
 ```accord
-import std.contract;
+import std.lang.contract;
 
 fn provide_square = source: Decls -> Decls {
     quote {
@@ -195,7 +202,7 @@ provide_square!
 
 ```accord
 import std.lang.reflect;
-import std.eq;
+import std.core.eq;
 
 struct Point { x: i32, y: i32 }
 derive! Copy Point;
@@ -212,7 +219,7 @@ derive! Eq Point;
 | `methods_of T` | 已匹配接口的只读方法视图。用 `for f in methods_of T` 取得 `name`、`owner`、`signature`、`result` 和 `unary`。 |
 | `implements T I` | 当前具体类型是否已有满足条件的实现。返回 Bool。 |
 
-视图有 `len`，用 `field_at view i` 或 `method_at view i` 访问，下标越界中止展开。模块变换还可遍历下文的声明视图。导入 `std.vec` 后可在生成器中使用 `Vec Field`。只读句柄不能手工构造或传给 L1。宏生成的代码不能再次请求展开。
+视图有 `len`，用 `field_at view i` 或 `method_at view i` 访问，下标越界中止展开。模块变换还可遍历下文的声明视图。导入 `std.collections.vec` 后可在生成器中使用 `Vec Field`。只读句柄不能手工构造或传给 L1。宏生成的代码不能再次请求展开。
 
 [静态方法复用](../../examples/oop.ac)通过 `import std.lang.oop;` 同时获得反射能力。先提供 `Dog` 的 `base: Animal` 字段，再写 `inherit! (Dog, base, Age);`。已有的接口实现优先，其余方法通过该字段转发。当前仅支持单接收者、非函数返回值的静态转发。简单接收者可用 `d.greet ()` 调用 `greet d`。见[派生示例](../../examples/derive.ac)和[方法转发模板](../../stdlib/lang/oop.ac)。
 
@@ -333,7 +340,7 @@ impl Copy for Edge {}
 
 `struct` 只列字段。旧写法 `struct Point: Copy` 需改为单独的 `impl Copy for Point {}`。内置接口 `Copy` 没有方法，不能重定义。整数、`Bool` 和 `()` 默认满足它。
 
-[条件实现示例](../../examples/interfaces.ac)用 `impl Copy for Pair T restrict! Copy T {}` 让整数对可以复制，持有堆对象的对仍按 Move 交接。函数也可写 `restrict! Copy T`。导入 `std.eq` 后，可以用 `equal a b` 比较同类型整数或布尔值，也可以为自己的类型实现 `Eq`。泛型实现头沿用声明中的全部形参，条件写在实现上，不能与具体实现重叠。见[不满足 Copy 要求的反例](../../examples/invalid/copy-required.ac)。
+[条件实现示例](../../examples/interfaces.ac)用 `impl Copy for Pair T restrict! Copy T {}` 让整数对可以复制，持有堆对象的对仍按 Move 交接。函数也可写 `restrict! Copy T`。导入 `std.core.eq` 后，可以用 `equal a b` 比较同类型整数或布尔值，也可以为自己的类型实现 `Eq`。泛型实现头沿用声明中的全部形参，条件写在实现上，不能与具体实现重叠。见[不满足 Copy 要求的反例](../../examples/invalid/copy-required.ac)。
 
 按声明顺序构造，如 `let u = NodeId 20 1;`。可写 `Edge u u`，随后仍可读 `u.index`。检查器核对每个嵌套字段，拒绝借 Copy 复制堆所有权、未标记结构或按值递归。没有声明 Copy 的普通值结构在局部绑定时仍然移交。资源字段可用于 Move 结构，函数字段暂不支持。原型保留 `write` 用作堆写入方法。纯值结构按值传入时同样由 `Copy` 决定是否保留原绑定。
 
@@ -346,7 +353,7 @@ impl Copy for Edge {}
 [预置标准库](../../stdlib/core/prelude.ac)提供 `Owned T`，沿用 `heap.new` 的程序无需导入。要选择分配器并处理失败，可写成下面这样。
 
 ```accord
-import std.owned;
+import std.memory.owned;
 
 fn main = () -> i32 {
     let r = heap.try_new 42;
@@ -358,14 +365,14 @@ fn main = () -> i32 {
 ```
 
 - `heap.try_new value` 选择默认堆，`pool.try_new value` 选择绑定到 `pool` 的分配器。两者从初值推导载荷类型，返回 `Result (Owned T) AllocError`。也可以用 `try_new T allocator value` 显式指定类型。整数、`Bool` 和非空的扁平 `Copy` 结构可用，结构中的字段须为整数或 `Bool`。见[分配 Point](../../examples/allocator.ac)。支持 `.read ()`、`.write`、移交和显式 `clone`。
-- `Buffer` 是编译器内建的不透明资源类型。需要原始存储时，导入 `std.alloc`，用 `let l = Layout 32 8;` 和 `let r = allocate allocator l;` 得到 `Result Buffer AllocError`。大小按字节计且须为正，对齐须为 2 的幂。错误变体为 `InvalidLayout` 和 `OutOfMemory`。
+- `Buffer` 是编译器内建的不透明资源类型。需要原始存储时，导入 `std.memory.alloc`，用 `let l = Layout 32 8;` 和 `let r = allocate allocator l;` 得到 `Result Buffer AllocError`。大小按字节计且须为正，对齐须为 2 的幂。错误变体为 `InvalidLayout` 和 `OutOfMemory`。
 - 成功分支里，`buffer_size block` 和 `buffer_align block` 返回 `usize`。`buffer_byte block i` 在边界内读出新块的零字节。`Buffer` 不支持直接读写类型值或克隆。用 `let item: Owned i32 = init_buffer block 42;` 在同一槽完成初始化，旧名立即失效。直接初始化会检查实际布局，建议优先用能返回错误的 `try_new`。
-- 选择 Arena 时，只需导入 `std.arena`。用 `match arena.try_new 8` 申请 8 字节的池，匹配到 `Ok pool` 后可用 `pool.try_new 42` 在池内构造对象。局部绑定优先于同名模块。见[混合分配示例](../../examples/try-new-result.ac)。同一实例按对齐顺序分配，失败不推进游标。退出时先清理子对象，整块空间在 Arena 退出时收回。配额分别计入后备块和每个活子块。
+- 选择 Arena 时，只需导入 `std.memory.arena`。用 `match arena.try_new 8` 申请 8 字节的池，匹配到 `Ok pool` 后可用 `pool.try_new 42` 在池内构造对象。局部绑定优先于同名模块。见[混合分配示例](../../examples/try-new-result.ac)。同一实例按对齐顺序分配，失败不推进游标。退出时先清理子对象，整块空间在 Arena 退出时收回。配额分别计入后备块和每个活子块。
 - 作用域内可以移动 Arena 或其子对象。要把局部 Arena 分配的值交给调用方，须一同返回原 Arena。若使用调用者提供的 Arena，可以单独返回子对象。见[父子一同返回](../../examples/arena.ac)和[子对象单独逃逸的反例](../../examples/invalid/arena-escape.ac)。
 
 ### 动态向量
 
-导入 [std.vec](../../stdlib/collections/vec.ac) 后，创建向量时写明元素类型。其余操作从向量推导元素类型，旧调用如 `vec.pop i32 v` 改写为 `vec.pop v`。原型支持整数、`Bool`、由标量字段组成的非空 `Copy` 结构（字段也可用一层普通单标量 `Copy` 包装），以及持有单个标量的 `Owned`。下列调用以 [Vec i32](../../examples/vec.ac) 为例。
+导入 [std.collections.vec](../../stdlib/collections/vec.ac) 后，创建向量时写明元素类型。其余操作从向量推导元素类型，旧调用如 `vec.pop i32 v` 改写为 `vec.pop v`。原型支持整数、`Bool`、由标量字段组成的非空 `Copy` 结构（字段也可用一层普通单标量 `Copy` 包装），以及持有单个标量的 `Owned`。下列调用以 [Vec i32](../../examples/vec.ac) 为例。
 
 | 调用 | 结果 |
 | --- | --- |
@@ -385,7 +392,7 @@ fn main = () -> i32 {
 
 ### 图与节点 ID
 
-[std.graph](../../stdlib/experiments/collections/graph.ac) 提供 `i32` 节点的有向图，同时导入 [std.slotmap](../../stdlib/experiments/collections/slotmap.ac)。`NodeId` 由 `index: usize` 和 `generation: u32` 组成，可以复制。请只在创建它的图中使用。不同图可能产生相同的下标和世代，当前 ID 不包含图身份。
+[std.experiments.collections.graph](../../stdlib/experiments/collections/graph.ac) 提供 `i32` 节点的有向图，同时导入 [std.experiments.collections.slotmap](../../stdlib/experiments/collections/slotmap.ac)。`NodeId` 由 `index: usize` 和 `generation: u32` 组成，可以复制。请只在创建它的图中使用。不同图可能产生相同的下标和世代，当前 ID 不包含图身份。
 
 | 调用 | 行为 |
 | --- | --- |
@@ -396,11 +403,11 @@ fn main = () -> i32 {
 | `graph.has_edge g a b`、`graph.edge_count g` | 分别查询指定方向的边是否存在，以及边的总数。 |
 | `graph.remove g id` | 成功返回 `Some 旧值` 并清掉关联边。无效 ID 返回 `None`，图保持不变。 |
 
-只需要保存带 ID 的值时，可直接导入 `std.slotmap`，使用 `slotmap.try_new`、`slotmap.try_insert`、`slotmap.get` 和 `slotmap.remove`。见[复用槽位](../../examples/slotmap.ac)和[删除环中的节点](../../examples/graph.ac)。
+只需要保存带 ID 的值时，可直接导入 `std.experiments.collections.slotmap`，使用 `slotmap.try_new`、`slotmap.try_insert`、`slotmap.get` 和 `slotmap.remove`。见[复用槽位](../../examples/slotmap.ac)和[删除环中的节点](../../examples/graph.ac)。
 
 ### 共享句柄 Rc
 
-导入 [std.rc](../../stdlib/experiments/runtime/rc.ac)。`rc.try_new i32 42` 在默认堆创建只读对象，返回 `Result (Rc i32) AllocError`。初版接受整数和 `Bool`。配额不足时返回 `Err OutOfMemory`。
+导入 [std.experiments.runtime.rc](../../stdlib/experiments/runtime/rc.ac)。`rc.try_new i32 42` 在默认堆创建只读对象，返回 `Result (Rc i32) AllocError`。初版接受整数和 `Bool`。配额不足时返回 `Err OutOfMemory`。
 
 在 `Ok a` 分支中可以这样使用句柄。
 
@@ -420,7 +427,7 @@ return rc.get a;
 
 在仓库根目录运行 `lake exe accord --trace examples/rc.ac` 查看计数变化。见[计数池实现](../../Accord/Interpreter/RcPool.lean)和[移交后重用旧凭证的反例](../../examples/invalid/rc-moved.ac)。
 
-需要自己控制计数池时可选 `std.counted`。它与 `std.rc` 独立，现阶段仅支持 `i32` 载荷。归还给错误的池会返回 `Some h`，仍需把句柄归还原池。直接丢弃强句柄会让份额留在池中，最晚随池销毁。弱句柄可复制，但不能在库外读取或改写内部编号。
+需要自己控制计数池时可选 `std.experiments.runtime.counted`。它与 `std.experiments.runtime.rc` 独立，现阶段仅支持 `i32` 载荷。归还给错误的池会返回 `Some h`，仍需把句柄归还原池。直接丢弃强句柄会让份额留在池中，最晚随池销毁。弱句柄可复制，但不能在库外读取或改写内部编号。
 
 ### 嵌套所有权
 
@@ -446,8 +453,8 @@ fn main = () -> i32 {
 ### 泛型数据和构造
 
 ```accord
-import std.option;
-import std.result;
+import std.core.option;
+import std.core.result;
 
 struct Pair T { a: T, b: T }
 
@@ -510,7 +517,7 @@ fn main = () -> i32 {
 
 ### 自动清理
 
-若结构体只需递归清理字段，保持默认行为即可。需要在关闭设备前停止播放，或将缓冲区交还给外部库时，导入 `std.release` 并实现 `Release`。下面截取自 [Audio 示例](../../examples/release.ac)，其中 `handoff` 接管一个缓冲区。
+若结构体只需递归清理字段，保持默认行为即可。需要在关闭设备前停止播放，或将缓冲区交还给外部库时，导入 `std.core.release` 并实现 `Release`。下面截取自 [Audio 示例](../../examples/release.ac)，其中 `handoff` 接管一个缓冲区。
 
 ```accord
 impl Release for Audio {
@@ -564,11 +571,11 @@ lake env lean --run Main.lean --heap-limit 0 examples/try-new.ac
 lake env lean --run Main.lean --heap-limit 0 examples/move.ac
 ```
 
-上述命令依次输出 42、-1、OOM。参数限制所有活跃调用帧合计可同时持有的对象数，释放后归还配额，移交不改变配额。省略时不限。此处模拟资源耗尽，不拦截宿主进程的实际内存故障。按 `Ok x`、`Err _` 两臂顺序直接匹配 `heap.try_new` 时仍可省略导入。绑定结果或读取错误值时需要导入 `std.owned`，也可以通过 `std.arena` 间接导入。自定义枚举另有专用的赋值传播写法。可以在两臂内构造 std.result 的通用 `Result`。通过接口选择分配器见[分配与初始化](#分配与初始化)。
+上述命令依次输出 42、-1、OOM。参数限制所有活跃调用帧合计可同时持有的对象数，释放后归还配额，移交不改变配额。省略时不限。此处模拟资源耗尽，不拦截宿主进程的实际内存故障。按 `Ok x`、`Err _` 两臂顺序直接匹配 `heap.try_new` 时仍可省略导入。绑定结果或读取错误值时需要导入 `std.memory.owned`，也可以通过 `std.memory.arena` 间接导入。自定义枚举另有专用的赋值传播写法。可以在两臂内构造 std.core.result 的通用 `Result`。通过接口选择分配器见[分配与初始化](#分配与初始化)。
 
 ## 进程与字节 I/O
 
-导入 `std.process` 或 `std.io` 后，原生入口在正常清理后把 `main` 的 i32 交给操作系统。默认程序仍打印计算结果并退出 0。用 `--allow IO --native FILE.ac -- ARG...` 透传参数，或用 `--allow IO --build OUTPUT FILE.ac` 生成独立程序。平台函数随编译器提供，调用前仍检查授权，`--trust` 可查看实际用到的外部契约。参考解释器不模拟真实输入，执行到这些调用会报告 `UNBOUND_FFI`。
+导入 `std.platform.process` 或 `std.platform.io` 后，原生入口在正常清理后把 `main` 的 i32 交给操作系统。默认程序仍打印计算结果并退出 0。用 `--allow IO --native FILE.ac -- ARG...` 透传参数，或用 `--allow IO --build OUTPUT FILE.ac` 生成独立程序。平台函数随编译器提供，调用前仍检查授权，`--trust` 可查看实际用到的外部契约。参考解释器不模拟真实输入，执行到这些调用会报告 `UNBOUND_FFI`。
 
 常规用法见[命令行示例](../Quickstart.md#接真实输入)。[标准库接口](../../stdlib/platform/io.ac)和[平台实现](../../Accord/Backend/C11/Process.h)有以下约定。
 
@@ -582,7 +589,7 @@ lake env lean --run Main.lean --heap-limit 0 examples/move.ac
 
 整数和可复制的平坦 `repr(C)` 结构体可按值传入。用 `ref` 读取 C 调用方提供的对象，用 `mut` 在正常返回时写回。调用时对象必须有效且完整初始化。导出层会检查空指针、对齐和涉及写入的参数重叠。详见[导出检查](../../Accord/Backend/C11Export.lean)和[C 调用方测试](../../Tests/Checks/CheckLibrary.lean)。
 
-字节缓冲区使用 [`std.bytes`](../../stdlib/platform/bytes.ac) 的 `ref ByteView` 或 `mut ByteView`。它们直接访问调用方存储，写入立即生效。同步的子区间回调需要 `--allow ByteVisit`。有效存储、线程同步和回调不保留指针由宿主保证。见[Accord 导出示例](../../Tests/fixtures/export-bytes.ac)和[C 调用示例](../../Tests/fixtures/export-bytes.c)。
+字节缓冲区使用 [`std.platform.bytes`](../../stdlib/platform/bytes.ac) 的 `ref ByteView` 或 `mut ByteView`。它们直接访问调用方存储，写入立即生效。同步的子区间回调需要 `--allow ByteVisit`。有效存储、线程同步和回调不保留指针由宿主保证。见[Accord 导出示例](../../Tests/fixtures/export-bytes.ac)和[C 调用示例](../../Tests/fixtures/export-bytes.c)。
 
 库内任务需要 `--allow Thread`。要调用普通的可信 C 适配器，另加 `--export-host` 和所需的 `--allow` 授权，由调用方链接头文件声明的实现。见[任务与回调示例](../../Tests/fixtures/export-hosted.ac)及其[C 调用方](../../Tests/fixtures/export-hosted.c)。无宿主的整数和同步字节借用子集选用 [`--freestanding`](../../Tests/Checks/CheckFreestanding.lean)，不支持任务或外部回调。
 
@@ -636,7 +643,7 @@ extern "C" fn set_level: (writeback Device, i32) -> () with Audio mock write;
 
 ## 任务与等待
 
-导入 `std.task` 后，具名工作函数可按普通签名收取多项参数。用 `--allow Thread` 授权。
+导入 `std.concurrency.task` 后，具名工作函数可按普通签名收取多项参数。用 `--allow Thread` 授权。
 
 ```accord
 let a = task.spawn weighted left right first mid;
@@ -651,10 +658,10 @@ let x = task.result a;
 
 ### 单整数回调接口
 
-[双读示例](../../examples/tasks.ac)导入 `std.task`。调用启动和等待函数需要 `--allow Thread`，单独导入不会获得或使用该授权。
+[双读示例](../../examples/tasks.ac)导入 `std.concurrency.task`。调用启动和等待函数需要 `--allow Thread`，单独导入不会获得或使用该授权。
 
 ```accord
-import std.task;
+import std.concurrency.task;
 
 fn inspect = x: i32 -> i32 { add x 2 }
 
@@ -676,7 +683,7 @@ fn main = () -> i32 {
 
 作用域退出时，仍持有的任务会自动等待。把句柄移出作用域，等待义务也随之转移。[标准库源码](../../stdlib/concurrency/task.ac)里的 `join` 只把句柄移入自己的局部作用域。底层的 `wait_task` 只供清理调用。
 
-[两个任务合并结果](../../examples/par.ac)导入 `std.par`，自动引入 `std.task`。`par! (both, lower, upper, add);` 在 L2 生成函数 `both`。调用 `both data` 时，两个工作函数共享读取同一个输入，各启动一次，随后按声明顺序取结果，最后由调用方执行 `add`。生成器参数是静态名称，工作函数限定为 `i32 -> i32`。模板暂未提供完整的名称卫生，避免让传入的名称与模板中的局部名重合。
+[两个任务合并结果](../../examples/par.ac)导入 `std.experiments.concurrency.par`，自动引入 `std.concurrency.task`。`par! (both, lower, upper, add);` 在 L2 生成函数 `both`。调用 `both data` 时，两个工作函数共享读取同一个输入，各启动一次，随后按声明顺序取结果，最后由调用方执行 `add`。生成器参数是静态名称，工作函数限定为 `i32 -> i32`。模板暂未提供完整的名称卫生，避免让传入的名称与模板中的局部名重合。
 
 平台契约沿用以下规则。
 
@@ -693,7 +700,7 @@ lake env lean --run Main.lean --allow Thread --check examples/invalid/task-busy.
 
 第一条返回 42。第二条在只等待了一个任务时写入同一缓冲区，报 `TASK_BUSY`。
 
-原生执行会为每个成功启动的任务创建一个系统线程。内置的 `std.task` 由平台提供，仍需显式授权 `Thread`。下面第二个例子还要为程序自己声明的 `can_start` 指定适配器。
+原生执行会为每个成功启动的任务创建一个系统线程。内置的 `std.concurrency.task` 由平台提供，仍需显式授权 `Thread`。下面第二个例子还要为程序自己声明的 `can_start` 指定适配器。
 
 ```powershell
 lake exe accord --allow Thread --native examples/par.ac
@@ -704,14 +711,14 @@ lake exe accord --allow Thread --host examples/hosts/admission.c --native exampl
 
 ## 逻辑契约
 
-[std.contract](../../stdlib/lang/contract.ac) 提供五个约束宏。使用它们的文件需要显式导入，其他模块内部的导入不会把宏带到当前作用域。函数返回类型后可以连续附加多条约束。实现头只接受类型限制。
+[std.lang.contract](../../stdlib/lang/contract.ac) 提供五个约束宏。使用它们的文件需要显式导入，其他模块内部的导入不会把宏带到当前作用域。函数返回类型后可以连续附加多条约束。实现头只接受类型限制。
 
 [泛型示例](../../examples/contract.ac)先用 `restrict! Copy T` 筛选类型，具体化后再检查 `requires! (x > 0)` 与 `ensures! (out == old(x))`。如果实参是布尔值，虽然满足 Copy，比较仍会在具体实例中报类型错误。值条件不参与选择 T。
 
 旧源码迁移时，接口要求写成 `restrict! Score T`，值条件写成 `requires! (positive n)`。原先逗号分隔的接口和顶层 `&&` 分隔的条件分别写成多次宏调用，见 [Pair](../../examples/interfaces.ac) 和 [clamp](../../examples/clamp.ac)。四个旧逻辑关键字现在可以用作普通标识符。
 
 ```accord
-import std.contract;
+import std.lang.contract;
 
 total fn positive = n: i32 -> Bool { n > 0 }
 
@@ -748,7 +755,7 @@ fn main = () -> i32 { guarded 42 }
 ### 自定义约束
 
 ```accord
-import std.contract;
+import std.lang.contract;
 
 fn positive_copy = A: Type -> n: Identifier -> Constraints {
     quote { restrict! Copy #A requires! (#n > 0) ensures! (out == old (#n)) }

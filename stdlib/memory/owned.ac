@@ -1,5 +1,5 @@
-import std.contract;
-import std.alloc;
+import std.lang.contract;
+import std.memory.alloc;
 
 // 只在这里选择载荷布局。分配器只接收字节数和对齐。
 pub fn try_new = T: Type -> allocator: mut A -> value: T -> Result (Owned T) AllocError

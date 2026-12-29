@@ -1,5 +1,5 @@
 import std.lang.di;
-import std.lang.managed;
+import std.experiments.lang.managed;
 
 fn lift_i32 = source: Decls -> Decls {
     let out = quote {};

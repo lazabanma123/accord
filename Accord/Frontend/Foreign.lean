@@ -118,7 +118,7 @@ private def validate (m : Module) (f : Func) (s : External) : Except String Func
   return f
 
 def prepare (m : Module) : Except String Module := do
-  if m.libraries.contains "bytes" then
+  if m.libraries.contains "platform.bytes" then
     for d in m.records do
       for (k,t) in d.fields do
         if ByteView.contains t then throw (k.error "BYTE_VIEW: 不能保存临时借用字段")

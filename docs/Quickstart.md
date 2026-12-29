@@ -80,8 +80,8 @@ pub opaque struct Block { offset: usize }
 - **绑定**用 `let n: i32 = 0;`，已有绑定用 `n = n + 1;`。语句以分号结束。块尾表达式省略分号，提前返回写 `return n;`。无数据时返回 `()`。
 - **控制流**用 `if`、`while`、`break;`、`continue;` 和 `match`。正常返回的路径都要给出对应类型的值。见[循环与提前退出](../examples/control-flow.ac)。
 - **整数**常用 `i32`、`u8` 和下标类型 `usize`。普通算术检查溢出。转换要显式写出，例如 `let b = as_overflow u8 n;`，再读 `b.overflow` 和 `b.value`。有意保留低八位时才忽略溢出。见[整数示例](../examples/integers.ac)。
-- **浮点数**用 `f64`，例如 `let x = 1.25 * 1e2;`。整数不会自动转换。`import std.float;` 提供从字节区间解析的 `float.parse` 和向字节向量追加文本的 `float.format6`。见[浮点示例](../Tests/fixtures/f64.ac)和[解析与格式化实现](../stdlib/numeric/float.ac)。
-- **标量数学**可在工作线程中使用。`import std.math;` 后写 `let radius = math.sqrt (x * x + y * y);`。`math.tan_reduced` 的输入用弧度表示，绝对值超过 `1.0471975511965979` 时返回 NaN。其他函数的输入范围见[数学库源码](../stdlib/numeric/math.ac)。
+- **浮点数**用 `f64`，例如 `let x = 1.25 * 1e2;`。整数不会自动转换。`import std.numeric.float;` 提供从字节区间解析的 `float.parse` 和向字节向量追加文本的 `float.format6`。见[浮点示例](../Tests/fixtures/f64.ac)和[解析与格式化实现](../stdlib/numeric/float.ac)。
+- **标量数学**可在工作线程中使用。`import std.numeric.math;` 后写 `let radius = math.sqrt (x * x + y * y);`。`math.tan_reduced` 的输入用弧度表示，绝对值超过 `1.0471975511965979` 时返回 NaN。其他函数的输入范围见[数学库源码](../stdlib/numeric/math.ac)。
 
 ## 谁在调用后还能用这个值
 
@@ -113,7 +113,7 @@ fn main = () -> i32 {
 ## 处理字节和失败
 
 ```accord
-import std.vec;
+import std.collections.vec;
 
 fn main = () -> i32 {
     let made = vec.try_new u8 1;
@@ -147,12 +147,12 @@ fn main = () -> i32 {
 
 - 在具名任务里借读路径、独立打开并读取文件需要同时授权 `Thread` 和 `IO`。工作线程不能写入、追加或传递文件句柄。见[只读任务示例](../Tests/fixtures/task-read.ac)和[权限测试](../Tests/Checks/CheckTaskIO.lean)。
 - 用 `io.open_append path 0 (vec.len path)` 保留已有内容，重要日志需要分别处理写入、同步和关闭的错误。见[追加与重开示例](../Tests/fixtures/file-append.ac)。
-- Windows x64 的 [TCP 和 UDP 示例](../Tests/fixtures/platform-net.ac)使用 `std.net`，[目录示例](../Tests/fixtures/platform-dir.ac)使用 `std.dir`。通过 `--host stdlib/hosts/windows.c` 选择平台实现，并按需授权 `IO` 和 `Net`。[平台测试脚本](../Tests/Checks/CheckPlatform.ps1)负责准备目录和网络对端。
+- Windows x64 的 [TCP 和 UDP 示例](../Tests/fixtures/platform-net.ac)使用 `std.platform.net`，[目录示例](../Tests/fixtures/platform-dir.ac)使用 `std.platform.dir`。通过 `--host stdlib/hosts/windows.c` 选择平台实现，并按需授权 `IO` 和 `Net`。[平台测试脚本](../Tests/Checks/CheckPlatform.ps1)负责准备目录和网络对端。
 
-写命令行工具时显式导入 `std.process` 或 `std.io`，原生程序会把 `main` 的返回值作为退出码。需要读写时，构建或运行命令加 `--allow IO`。例如保存为 `show.ac`，在仓库根目录执行 `& $ac --allow IO --native show.ac -- "中文 路径.txt"`。独立构建用 `& $ac --allow IO --build show.exe show.ac`。
+写命令行工具时显式导入 `std.platform.process` 或 `std.platform.io`，原生程序会把 `main` 的返回值作为退出码。需要读写时，构建或运行命令加 `--allow IO`。例如保存为 `show.ac`，在仓库根目录执行 `& $ac --allow IO --native show.ac -- "中文 路径.txt"`。独立构建用 `& $ac --allow IO --build show.exe show.ac`。
 
 ```accord
-import std.io;
+import std.platform.io;
 
 fn show = () -> Result () IoError {
     let path = io.arg 0 |?;

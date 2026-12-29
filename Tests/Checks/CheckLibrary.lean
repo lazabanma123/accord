@@ -127,15 +127,15 @@ private def checkHosted (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun di
   for (text,reason) in [
       ("extern \"C\" fn controls: () -> i32 with IO;\n" ++
         "pub fn accord_host_controls = () -> i32 { controls () }","冲突"),
-      ("import std.process; pub fn argc = () -> i32 { process_argc () }","EXPORT: argc"),
+      ("import std.platform.process; pub fn argc = () -> i32 { process_argc () }","EXPORT: argc"),
       ("extern \"C\" fn leak: usize -> () with ByteVisit;\n" ++
         "pub fn bad = n: usize -> () { leak n; () }","EXPORT: bad"),
       ("extern \"C\" fn twice: ((i32 -> i32), i32) -> i32 with IO mock concurrent;\n" ++
         "fn inc = x: i32 -> i32 { add x 1 }\npub fn test = () -> i32 { twice inc 40 }","并发回调"),
-      ("import std.task; extern \"C\" fn ext: i32 -> i32 with IO;\n" ++
+      ("import std.concurrency.task; extern \"C\" fn ext: i32 -> i32 with IO;\n" ++
         "fn worker = x: i32 -> i32 { ext x }\n" ++
         "pub fn test = () -> i32 { let t = task.spawn worker 0; task.result t }","TASK_CAPABILITY"),
-      ("import std.task; fn worker = x: i32 -> i32 { x }\n" ++
+      ("import std.concurrency.task; fn worker = x: i32 -> i32 { x }\n" ++
         "pub fn test = () -> i32 { let t = task.spawn worker 0; let n = task.result t; n + task.result t }","MOVED"),
       ("extern \"C\" capability struct Task { release wait_task; }\n" ++
         "extern \"C\" fn wait_task: (move Task) -> () sync with Thread mock release;\n" ++

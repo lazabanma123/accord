@@ -1,4 +1,4 @@
-import std.slotmap;
+import std.experiments.collections.slotmap;
 
 fn main = () -> i32 {
     let m = slotmap.try_new 1;

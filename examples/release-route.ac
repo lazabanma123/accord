@@ -1,4 +1,4 @@
-import std.result;
+import std.core.result;
 
 extern "C" fn handoff: (move Owned i32) -> () with Audio mock consume;
 

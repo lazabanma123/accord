@@ -1,5 +1,5 @@
-import std.mem;
-import std.result;
+import std.memory.mem;
+import std.core.result;
 
 fn rotate = (x: mut Owned i32, y: mut Owned i32, fail: Bool) -> Result i32 (Owned i32) {
     if fail {
