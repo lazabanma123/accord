@@ -1,6 +1,6 @@
 # Accord v2
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25745550.svg)](https://doi.org/10.5281/zenodo.25745550)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25745549.svg)](https://doi.org/10.5281/zenodo.25745549)
 
 *Assisted by: Gemini Neon, GPT Astra*
 
