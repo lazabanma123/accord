@@ -2,7 +2,7 @@
 
 **Static Resource Safety, Library-Level Paradigms, and Proof-Guided C11 Optimization**
 
-**First public archive:** 0.1.0 (2026-12-29)\
+**First public archive:** 0.2.0 (2026-12-30)\
 **Example syntax:** Accord v2 at `9b7d30e` (2026-12-30)\
 **Author:** lazabanma\
 **Assisted by:** Gemini Neon, GPT Astra\
