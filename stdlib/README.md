@@ -28,7 +28,7 @@
 | [experiments/lang](experiments/lang/) | `experiments.lang.managed`、`experiments.lang.lift` | 池内整数操作与受限的 i32 函数组改写 |
 | [forbidden](forbidden/) | `forbidden.gc` | [召唤垃圾回收器](../docs/language/README.md#用模块宏管理整数对象)，以 `program` 的返回值为唯一根收集一次 |
 
-[std.experiments.runtime.rc](experiments/runtime/rc.ac) 的 `clone` 和自动减持依赖 `RcKey` 与 `pool_*`。[std.experiments.runtime.counted](experiments/runtime/counted.ac) 用普通 Accord 实现计数池，调用者显式传池并用 `rc_return` 归还强句柄。[Release](core/release.ac) 只接收 `Self`，知道父池的身份还不足以取得它的写权限。
+[std.experiments.runtime.rc](experiments/runtime/rc.ac) 的 `clone` 和自动减持依赖 `RcKey` 与 `pool_*`。[std.experiments.runtime.counted](experiments/runtime/counted.ac) 用普通 Accord 实现显式计数池。`parent! pool` 让 [Release](core/release.ac) 在作用域结束时把强句柄交回发行池，接口仍只接收 `Self`。也可以用 `rc_return` 提前归还。参见[两池对照](../examples/counted-scope.ac)。
 
 ## 从导入名找到实现
 

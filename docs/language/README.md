@@ -110,7 +110,7 @@ fn main = () -> i32 {
 - [std.memory.alloc](../../stdlib/memory/alloc.ac) 提供 `Allocator` 和 `HeapAlloc`，并导入 std.core.result。
 - [std.core.release](../../stdlib/core/release.ac) 允许结构体实现[自动清理](#自动清理)。
 - [std.experiments.runtime.rc](../../stdlib/experiments/runtime/rc.ac) 提供共享同一标量对象的 [Rc 句柄](#共享句柄-rc)。
-- [std.experiments.runtime.counted](../../stdlib/experiments/runtime/counted.ac) 用普通 Accord 提供显式计数池。用 `rc_share` 增持、`rc_return` 归还，`rc_read_weak` 只在读取期间持有临时份额。
+- [std.experiments.runtime.counted](../../stdlib/experiments/runtime/counted.ac) 用普通 Accord 提供显式计数池。用 `rc_share` 增持，离开作用域自动归还，也可用 `rc_return` 提前归还。`rc_read_weak` 只在读取期间持有临时份额。
 - [std.experiments.runtime.tracing](../../stdlib/experiments/runtime/tracing.ac) 提供图节点和显式收集。多次调用 `gc_root` 建立根链，`gc_collect_many` 接管整条链并返回可选的回收数量。可能互传句柄的池要共用同一个递增的编号源。[多根收集示例](../../examples/multi-root.ac)覆盖重复登记、错误的池和已失效的根。
 - [std.experiments.collections.slotmap](../../stdlib/experiments/collections/slotmap.ac) 和 [std.experiments.collections.graph](../../stdlib/experiments/collections/graph.ac) 提供可重用的槽位和[图与节点 ID](#图与节点-id)。
 - [std.lang.reflect](../../stdlib/lang/reflect.ac) 与 [std.lang.oop](../../stdlib/lang/oop.ac) 提供[编译期反射、派生和方法转发](#l2-声明生成器)。
@@ -427,7 +427,7 @@ return rc.get a;
 
 在仓库根目录运行 `lake exe accord --trace examples/rc.ac` 查看计数变化。见[计数池实现](../../Accord/Interpreter/RcPool.lean)和[移交后重用旧凭证的反例](../../examples/invalid/rc-moved.ac)。
 
-需要自己控制计数池时可选 `std.experiments.runtime.counted`。它与 `std.experiments.runtime.rc` 独立，现阶段仅支持 `i32` 载荷。归还给错误的池会返回 `Some h`，仍需把句柄归还原池。直接丢弃强句柄会让份额留在池中，最晚随池销毁。弱句柄可复制，但不能在库外读取或改写内部编号。
+需要自己控制计数池时可选 `std.experiments.runtime.counted`。它与 `std.experiments.runtime.rc` 独立，现阶段仅支持 `i32` 载荷。用 `rc_return` 向错误的池归还时会拿回 `Some h`。该句柄仍归原池，离开作用域自动归还。最后一份强句柄归还后，弱句柄无法再升级。能交换句柄的池需要共用同一个递增编号源。弱句柄可复制，但不能在库外读取或改写内部编号。
 
 ### 嵌套所有权
 
@@ -533,9 +533,45 @@ impl Release for Audio {
 - 整体移动时，清理义务随值移交。作用域退出、丢弃调用结果或替换旧值时，编译器为仍持有的对象调用一次方法。枚举只触发当前变体的清理。
 - 方法接管完整对象，可以在内部解构。提前返回时两个缓冲区都由编译器清理。执行 `handoff` 后，只剩 `scratch` 需要清理。方法调用的外部契约和能力会传给调用者。
 - 禁止手动调用、在方法外解构该对象、在方法内再次移交或整体替换正在清理的对象。读取字段仍然允许。
-- 当前只接受含资源字段、未实现 `Copy` 的具体结构体。支持具体的泛型实例，暂不支持对所有类型参数统一实现。字段可以是 `Owned T`，但实现了自定义清理的结构体暂不能再作为 `Owned` 的载荷。
+- 上面这种自行处理字段的方法要求具体结构体含资源字段且未实现 `Copy`。支持具体的泛型实例，暂不支持对所有类型参数统一实现。字段可以是 `Owned T`，但实现了自定义清理的结构体暂不能再作为 `Owned` 的载荷。
 
-单一来源的归还实验通过 [ScopedRelease.checkSource](../../Accord/Interpreter/ScopedRelease.lean) 显式指定调用者、创建函数和归还函数。它在成功臂退出时补齐一次普通调用，重新检查资源与授权。默认 CLI 和 `checkSource` 保持原有行为。
+### 把凭证归还给发行者
+
+[计数池示例](../../examples/counted-scope.ac)中，每个强句柄只存两个编号。它离开作用域时需要修改原池的计数。下面用一个更小的池说明这个过程。
+
+```accord
+import std.core.release;
+
+struct Pool { count: i32 }
+struct Ticket { id: i32 }
+
+fn issue = p: mut Pool -> Ticket parent! p {
+    p.count = p.count + 1;
+    Ticket 7
+}
+
+fn give_back = (p: mut Pool, h: Ticket) -> () {
+    p.count = p.count - 1;
+    ()
+}
+
+impl Release for Ticket {
+    fn release = self: Ticket -> () { parent.give_back self; }
+}
+
+fn main = () -> i32 {
+    let p = Pool 0;
+    { let original = issue p; let moved = original; }
+    p.count
+}
+```
+
+运行结果为 0。`parent! p` 指定本次调用的可写父参数。`parent.give_back self` 指定清理时调用的普通函数。例中的内层块只补一次 `give_back p moved`。父对象和凭证都可以换名，编译器跟踪具体绑定，凭证中无需保存父指针。处理计数、校验编号和决定何时销毁载荷仍由库负责。
+
+- `parent` 只在上述直接委托中表示归还目标。接收函数与实现位于同一模块，签名为 `(mut 父类型, Self) -> ()`。父类型和凭证都是不可隐式复制的结构体。凭证允许仅含标量字段，不能用 `clone` 复制。
+- 发行函数可以直接返回凭证，或返回恰有一个变体直接携带凭证的枚举。只清理活动变体。丢弃结果、替换凭证、退出块、提前返回和循环跳转均会处理离开作用域的凭证。返回表达式先求值。
+- 本版要求能确定唯一来源和一个可写的父绑定。归还前可更新父对象的字段，不能整体替换该对象。请单独绑定发行结果，用 `match` 分支。任意嵌套容器、闭包捕获、不同父对象在分支后合并，以及持有凭证期间的 `|?` 暂不支持。
+- [前端](../../Accord/Frontend/Parent.lean)在字段展开前插入调用，随后进入普通权限与资源检查。解释器和 C11 后端执行相同的调用，无需运行时父表。早期的 [ScopedRelease 实验](../../Accord/Interpreter/ScopedRelease.lean)仍可单独运行。
 
 ### 绑定与整体替换
 

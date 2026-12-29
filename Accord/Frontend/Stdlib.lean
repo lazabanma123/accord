@@ -99,7 +99,8 @@ private def attachParts (imports : Array Token) (user : Module) (track : Bool) :
       funcs := m.funcs ++ part.funcs.map fun f =>
         {f with exported := false, library := some t.text, libraryPrivate := !f.exported}
       interfaces := m.interfaces ++ part.interfaces
-      implementations := m.implementations ++ part.implementations
+      implementations := m.implementations ++ part.implementations.map fun imp =>
+        {imp with methods := imp.methods.map fun f => {f with library := some t.text}}
       enums := m.enums ++ part.enums
       records := m.records ++ part.records}
   return ({m with libraries := seen},scopes)

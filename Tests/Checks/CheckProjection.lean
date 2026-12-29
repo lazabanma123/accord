@@ -206,9 +206,14 @@ def main : IO Unit := do
         unless (← freedPerCall out.events "gc_collect_many") == [1,0,0,4] do
           throw (IO.userError "multi-root: invalid collection or leaked marks")
         probes := probes + 1
+      if dir == "examples" && name == "counted-scope" then
+        let out ← runSample src name 4
+        unless (← freedPerCall out.events "rc_settle") == [0,0,1,1] do
+          throw (IO.userError "counted-scope: invalid automatic release")
+        probes := probes + 1
       if dir == "examples" && name == "counted-weak" then
         let out ← runSample src name 4
-        unless (← freedPerCall out.events "rc_return") == [0,0,0,1,1,1] do
+        unless (← freedPerCall out.events "rc_return") == [0,0,1,1,1] do
           throw (IO.userError "counted-weak: invalid counts")
         probes := probes + 1
       if dir == "examples" && name == "godhood" then
@@ -233,5 +238,5 @@ def main : IO Unit := do
         probes := probes + 1
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"checked={accepted} rejected={rejected} procedures={tally.total} direct={tally.direct} returns={tally.returns} loops={tally.loops} replay={tally.replay} probes={probes}"
-  unless accepted == 84 && rejected == 41 && probes == 14 && tally.seen.length == 30 do
+  unless accepted == 85 && rejected == 41 && probes == 15 && tally.seen.length == 30 do
     throw (IO.userError "样例覆盖变化，请与 CheckC11 的清单核对")

@@ -3693,12 +3693,13 @@ namespace RuntimeTests
 
 -- 从正式库源码复原零导入程序，保留对错误实现的对照。
 private def standalone (src : String) : String :=
-  ((src.replace "import std.experiments.runtime.runtime;" "").replace "import std.core.option;" "").replace "pub fn " "fn "
+  (((src.replace "import std.experiments.runtime.runtime;" "").replace "import std.core.option;" "").replace "import std.core.release;" "").replace "pub fn " "fn "
 
 private def runtime :=
   (include_str "../stdlib/core/option.ac") ++ "\n" ++
   standalone (include_str "../stdlib/experiments/runtime/runtime.ac") ++ "\n" ++
   standalone (include_str "../stdlib/experiments/runtime/tracing.ac") ++ "\n" ++
+  (include_str "../stdlib/core/release.ac") ++ "\n" ++
   standalone (include_str "../stdlib/experiments/runtime/counted.ac")
 private def counted := include_str "../examples/runtimes/rc.ac"
 private def traced := include_str "../examples/runtimes/gc.ac"
@@ -3719,9 +3720,8 @@ private def weak := (include_str "../examples/counted-weak.ac").replace "import 
 -- 验证根链时如果提前标记，即使拒绝了错池根，下一次清空也会遗留对象。
 #guard result ((runtime.replace "let valid = gc_read pool h;"
   "if pool.tag == h.tag { gc_mark pool h.id; } let valid = gc_read pool h;") ++ several) == some (-13)
--- 临时升级后少归还一次，读到的值相同，但计数错误。
-#guard result ((runtime.replace "let rejected = rc_return pool h;"
-  "let rejected: Option Strong = None;") ++ weak) == some (-4)
+-- 删掉自动减持，弱读取的值仍然正确，但临时份额会留在池里。
+#guard result ((runtime.replace "rc_decrement pool h.tag h.id;" "") ++ weak) == some (-4)
 #guard rejects (runtime ++ "fn main = () -> i32 {
    let serial = 0;
    let p = rc_runtime serial;
@@ -3730,14 +3730,20 @@ private def weak := (include_str "../examples/counted-weak.ac").replace "import 
    rc_count p h
 }") "MOVED"
 
--- 首版显式归还。忽略新句柄会保留多算的一份计数，直到整池退出。
+private def automatic :=
+  (include_str "../examples/counted-scope.ac").replace "import std.experiments.runtime.counted;" ""
+#guard result (runtime ++ automatic) == some 42
+-- 移除自动归还的计数更新，左池保留额外份额。即使最终整池清理也无法冒充成功。
+#guard result ((runtime.replace "rc_decrement pool h.tag h.id;" "") ++ automatic) == some (-3)
+
+-- 忽略整个 Option 时只归还活动的 Some 载荷。
 #guard result (runtime ++ "fn main = () -> i32 {
     let serial = 0;
     let pool = rc_runtime serial;
     let first = rc_new pool 42;
     { let copy = rc_share pool first; }
     rc_count pool first
-}") == some 2
+}") == some 1
 
 end RuntimeTests
 

@@ -1,6 +1,7 @@
 import Accord.IR.CheckedState
 import Accord.IR.Allocation
 import Accord.Frontend.Expand
+import Accord.Frontend.Parent
 import Accord.Frontend.Foreign
 import SHITalgebra.Derived.L1.L1Resume
 import Accord.IR.Loans
@@ -1395,7 +1396,8 @@ private def compileCore (fs : Module) (entry : Bool) (cache : Option LowerCache)
   validateRecords fs
   TypedTask.validate fs
   for f in fs.funcs do checkResolved f.name f.signature
-  let fs ← Expand.run fs
+  let (fs,parentTickets) ← Parent.run fs
+  let fs ← Expand.run fs parentTickets
   let modes := Modes.infer fs
   -- lowerProcedure 只读取当前函数的函数体。其他声明按原顺序保留，包括
   -- 特化、布局、模块可见性和 FFI 契约。普通编译不构造缓存键或保存过程。

@@ -103,6 +103,7 @@ structure Job where
 structure State where
   privateFields : List (String × String) := []
   privateClone : List (String × String) := []
+  parentTickets : List String := []
   serial : Nat := 0
   code : Array Stmt := #[]
   extra : Array Job := #[]
@@ -400,7 +401,10 @@ private partial def transfer (v : Layout) (atUse : Token) (label : String) (clon
     emit (.bind y (some ty) (if clone then .clone src else .var src))
     return .leaf y ty
   | .product n fs =>
-    if clone then requireFields (← get).privateClone atUse n
+    if clone then
+      requireFields (← get).privateClone atUse n
+      if (← get).parentTickets.contains n then
+        throw (atUse.error "PARENT: 不能克隆带归还义务的凭证")
     let fields ← fs.mapM fun (k,c) => do
       return (k,← transfer c atUse (label ++ "." ++ k) clone)
     return .product n fields
@@ -896,12 +900,12 @@ private def pass (m : Module) (ms : Modes) : Gen Module := do
     i := i + 1
   return {m with funcs := fs}
 
-def run (m : Module) : Check Module := do
+def run (m : Module) (parentTickets : List String := []) : Check Module := do
   validate m
   let mut ms := Modes.infer m
   -- 构造器和回调展开后，形参可能从只读变为移交。用最后的实参契约复核字段访问。
   for _ in [:m.funcs.size + 3] do
-    let (out,_) ← (pass m ms).run {}
+    let (out,_) ← (pass m ms).run {parentTickets}
     let actual := Modes.infer out
     if actual == ms then
       for f in out.funcs do

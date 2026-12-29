@@ -41,8 +41,9 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 运行时原型
 
-[共享头](runtimes/default.ach)导入 [std.experiments.runtime.counted](../stdlib/experiments/runtime/counted.ac) 和 [std.experiments.runtime.tracing](../stdlib/experiments/runtime/tracing.ac)。[Rc](runtimes/rc.ac)、[GC](runtimes/gc.ac) 和[两池共存](runtimes/mixed.ac)在解释和原生执行中都返回 42。Rc 需要显式归还，GC 需要指定根与清扫时机。
+[共享头](runtimes/default.ach)导入 [std.experiments.runtime.counted](../stdlib/experiments/runtime/counted.ac) 和 [std.experiments.runtime.tracing](../stdlib/experiments/runtime/tracing.ac)。[Rc](runtimes/rc.ac)、[GC](runtimes/gc.ac) 和[两池共存](runtimes/mixed.ac)在解释和原生执行中都返回 42。Rc 可显式归还或随作用域自动归还，GC 需要指定根与清扫时机。
 
+- [自动归还](counted-scope.ac)检查错池拒收、忽略增持结果和最后一份离开作用域后的弱句柄失效。
 - [弱句柄](counted-weak.ac)在临时增持后检查计数恢复，归还给错误的池会拿回原句柄。
 - [多根清扫](multi-root.ac)使用一个环、重复根和一个独立节点，验证错误根不会影响下一轮清扫。
 - [并发容器](parallel-pool.ac)让两个任务各自复用一个槽并拒绝旧 ID。运行 `lake exe accord --allow Thread --native examples/parallel-pool.ac`。三例的指令检查见[资源投影测试](../Tests/Checks/CheckProjection.lean)，分配与释放次数见[原生回归](../Tests/Checks/CheckC11.lean)。

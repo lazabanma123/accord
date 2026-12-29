@@ -121,6 +121,7 @@ private structure Context where
   templates : Std.HashMap String (Nat × Func)
   target : IntTarget
   rename : Std.HashSet String := {}
+  parentHandler : Option Token := none
   deriving Inhabited
 
 private structure Job where
@@ -281,6 +282,10 @@ private partial def expression (ctx : Context) (env : Env) (e : Expr) : Resolve 
     if k.text == t.text then return e
     return .var k
   | .call t args =>
+    -- 仅处理 Release 中唯一的归还调用，按实现所在模块解析函数名。
+    if let some handler := ctx.parentHandler.filter (fun h => t.text == "parent." ++ h.text) then
+      let target ← resolveName ctx env handler
+      return .call {t with text := "parent." ++ target.text} (← args.mapM visit)
     let k ← resolveName ctx env t
     let template := if env.lookup t.text == some .localVar then none else ctx.templates[k.text]?
     let (k,args) ← if let some (i,f) := template then
@@ -367,12 +372,13 @@ private def rewriteFunction (ctx : Context) (outer : Env) (f : Func) (args : Env
   let params := f.params.toList.map (·.1)
   let env := args ++ hide types params
   let clauses ← f.clauses.mapM fun c => do
-    return {c with expr := ← expression ctx (("out",.localVar) :: env) c.expr}
+    return {c with expr := ← expression {ctx with parentHandler := none} (("out",.localVar) :: env) c.expr}
   let constraints ← f.constraints.mapM fun (k,t) => do return (← resolveName ctx types k,t)
   let body ← block ctx env f.body (params.map (·.text))
   let intents := (f.intents.filter fun (n,_) => (args.lookup n).isNone).map fun (n,i) =>
     ((binder ctx {f.name with text := n}).text,i)
   return {f with groups := if groups.isEmpty then [[]] else groups.toList,
+                 parentSource := f.parentSource.map (binder ctx),
                  intents, clauses, constraints, body, result := ← resolveTy ctx types f.name f.result}
 
 private def function (ctx : Context) (outer : Env) (f : Func) (args : Env := []) : Resolve Func := do
@@ -417,7 +423,9 @@ private def translate (ctx : Context) (env : Env) (m : Module) : Resolve Module 
     let intents ← d.intents.mapM fun (n,v) => do return ((← name {d.name with text := n}).text,v)
     return {d with name := ← name d.name, methods, intents}
   let implementations ← m.implementations.mapM fun imp => do
-    let methods ← imp.methods.mapM fun f => do function ctx env {f with name := ← name f.name}
+    let methods ← imp.methods.mapM fun f => do
+      let parentHandler := if imp.name.text == "Release" then f.parentHandler? else none
+      function {ctx with parentHandler} env {f with name := ← name f.name}
     let constraints ← imp.constraints.mapM fun (k,t) => do return (← name k,t)
     return {imp with name := ← name imp.name, receiver := ← resolveTy ctx env imp.name imp.receiver,
                      methods, constraints}

@@ -158,7 +158,10 @@ private def Access.validate (a : Access) : Except String Unit := do
     a.check imp.name imp.name.text
     a.ty imp.name [] false imp.receiver
     for (k,_) in imp.constraints do a.check k k.text
-    for f in imp.methods do a.func f
+    for f in imp.methods do
+      if imp.name.text == "Release" then
+        if let some handler := f.parentHandler? then a.check handler handler.text
+      a.func f
   for f in m.funcs do a.func f
 
 private def enableMethods (m : Module) : Module :=

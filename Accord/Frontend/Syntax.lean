@@ -67,6 +67,8 @@ private def collect (ts : Tokens) : Except String (Tokens × Array Rule) := do
         unless word ts stop == "}" do throw (t.error "MACRO: quote 后需要函数结束")
         let head := ts.extract i (j+1) ++ #[ts[stop]!,ts.back!]
         let (f,_) ← (func false).run {ts := head}
+        if let some source := f.parentSource then
+          throw (source.error "PARENT: 语法模板没有运行时父对象")
         if rules.any (fun (r : Rule) => r.name.text == f.name.text) then
           throw (f.name.error "DUPLICATE: 模板重名")
         let result := toString f.result

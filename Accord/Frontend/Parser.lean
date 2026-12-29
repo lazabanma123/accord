@@ -55,7 +55,7 @@ def nat? (s : String) : Option Nat := do
   return n
 
 private def lexFile (src file : String) : Except String (Array Token) := do
-  let mut out := #[]
+  let mut out : Array Token := #[]
   let mut line := 0
   for s in src.splitOn "\n" do
     line := line + 1
@@ -90,6 +90,10 @@ private def lexFile (src file : String) : Except String (Array Token) := do
         i := i + 1
       else if pair == "||" || !"(){}:;,.+-*/%=<>!#\"&|^".toList.contains c then
         throw ((Token.mk "" line (start+1) file).error s!"无法识别字符 {c}")
+      -- parent! x 是签名标注，合成一个词元穿过 L2。parent!(...) 仍是普通模板调用。
+      if c != '(' && out.size ≥ 2 && out.back!.text == "!" && out[out.size-2]!.text == "parent" then
+        let site := out[out.size-2]!
+        out := out.pop.pop.push {site with text := "#parent"}
       out := out.push ⟨String.ofList (chars.extract start i).toList,line,start+1,file⟩
   return out.push ⟨"<eof>",line+1,1,file⟩
 
@@ -306,11 +310,23 @@ structure Func where
   ffi : Option External := none
   clauses : List Clause := []
   total : Bool := false
+  parentSource : Option Token := none
   deriving Inhabited, Repr
 
 def Func.isRelease (f : Func) := f.name.text.startsWith "#impl[Release,"
 
 def Func.params (f : Func) := f.groups.flatten.toArray
+
+-- 只在 Release 的实现中解释这种函数体。保留限定模块解析后的归还函数身份。
+def Func.parentHandler? (f : Func) : Option Token := do
+  let #[(x,_)] := f.params | none
+  let e ← match f.body with
+    | #[.discard _ e] | #[.discard _ e,.ret _ .unit] | #[.ret _ e] => some e
+    | _ => none
+  let .call t #[.var arg] := e | none
+  let ["parent",handler] := t.text.splitOn "." | none
+  guard (x.text == arg.text)
+  return {t with text := handler}
 
 def Func.declaresType (f : Func) (name : String) :=
   f.groups.any fun group => group.any fun (x,t) =>
@@ -764,6 +780,17 @@ private def attachments : Parser (List (Token × Token) × List Clause) := do
     if (← peek).text != "#endConstraint" then expect ";"
   return (cs.toList,clauses.toList)
 
+private def functionAttachments (intents : Array (String × Intent)) :
+    Parser (List (Token × Token) × List Clause × Option Token) := do
+  let (cs,clauses) ← attachments
+  unless ← accept "#parent" do return (cs,clauses,none)
+  let source ← name
+  let #[(_, .writeback)] := intents.filter (·.1 == source.text)
+    | throw (source.error "PARENT: 需要唯一同名的 mut 形参")
+  let (more,rest) ← attachments
+  if (← peek).text == "#parent" then throw ((← peek).error "PARENT: 只能指定一个父对象")
+  return (cs ++ more,clauses ++ rest,some source)
+
 -- 保留参数、返回类型和函数体的起点，L2 可以原样传回未改动的语法。
 structure FunctionParts where
   decl : Func
@@ -810,11 +837,11 @@ def functionParts (exported : Bool) (library : Option String := none) : Parser F
   let resultAt := (← get).pos
   let result ← ty
   if (← peek).text == "->" then throw ((← peek).error "返回函数类型请加括号")
-  let (constraints,clauses) ← attachments
+  let (constraints,clauses,parentSource) ← functionAttachments intents
   let bodyAt := (← get).pos
   let decl : Func := {
     name := n, exported, intents := intents.toList, groups := groups.toList, result, body := ← block,
-    constraints, clauses, total }
+    constraints, clauses, total, parentSource }
   return {decl,paramsAt,resultAt,bodyAt}
 
 def func (exported : Bool) (library : Option String := none) : Parser Func := do

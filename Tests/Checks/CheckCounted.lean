@@ -36,11 +36,19 @@ def main : IO Unit := do
     throw (IO.userError "std.experiments.runtime.counted: unexpected runtime support")
   let out ← IO.ofExcept (program.run true)
   unless out.value == 42 do throw (IO.userError s!"std.experiments.runtime.counted: returned {out.value}")
-  -- 依次归还临时借读、错池拒收、原件、副本、新建对象、另一池的对象。
+  -- 临时借读自动归还一次。其余依次是错池拒收、原件、副本、新建对象、另一池的对象。
+  unless out.events.count "Call rc_settle" == 1 && out.events.count "Return rc_settle" == 1 do
+    throw (IO.userError "counted-weak: expected one automatic release")
   let frees ← freedPerCall out.events "rc_return"
-  unless frees == [0,0,0,1,1,1] do
+  unless frees == [0,0,1,1,1] do
     throw (IO.userError s!"std.experiments.runtime.counted: unexpected payload releases {frees}")
   discard (IO.ofExcept (program.emitC false))
+  let auto ← IO.FS.readFile "examples/counted-scope.ac"
+  let run ← runSample auto "counted-scope" 4
+  let settled ← freedPerCall run.events "rc_settle"
+  unless settled == [0,0,1,1] do
+    throw (IO.userError s!"counted-scope: unexpected payload releases {settled}")
+  IO.println s!"counted-scope: {run.value}, automatic releases {settled}"
   reject "forge strong" "let forged = Strong 1 1;"
   reject "forge weak" "let forged = Weak 1 1;"
   reject "clone strong" "let duplicate = clone h;"
@@ -57,7 +65,8 @@ def main : IO Unit := do
   reject "invent Copy" "let alias = h; let n = rc_count p h;" "impl Copy for Strong {}"
   reject "derive Copy" "let alias = h; let n = rc_count p h;"
     "import std.lang.reflect; derive! Copy Strong;"
+  reject "call private settlement" "rc_settle p h;"
   reject "call private helper" "let next = rc_insert p 7;"
   reject "forge tracing handle" "let forged = Gc 1 1;" "import std.experiments.runtime.tracing;"
   reject "mark outside collection" "let g = gc_runtime serial; gc_mark g 1;" "import std.experiments.runtime.tracing;"
-  IO.println s!"std.experiments.runtime.counted: {out.value}, payload releases {frees}, rejected 16 invalid programs"
+  IO.println s!"std.experiments.runtime.counted: {out.value}, payload releases {frees}, rejected 17 invalid programs"

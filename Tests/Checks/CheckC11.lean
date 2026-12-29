@@ -192,7 +192,7 @@ def main (args : List String) : IO Unit := do
     ("sicp-l1",42,0), ("sicp-l2",42,0), ("slot-swap",42,2), ("slotmap",42,1),
     ("specialize",43,1), ("staging",42,0), ("stdlib",42,2), ("try-new",42,1),
     ("par",42,3), ("task-owned",42,1), ("tasks",42,3),
-    ("parallel-pool",42,6), ("multi-root",42,84), ("counted-weak",42,20),
+    ("parallel-pool",42,6), ("multi-root",42,84), ("counted-weak",42,20), ("counted-scope",42,12),
     ("try-new-result",42,3), ("try-bind",42,4), ("type-flow",42,1), ("update",9,2), ("vec",42,2), ("vec-owned",7,4),
     ("writeback",84,1),
     ("modules/src/main",36,0),
