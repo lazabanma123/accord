@@ -182,6 +182,8 @@ def main (args : List String) : IO Unit := do
   compare "Tests/fixtures/literals83.ac" (.ok (42,0))
   compare "Tests/fixtures/string83.ac" (.ok (42,10))
   failedRequests tool "Tests/fixtures/string83.ac" ["90","43"]
+  compare "Tests/fixtures/format84.ac" (.ok (42,8))
+  failedRequests tool "Tests/fixtures/format84.ac" ["-1","-2"]
   -- 每项固定期望返回值和实际创建的资源数量，避免解释器与后端一起丢失清理而通过。
   let examples : List (String × Int × Nat) := [
     ("allocator",42,1), ("arena",42,2), ("bindings",42,4), ("bump",42,1), ("capture",18,1),

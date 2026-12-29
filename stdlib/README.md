@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [core](core/) | `core.eq`、`core.option`、`core.result`、`core.release` | 相等比较、可选值、结果和作用域清理 |
 | [numeric](numeric/) | `numeric.int`、`numeric.float`、`numeric.math` | 受检的 i32 加法、浮点解析与格式化、标量数学 |
-| [text](text/) | `text.str`、`text.string`、`text.utf8` | [字面量、动态串和 UTF-8 校验](../docs/language/string.md) |
+| [text](text/) | `text.str`、`text.string`、`text.utf8`、`text.fmt` | [UTF-8 文本](../docs/language/string.md)、[整数显示与解析](../docs/language/format.md) |
 | [memory](memory/) | `memory.alloc`、`memory.owned`、`memory.arena`、`memory.mem` | 分配、初始化、区域分配与交换。当前 `exchange` 只接收 `Owned i32` |
 | [collections](collections/) | `collections.vec` | 可扩容的 `Vec T` |
 | [runtime](runtime/) | `runtime.identity`、`runtime.rc`、`runtime.tracing` | 池编号、强弱句柄、显式根与标记清扫 |

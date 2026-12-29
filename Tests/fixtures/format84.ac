@@ -1,0 +1,126 @@
+import std.text.fmt;
+
+// 独立核对字节。格式化从最高位写，这里从最低位向前比。
+fn digitsEqual = (bytes: ref Vec u8, start: usize, stop: usize, value: u64) -> Bool {
+    let i = stop;
+    let n = value;
+    while i > start {
+        i = i - 1;
+        let digit = as_overflow u8 ((n % 10) + 48);
+        let byte = vec.get bytes i;
+        match byte {
+            None => { return false; }
+            Some c => { if c != digit.value { return false; } }
+        }
+        n = n / 10;
+        if n == 0 { return i == start; }
+    }
+    false
+}
+
+fn signedIs = (v: ref Vec u8, a: usize, b: usize, expected: i64) -> Bool {
+    let parsed = fmt.parse_i64 v a b;
+    match parsed { Some n => { return n == expected; } None => { return false; } }
+}
+
+fn noSigned = (v: ref Vec u8, a: usize, b: usize) -> Bool {
+    let parsed = fmt.parse_i64 v a b;
+    match parsed { Some _ => { return false; } None => { return true; } }
+}
+
+fn noUnsigned = (v: ref Vec u8, a: usize, b: usize) -> Bool {
+    let parsed = fmt.parse_u64 v a b;
+    match parsed { Some _ => { return false; } None => { return true; } }
+}
+
+struct Ticket { number: i32 }
+impl Display for Ticket {
+    fn display = t: ref Ticket -> out: mut Vec u8 -> Result () AllocError {
+        display t.number out
+    }
+}
+
+fn check = bytes: mut Vec u8 -> Result i32 AllocError {
+    let min: i64 = -9223372036854775808;
+    let max: u64 = 18446744073709551615;
+    let wroteMin = display min bytes |?;
+    let wroteMax = display max bytes |?;
+    if vec.len bytes != 40 { return Ok 1; }
+    if digitsEqual bytes 1 20 9223372036854775808 == false { return Ok 2; }
+    if digitsEqual bytes 20 40 max == false { return Ok 3; }
+    if signedIs bytes 0 20 min == false { return Ok 4; }
+    let parsed = fmt.parse_u64 bytes 20 40;
+    match parsed { Some n => { if n != max { return Ok 5; } } None => { return Ok 6; } }
+
+    // 去掉负号后超过 i64 上界。分别把两端最后一位加一，越过负数和 u64 边界。
+    if noSigned bytes 1 20 == false { return Ok 7; }
+    if noUnsigned bytes 0 20 == false { return Ok 8; }
+    if vec.set bytes 19 57 == false { return Ok 9; }
+    if noSigned bytes 0 20 == false { return Ok 10; }
+    if vec.set bytes 39 54 == false { return Ok 11; }
+    if noUnsigned bytes 20 40 == false { return Ok 12; }
+    if vec.set bytes 19 55 == false { return Ok 13; }
+    if signedIs bytes 1 20 9223372036854775807 == false { return Ok 14; }
+
+    // 空串、孤立负号、反向区间、越界和非数字。
+    if noUnsigned bytes 0 0 == false { return Ok 15; }
+    if noSigned bytes 1 1 == false { return Ok 16; }
+    if noSigned bytes 0 1 == false { return Ok 17; }
+    if noUnsigned bytes 4 3 == false { return Ok 18; }
+    if noSigned bytes 39 41 == false { return Ok 19; }
+    if vec.set bytes 39 32 == false { return Ok 20; }
+    if noUnsigned bytes 38 40 == false { return Ok 21; }
+    if vec.set bytes 39 43 == false { return Ok 22; }
+
+    // 已有内容后追加 0 和自定义对象，形成 +042。
+    let zero = fmt.append_u64 bytes 0 |?;
+    let ticket = Ticket 42;
+    let label = display ticket bytes |?;
+    if vec.len bytes != 43 { return Ok 23; }
+    if signedIs bytes 39 43 42 == false { return Ok 24; }
+    if noUnsigned bytes 39 43 == false { return Ok 25; }
+    if vec.set bytes 39 45 == false { return Ok 26; }
+    if signedIs bytes 39 41 0 == false { return Ok 27; }
+    if signedIs bytes 39 43 (-42) == false { return Ok 28; }
+    // 其余位宽都经过 Display，拓宽后不能丢符号或截断高位。
+    let a: i8 = -128;
+    let b: i16 = 32767;
+    let start = vec.len bytes;
+    let partA = display a bytes |?;
+    let partB = display b bytes |?;
+    let split = vec.len bytes;
+    if signedIs bytes start split (-12832767) == false { return Ok 32; }
+    let c: u8 = 255;
+    let d: u16 = 65535;
+    let e: u32 = 4294967295;
+    let f: usize = 7;
+    let partC = display c bytes |?;
+    let partD = display d bytes |?;
+    let partE = display e bytes |?;
+    let partF = display f bytes |?;
+    if digitsEqual bytes split (vec.len bytes) 2556553542949672957 == false { return Ok 33; }
+    Ok 42
+}
+
+fn main = () -> i32 {
+    let made = vec.try_new u8 1;
+    match made {
+        Err e => { match e { OutOfMemory => { return -1; } InvalidLayout => { return 34; } } }
+        Ok bytes => {
+            let result = check bytes;
+            match result {
+                Ok code => { return code; }
+                Err e => {
+                    match e { InvalidLayout => { return 35; } OutOfMemory => {} }
+                    // 仅一份堆配额时，负号已写入，后续扩容失败。
+                    if vec.len bytes != 1 { return 29; }
+                    let first = vec.get bytes 0;
+                    match first {
+                        Some c => { if c == 45 { return -2; } return 30; }
+                        None => { return 31; }
+                    }
+                }
+            }
+        }
+    }
+}
