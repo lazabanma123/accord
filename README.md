@@ -1,5 +1,7 @@
 # Accord v2
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25745550.svg)](https://doi.org/10.5281/zenodo.25745550)
+
 *Assisted by: Gemini Neon, GPT Astra*
 
 Accord 是一门使用 Lean 实现的实验性编程语言。编译器在运行前检查资源移交和借用，在作用域出口安排清理。可以直接解释执行，也可以将已支持的程序生成 C11，交给 Clang 编译。

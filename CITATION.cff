@@ -3,6 +3,7 @@ title: "Accord v2 & SHITalgebra: Static Resource Safety, Library-Level Paradigms
 message: "If you use Accord v2 or SHITalgebra in your work, please cite this snapshot."
 type: software
 version: "0.1.0"
+doi: 10.5281/zenodo.25745550
 date-released: "2026-12-29"
 license: BSD-3-Clause
 repository-code: "https://github.com/lazabanma123/accord"
