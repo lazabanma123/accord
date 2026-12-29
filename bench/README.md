@@ -26,15 +26,18 @@ pwsh -NoProfile -File bench/Run.ps1 -OutDir "$d/base" -Rounds 1
 
 ## 两版编译器对照
 
-另在旧版的 `formal` 目录执行 `lake build accord`，将其 `.lake/build/bin/accord.exe` 的绝对路径赋给 `$before`。回到新仓库根目录，沿用上面的 `$after` 和 `$d`。例如对照最后一组 Cells 和 G4，旧版为 `88b613b`，新版为 `e3548d4`。
+另在旧版仓库根目录（早期版本用 `formal` 目录）执行 `lake build accord`，将其 `.lake/build/bin/accord.exe` 的绝对路径赋给 `$before`。回到新仓库根目录，沿用上面的 `$after` 和 `$d`。例如对照最后一组 Cells 和 G4，旧版为 `88b613b`，新版为 `e3548d4`。
 
 ```powershell
+node bench/FrontendCompare.cjs $before $after 10 > "$d/frontend.json"
 pwsh -NoProfile -File bench/CellsCompare.ps1 -Before $before -After $after -OutDir "$d/cells" -Rounds 30
 pwsh -NoProfile -File bench/CellsCompare.ps1 -Before $before -After $after -OutDir "$d/int" -IntegerScan
 pwsh -NoProfile -File bench/CellsCompare.ps1 -Before $before -After $after -OutDir "$d/long" -LongIntegerScan
 ```
 
 [CellsCompare](CellsCompare.ps1) 交错运行两版输出和手写 C。Cells 扫描 768 和 12288 次，长组在循环结束后统一取余，得到 `579154054`。[整数扫描](IntegerScan.ac) 另含[受检和无检查两版 C](IntegerScan.c)，32768 和 524288 次扫描应得到 `69204992` 和 `1075837952`。
+
+[FrontendCompare.cjs](FrontendCompare.cjs) 在相同源码和标准库下对照检查与 C11 发射。四份程序覆盖嵌套循环、类型函数、宏和密集向量。两版分别预热一次，随后逐轮交替先后次序。每次都要求成功并核对两个输出流的 SHA-256 摘要，适合预期输出不变的整理。JSON 记录程序、编译器摘要、每轮毫秒数及中位数。用时包含新进程启动与管道传输，不含 Clang 编译、生成物执行或增量会话。
 
 ## 外部工程回放
 
