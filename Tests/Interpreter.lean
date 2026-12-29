@@ -3096,7 +3096,7 @@ fn main = () -> i32 {
 
 -- 边界夹具仅提高首个世代，仍用标准库源码中的删除、复用和退役逻辑。
 private def nearLimit :=
-  let source := include_str "../stdlib/slotmap.ac"
+  let source := include_str "../stdlib/experiments/collections/slotmap.ac"
   let seeded := (source.replace "NodeSlot 1 true" "NodeSlot 4294967294 true").replace
     "NodeId (length - 1) 1" "NodeId (length - 1) 4294967294"
   (seeded ++ "fn main = () -> i32 {
@@ -3696,10 +3696,10 @@ private def standalone (src : String) : String :=
   ((src.replace "import std.runtime;" "").replace "import std.option;" "").replace "pub fn " "fn "
 
 private def runtime :=
-  (include_str "../stdlib/option.ac") ++ "\n" ++
-  standalone (include_str "../stdlib/runtime.ac") ++ "\n" ++
-  standalone (include_str "../stdlib/tracing.ac") ++ "\n" ++
-  standalone (include_str "../stdlib/counted.ac")
+  (include_str "../stdlib/core/option.ac") ++ "\n" ++
+  standalone (include_str "../stdlib/experiments/runtime/runtime.ac") ++ "\n" ++
+  standalone (include_str "../stdlib/experiments/runtime/tracing.ac") ++ "\n" ++
+  standalone (include_str "../stdlib/experiments/runtime/counted.ac")
 private def counted := include_str "../examples/runtimes/rc.ac"
 private def traced := include_str "../examples/runtimes/gc.ac"
 

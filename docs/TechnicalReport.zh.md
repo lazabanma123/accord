@@ -59,7 +59,7 @@ Accord 为此采取了四项设计。
 | --- | --- | --- |
 | **资源代数与证明** | `SHITalgebra/`（`SHITalgebra.lean`） | 独立的资源模型、检查器 `E`、代数性质、复杂度紧界与反例（`Core/`、`Derived/`、`Examples/`）。可单独 `import SHITalgebra` 使用。 |
 | **语言与编译器** | `Accord/`（`Accord.lean`、`Main.lean`） | 解析器/类型流/宏展开（`Frontend/`）、IR 与检查器（`IR/`）、参考解释器（`Interpreter/`）、源码到 `E` 的连接证明（`Proof/`）、局部优化引理（`Optimization/`）与 C11 后端（`Backend/C11/`）。 |
-| **标准库** | `stdlib/` | `vec`、`owned`、`counted`、`tracing`、`rc`、`math`、`float`、`io`、`process`、`task`、`par`、`lang/{oop,di,lift}`、`forbidden/gc` 与平台宿主代码。 |
+| **标准库** | [`stdlib/`](../stdlib/README.md) | `vec`、`owned`、`counted`、`tracing`、`rc`、`math`、`float`、`io`、`process`、`task`、`par`、`lang.{oop,di,lift}`、`forbidden.gc` 与平台宿主代码。 |
 | **示例与测试** | `examples/`、`Tests/` | 可运行的正反 `.ac` 示例、Lean 回归集（`Tests.lean`）与单项检验脚本（`Tests/Checks/`）。 |
 | **基准与原始数据** | `bench/`、`bench/results/` | 单仓检查器与原生 C11 基准脚本，以及留存的原始 CSV 计时表。 |
 

@@ -104,7 +104,7 @@ end Parse
 
 -- 类型名字来自标准库。只接受预置的一元存储别名，用户源码不能据此声明平台原语。
 def Stdlib.cellName : String := Id.run do
-  let .ok ts := Parse.lex (include_str "../../stdlib/prelude.ac") | return ""
+  let .ok ts := Parse.lex (include_str "../../stdlib/core/prelude.ac") | return ""
   let ["let",n,t,"=","Cell",u,";","<eof>"] := ts.toList.map Token.text | return ""
   return if t == u then n else ""
 

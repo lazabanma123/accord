@@ -41,7 +41,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 运行时原型
 
-[共享头](runtimes/default.ach)导入 [std.counted](../stdlib/counted.ac) 和 [std.tracing](../stdlib/tracing.ac)。[Rc](runtimes/rc.ac)、[GC](runtimes/gc.ac) 和[两池共存](runtimes/mixed.ac)在解释和原生执行中都返回 42。Rc 需要显式归还，GC 需要指定根与清扫时机。
+[共享头](runtimes/default.ach)导入 [std.counted](../stdlib/experiments/runtime/counted.ac) 和 [std.tracing](../stdlib/experiments/runtime/tracing.ac)。[Rc](runtimes/rc.ac)、[GC](runtimes/gc.ac) 和[两池共存](runtimes/mixed.ac)在解释和原生执行中都返回 42。Rc 需要显式归还，GC 需要指定根与清扫时机。
 
 - [弱句柄](counted-weak.ac)在临时增持后检查计数恢复，归还给错误的池会拿回原句柄。
 - [多根清扫](multi-root.ac)使用一个环、重复根和一个独立节点，验证错误根不会影响下一轮清扫。

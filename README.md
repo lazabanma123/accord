@@ -38,7 +38,7 @@ lake exe accord --trace examples/move.ac
 | --- | --- | --- |
 | 单独构建数学库 | `lake build SHITalgebra` | [E 的定义、定理与反例](docs/theory/Guide.md) |
 | 构建语言库并检查回归 | `lake build Accord` | [源码入口](Accord.lean) · [架构](docs/architecture/README.md) |
-| 构建命令行工具 | `lake build accord` | [Main.lean](Main.lean) · [标准库](stdlib/) |
+| 构建命令行工具 | `lake build accord` | [Main.lean](Main.lean) · [标准库目录](stdlib/README.md) |
 
 `import SHITalgebra` 可单独使用数学模型。`import Accord` 提供语言的检查与执行入口。两个库共用[一份 Lake 配置](lakefile.toml)，只有语言实现需要引用数学库。
 

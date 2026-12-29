@@ -112,18 +112,18 @@ def attach (imports : Array Token) (user : Module) : Except String Module := do
 def platformsFor (imports : Array Token) (target : IntTarget) : Except String (Array (String × Module)) := do
   let mut platforms := #[]
   if imports.any (·.text == "bytes") then
-    let source ← lex (include_str "../../stdlib/bytes.ac")
+    let source ← lex (include_str "../../stdlib/platform/bytes.ac")
     let handles := #[ByteView.handle]
     let part ← tokens source target (imported := handles)
     platforms := platforms.push ("bytes", {part with handles})
   if imports.any (·.text == "task") then
-    platforms := platforms.push ("task", ← program (include_str "../../stdlib/task.ac") target)
+    platforms := platforms.push ("task", ← program (include_str "../../stdlib/concurrency/task.ac") target)
   if imports.any (fun t => ["process","io","dir"].contains t.text) then
-    platforms := platforms.push ("process", ← program (include_str "../../stdlib/process.ac") target)
+    platforms := platforms.push ("process", ← program (include_str "../../stdlib/platform/process.ac") target)
   if imports.any (·.text == "dir") then
-    platforms := platforms.push ("dir_host", ← program (include_str "../../stdlib/dir_host.ac") target)
+    platforms := platforms.push ("dir_host", ← program (include_str "../../stdlib/platform/dir_host.ac") target)
   if imports.any (·.text == "net") then
-    platforms := platforms.push ("net", ← program (include_str "../../stdlib/net.ac") target)
+    platforms := platforms.push ("net", ← program (include_str "../../stdlib/platform/net.ac") target)
   return platforms
 
 def link (imports : Array Token) (platforms : Array (String × Module)) (user : Module)

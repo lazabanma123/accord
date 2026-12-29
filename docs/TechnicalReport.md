@@ -59,7 +59,7 @@ One Lake project ([lakefile.toml](../lakefile.toml)) builds two Lean 4 libraries
 | --- | --- | --- |
 | **Resource algebra & proofs** | `SHITalgebra/` (`SHITalgebra.lean`) | Standalone resource model, checker `E`, algebraic properties, cost bounds, and counterexamples (`Core/`, `Derived/`, `Examples/`). Can be imported on its own (`import SHITalgebra`). |
 | **Language & compiler** | `Accord/` (`Accord.lean`, `Main.lean`) | Parser, type flow, macro expander (`Frontend/`), IR and checkers (`IR/`), reference interpreter (`Interpreter/`), soundness bridge proofs (`Proof/`), local optimization lemmas (`Optimization/`), and C11 backend (`Backend/C11/`). |
-| **Standard library** | `stdlib/` | `vec`, `owned`, `counted`, `tracing`, `rc`, `math`, `float`, `io`, `process`, `task`, `par`, `lang/{oop,di,lift}`, `forbidden/gc`, and platform hosts. |
+| **Standard library** | [`stdlib/`](../stdlib/README.md) | `vec`, `owned`, `counted`, `tracing`, `rc`, `math`, `float`, `io`, `process`, `task`, `par`, `lang.{oop,di,lift}`, `forbidden.gc`, and platform hosts. |
 | **Examples & tests** | `examples/`, `Tests/` | Runnable positive/negative `.ac` programs, Lean regression suites (`Tests.lean`), and standalone check scripts (`Tests/Checks/`). |
 | **Benchmarks & raw CSVs** | `bench/`, `bench/results/` | Self-contained checker and C11 benchmark scripts plus archived raw measurement CSVs. |
 
