@@ -34,7 +34,7 @@ private def preserves (i : Nat) : Op → Bool
   | .elements .. | .get .. | .host .. | .acquire .. | .push .. | .binary .. | .floating ..
   | .convert .. | .function .. | .worker .. | .launch .. | .inactive .. | .apply ..
   | .seal .. | .port .. | .pack .. | .field .. | .drop | .available | .storage ..
-  | .ret | .mem .. | .vacant .. | .fresh .. | .retire .. | .duplicate .. => true
+  | .ret | .mem .. | .vacant .. | .fresh .. | .duplicate .. => true
 
 private def tail (f : Fact) : Code → Bool
   | .seq a (.block []) => tail f a

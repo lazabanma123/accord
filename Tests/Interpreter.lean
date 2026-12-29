@@ -556,7 +556,7 @@ private def discarded : List Accord.Op := [.fresh 1 1 "old",.mem (.free 1) "old"
 
 #guard acceptsOps (discarded ++ [.fresh 2 1 "new",.mem (.free 2) "new"])
 #guard acceptsOps discarded
-#guard !acceptsOps (discarded ++ [.duplicate 1 2 1 "old" "new" false,.mem (.free 2) "new"])
+#guard !acceptsOps (discarded ++ [.duplicate 1 2 1 "old" "new",.mem (.free 2) "new"])
 #guard ([Passing.shared,.owned,.taken]).all fun mode =>
   !acceptsOps (discarded ++ [.invoke {text := "f",line := 1,col := 1} [(mode,1)] none none])
 
@@ -593,7 +593,6 @@ def raw (ops : List Accord.Op) : List Owner.Instr :=
       | .owned => .write x 0 :: tail
       | .taken => .free x :: tail
       | _ => tail) acc
-    | .retire x _ => .free x :: acc
     | _ => acc) []
 
 def agrees : Code → Projection → Bool
@@ -2865,103 +2864,123 @@ private def escaped := include_str "../examples/rc-return.ac"
 private def moved := include_str "../examples/invalid/rc-moved.ac"
 private def hidden := include_str "../examples/invalid/rc-private.ac"
 
--- 成功时只有一份对象配额，两张 E 凭证各退出一次。
-#guard runs scopeCase 0 (-1) 0
-#guard runs scopeCase 1 42 2
-#guard runs escaped 1 42 2
+-- 一个条目占用载荷和链表节点两份配额。查询会重建节点，不应把节点释放误计为载荷回收。
+#guard Calls.oom scopeCase 1
+#guard runs scopeCase 2 42 7
+#guard runs escaped 2 42 6
 #guard (checkSource escaped).toOption.any fun ps =>
-  (Boundary.summarize ps "keep").needs == [] && (Boundary.summarize ps).needs == ["Alloc"]
-#guard runs (scopeCase.replace "fn main" "fn value_size = x: i32 -> usize {0} fn main") 1 42 2
+  (Boundary.summarize ps "keep").needs == ["Alloc"] && (Boundary.summarize ps).needs == ["Alloc"]
+#guard runs (scopeCase.replace "fn main" "fn value_size = x: i32 -> usize {0} fn main") 2 42 7
+
 private def log (s : String) (limit : Nat) :=
   (runSource s true (heapLimit := some limit)).toOption.map fun out =>
-    out.events.filter (·.startsWith "Rc ")
+    out.events.filter fun e =>
+      ["Call rc_new","Call rc_share","Call rc_settle","F value","Return keep"].contains e
 
-private def lifetime := #["Rc start key=0 count=1", "Rc retain key=0 count=2",
-  "Rc release key=0 count=1", "Rc reclaim key=0"]
-#guard log scopeCase 1 == some lifetime
-#guard log escaped 1 == some lifetime
-#guard log scopeCase 0 == some #[]
+private def lifetime := #["Call rc_new","Call rc_share","Call rc_settle","Call rc_settle","F value"]
+#guard log scopeCase 2 == some lifetime
+#guard log escaped 2 == some #["Call rc_new","Call rc_share","Call rc_settle","Return keep",
+  "Call rc_settle","F value"]
 
 private def withHandle (body : String) (pre := "") :=
-  "import std.experiments.runtime.rc; " ++ pre ++ mainFn ("let made = rc.try_new i32 42;
-    match made { Ok a => { " ++ body ++ " } Err _ => {return -1;} }")
+  "import std.runtime.rc; " ++ pre ++ mainFn
+    ("let serial = 0; let pool = rc_runtime serial; let a = rc_new pool 42; " ++ body)
 
 #guard rejects moved "MOVED"
 #guard rejects hidden "RC_PRIVATE"
-#guard rejects (withHandle "let Rc k = a;return 0;") "RC_PRIVATE"
-#guard rejects (withHandle "let b: Rc i32 = Rc 0;return 0;") "RC_PRIVATE"
-#guard rejects (withHandle "let b = a;let again = clone a;return 0;") "MOVED"
-#guard rejects (withHandle "let x: u8 = rc.get a; return 0;") "TYPE"
-#guard rejects (withHandle "return 0;" "struct Bad { bad: Rc i32 } impl Copy for Bad {} ") "COPY"
-#guard rejects (withHandle "let h = heap.new a;return 0;") "Owned 暂不支持"
-#guard rejects (scopeCase.replace "rc.try_new i32 42" "rc.try_new (Owned i32) (heap.new 42)") "RC_TYPE"
-#guard runs (withHandle "return twice a a;"
-  "fn twice = (a: ref Rc i32, b: ref Rc i32) -> i32 { (rc.get a) + (rc.get b) } ") 1 84 1
-#guard runs (withHandle "let b = clone a;return rc.get b;") 1 42 2
-#guard runs (withHandle "let i = 0; while i < 200 {
-    let b = clone a; if rc.count b != 2 {return -3;} i = i + 1;
-  } if rc.count a != 1 {return -4;} return rc.get a;") 1 42 201
-#guard runs (withHandle "let w = Wrapper a;let z = clone w;
-  let Wrapper r = z;return rc.get r;" "struct Wrapper { nested: Rc i32 } ") 1 42 2
-#guard runs (withHandle "let b = clone a; b = clone a;
-  if rc.count a != 2 {return -2;} return rc.get b;") 1 42 3
+#guard rejects (withHandle "let Strong tag id = a; 0") "RC_PRIVATE"
+#guard rejects (withHandle "let forged = Strong 1 1; 0") "RC_PRIVATE"
+#guard rejects (withHandle "let b = clone a; 0") "RC_PRIVATE"
+#guard rejects (withHandle "rc_settle pool a; 0") "PRIVATE"
+#guard rejects (withHandle "let x: u8 = rc_count pool a; 0") "TYPE"
+#guard rejects (withHandle "0" "struct Bad { bad: Strong } impl Copy for Bad {} ") "COPY"
+#guard rejects (withHandle "let h = heap.new a; 0") "PARENT"
+#guard rejects (withHandle "pool = rc_runtime serial; 0") "PARENT"
+#guard rejects (withHandle "let x = heap.new 42; let h = rc_new pool x; 0") "TYPE"
+#guard rejects (withHandle "let h = rc_new pool true; 0") "TYPE"
+#guard rejects (withHandle "let w = Wrapper a; 0" "struct Wrapper { nested: Strong } ") "RC_PRIVATE"
+#guard rejects (escaped.replace " parent! pool" "") "PARENT"
+#guard runs (withHandle "twice pool a a" "fn twice = (pool: mut RcRuntime, a: ref Strong, b: ref Strong) -> i32 {
+  let x = rc_read pool a;
+  let y = rc_read pool b;
+  match x {
+    Some i => { match y { Some j => { return i + j; } None => { return -1; } } }
+    None => { return -2; }
+  }
+}") 2 84 4
+#guard runs (withHandle "let b = pass a; rc_count pool b"
+  "fn pass = h: Strong -> Strong { h } ") 2 1 3
 
--- 克隆失败变体时，非活跃位置不能增加计数或触发清理。
-private def inactive := "import std.experiments.runtime.rc; fn main = () -> i32 {
-  let m = rc.try_new i32 42; let n = clone m;
-  match n {Ok a => {return rc.get a;} Err _ => {return -1;}}
-}"
-#guard log inactive 0 == some #[]
-#guard log inactive 1 == some lifetime
+-- 每一轮只归还该轮的增持。替换 Option 时也必须归还原活动载荷。
+private def repeated := withHandle "let i = 0;
+  while i < 200 {
+    let b = rc_share pool a;
+    if rc_count pool a != 2 { return -3; }
+    i = i + 1;
+  }
+  if rc_count pool a != 1 { return -4; }
+  42"
+#guard (log repeated 2).any fun events =>
+  (events.filter (· == "Call rc_settle")).size == 201 && (events.filter (· == "F value")).size == 1
+private def overwrite := withHandle "let b = rc_share pool a;
+  b = rc_share pool a;
+  if rc_count pool a != 2 { return -2; }
+  42"
+#guard runs overwrite 2 42 7
+#guard log overwrite 2 == some #["Call rc_new","Call rc_share","Call rc_share",
+  "Call rc_settle","Call rc_settle","Call rc_settle","F value"]
 
--- 另一个对象替换克隆句柄时，原池项仍由第一张凭证持有。
-private def replace := "import std.experiments.runtime.rc;
+-- 错池返回 None，非活动载荷不得触发归还。
+private def inactive := withHandle "let other = rc_runtime serial;
+  let missing = rc_share other a;
+  42"
+#guard runs inactive 2 42 2
+#guard log inactive 2 == some #["Call rc_new","Call rc_share","Call rc_settle","F value"]
 
+-- 替换成功臂中的凭证会先归还旧份额，原件仍能读到 35。
+private def replace := "import std.runtime.rc;
 fn main = () -> i32 {
-    let made = rc.try_new i32 35;
-    match made {
-        Ok a => {
-            let other = rc.try_new i32 7;
-            match other {
-                Ok b => {
-                    let old = clone a;
-                    old = b;
-                    if rc.count a != 1 { return -3; }
-                    return (rc.get a) + (rc.get old);
-                }
-                Err _ => { return -2; }
+    let serial = 0;
+    let pool = rc_runtime serial;
+    let a = rc_new pool 35;
+    let b = rc_new pool 7;
+    let copy = rc_share pool a;
+    match copy {
+        None => { return -1; }
+        Some old => {
+            old = b;
+            if rc_count pool a != 1 { return -2; }
+            let x = rc_read pool a;
+            let y = rc_read pool old;
+            match x {
+                Some i => { match y { Some j => { return i + j; } None => { return -3; } } }
+                None => { return -4; }
             }
         }
-        Err _ => { return -1; }
     }
 }"
-#guard runs replace 2 42 3
-#guard log replace 2 == some #["Rc start key=0 count=1", "Rc start key=1 count=1",
-  "Rc retain key=0 count=2", "Rc release key=0 count=1", "Rc reclaim key=1", "Rc reclaim key=0"]
+#guard runs replace 4 42 13
+#guard log replace 4 == some #["Call rc_new","Call rc_new","Call rc_share","Call rc_settle",
+  "Call rc_settle","F value","Call rc_settle","F value"]
 
--- 非末次退出不归还配额。末次退出后下一个对象可以复用配额。
-private def reuse := "import std.experiments.runtime.rc;
+-- 非末次归还不腾出配额。末次归还后下一个对象可以复用两份配额。
+#guard Calls.oom (withHandle "{ let copy = rc_share pool a; } let b = rc_new pool 7; rc_count pool b") 2
+private def reuse := "import std.runtime.rc;
 fn main = () -> i32 {
+    let serial = 0;
+    let pool = rc_runtime serial;
     {
-        let made = rc.try_new i32 35;
-        match made {
-            Ok a => {
-                { let b = clone a; }
-                let other = rc.try_new i32 1;
-                match other { Ok _ => {return -5;} Err _ => {} }
-            }
-            Err _ => {return -1;}
-        }
+        let a = rc_new pool 35;
+        { let copy = rc_share pool a; }
+        if rc_count pool a != 1 { return -1; }
     }
-    let last = rc.try_new i32 42;
-    match last { Ok c => {return rc.get c;} Err _ => {return -3;} }
+    let last = rc_new pool 42;
+    let answer = rc_read pool last;
+    match answer { Some x => { return x; } None => { return -2; } }
 }"
-#guard runs reuse 1 42 3
-#guard log reuse 1 == some (lifetime ++ #["Rc start key=1 count=1", "Rc reclaim key=1"])
-#guard runs ((withHandle "if rc.get a {return 42;} return 0;").replace
-  "rc.try_new i32 42" "rc.try_new Bool true") 1 42 1
-#guard runs ((withHandle "return rc.get a;").replace "i32 42" "i32 (-42)") 1 (-42) 1
-#guard (RcPool.Entry.mk 42 2 1).retain.isNone
+#guard runs reuse 2 42 8
+#guard log reuse 2 == some (lifetime ++ #["Call rc_new","Call rc_settle","F value"])
+#guard result (scopeCase.replace "rc_new pool 42" "rc_new pool (-42)") == some (-42)
 
 end SharedHandles
 
@@ -3370,27 +3389,24 @@ fn main = () -> i32 {
     42
 }" == some ["FFI spawn","Call #impl[Release,Worker].release","FFI wait_task"]
 
-#guard (run "import std.experiments.runtime.rc;
+-- 带弱编号的外层对象可自定义清理。销毁 Holder 不改变强份额。
+#guard (run "import std.runtime.rc;
 import std.core.release;
-
-struct Holder { handle: Rc i32 }
+struct Holder { key: Weak, buf: Owned i32 }
 impl Release for Holder {
     fn release = self: Holder -> () { () }
 }
-
 fn main = () -> i32 {
-    let r = rc.try_new i32 42;
-    match r {
-        Ok h => {
-            {
-                let second = clone h;
-                let held = Holder second;
-            }
-            if rc.count h != 1 { return -1; }
-            return rc.get h;
-        }
-        Err _ => { return -2; }
+    let serial = 0;
+    let pool = rc_runtime serial;
+    let a = rc_new pool 42;
+    {
+        let key = rc_weak a;
+        let held = Holder key (heap.new 7);
     }
+    if rc_count pool a != 1 { return -1; }
+    let answer = rc_read pool a;
+    match answer { Some x => { return x; } None => { return -2; } }
 }").any (·.value == 42)
 
 -- 借给闭包的完整对象先归还，再由原位置调用一次用户的 Release。
@@ -3693,14 +3709,14 @@ namespace RuntimeTests
 
 -- 从正式库源码复原零导入程序，保留对错误实现的对照。
 private def standalone (src : String) : String :=
-  (((src.replace "import std.experiments.runtime.runtime;" "").replace "import std.core.option;" "").replace "import std.core.release;" "").replace "pub fn " "fn "
+  (((src.replace "import std.runtime.identity;" "").replace "import std.core.option;" "").replace "import std.core.release;" "").replace "pub fn " "fn "
 
 private def runtime :=
   (include_str "../stdlib/core/option.ac") ++ "\n" ++
-  standalone (include_str "../stdlib/experiments/runtime/runtime.ac") ++ "\n" ++
-  standalone (include_str "../stdlib/experiments/runtime/tracing.ac") ++ "\n" ++
+  standalone (include_str "../stdlib/runtime/identity.ac") ++ "\n" ++
+  standalone (include_str "../stdlib/runtime/tracing.ac") ++ "\n" ++
   (include_str "../stdlib/core/release.ac") ++ "\n" ++
-  standalone (include_str "../stdlib/experiments/runtime/counted.ac")
+  standalone (include_str "../stdlib/runtime/rc.ac")
 private def counted := include_str "../examples/runtimes/rc.ac"
 private def traced := include_str "../examples/runtimes/gc.ac"
 
@@ -3713,8 +3729,8 @@ private def traced := include_str "../examples/runtimes/gc.ac"
 #guard result ((runtime.replace "RcQuery key.id 1" "RcQuery key.id 0") ++ counted) == some (-16)
 #guard result ((runtime.replace "q.right = right;" "q.right = 0;") ++ traced) == some (-9)
 
-private def several := (include_str "../examples/multi-root.ac").replace "import std.experiments.runtime.tracing;" ""
-private def weak := (include_str "../examples/counted-weak.ac").replace "import std.experiments.runtime.counted;" ""
+private def several := (include_str "../examples/multi-root.ac").replace "import std.runtime.tracing;" ""
+private def weak := (include_str "../examples/counted-weak.ac").replace "import std.runtime.rc;" ""
 #guard result (runtime ++ several) == some 42
 #guard result (runtime ++ weak) == some 42
 -- 验证根链时如果提前标记，即使拒绝了错池根，下一次清空也会遗留对象。
@@ -3731,7 +3747,7 @@ private def weak := (include_str "../examples/counted-weak.ac").replace "import 
 }") "MOVED"
 
 private def automatic :=
-  (include_str "../examples/counted-scope.ac").replace "import std.experiments.runtime.counted;" ""
+  (include_str "../examples/counted-scope.ac").replace "import std.runtime.rc;" ""
 #guard result (runtime ++ automatic) == some 42
 -- 移除自动归还的计数更新，左池保留额外份额。即使最终整池清理也无法冒充成功。
 #guard result ((runtime.replace "rc_decrement pool h.tag h.id;" "") ++ automatic) == some (-3)

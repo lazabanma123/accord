@@ -1,4 +1,4 @@
-import std.experiments.runtime.counted;
+import std.runtime.rc;
 fn main = () -> i32 {
     let serial = 0;
     let pool = rc_runtime serial;

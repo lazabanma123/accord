@@ -46,10 +46,6 @@ structure Store (α β : Type) where
   data : β
 
 variable {α β : Type} (element : ElementOp → CellLayout → Store α β → Check (Store α β))
-  (isRc : α → Bool)
-
-private def writable (s : Store α β) (x : Nat) : Bool :=
-  (s.headers x).any fun h => !(isRc h)
 
 -- 仅解释待替换的三个操作，失败保留首个错误。
 def run : List Op → Store α β → List α → Check (Store α β × List α)
@@ -62,7 +58,7 @@ def run : List Op → Store α β → List α → Check (Store α β × List α)
     (element op layout s).bind fun t => run ops t stack
   | .drop :: ops, s, _ :: stack => run ops s stack
   | .mem (.write y _) _ :: ops, s, h :: stack =>
-    if writable isRc s y then
+    if (s.headers y).isSome then
       run ops {s with headers := SHITalgebra.put s.headers y (some h)} stack
     else .error "RESOURCE"
   | _, _, _ => .error "PLAN"
@@ -71,16 +67,14 @@ def direct (x : Nat) (k : ElementOp) (l : CellLayout) (s : Store α β) (stack :
     Check (Store α β × List α) :=
   match s.headers x with
   | none => .error "RESOURCE"
-  | some _ =>
-    (element k l s).bind fun t =>
-      if writes k && !writable isRc t x then .error "RESOURCE" else .ok (t, stack)
+  | some _ => (element k l s).bind fun t => .ok (t, stack)
 
 theorem fuse_eq (ok : fuse x rest = some (k, l)) (label : String) (s : Store α β)
     (stack : List α) (stable : ∀ t, element k l s = .ok t → t.headers x = s.headers x) :
-    run element isRc (.mem (.read x) label :: rest.take 2) s stack =
-      direct element isRc x k l s stack := by
+    run element (.mem (.read x) label :: rest.take 2) s stack =
+      direct element x k l s stack := by
   rcases fuse_iff.mp ok with ⟨item, idx, _, rfl, rfl⟩ | ⟨idx, item, _, _, rfl, rfl⟩
-  · cases h : s.headers x <;> simp [run, direct, h, writes]
+  · cases h : s.headers x <;> simp [run, direct, h]
   · cases h : s.headers x with
     | none => simp [run, direct, h]
     | some v =>
@@ -90,7 +84,6 @@ theorem fuse_eq (ok : fuse x rest = some (k, l)) (label : String) (s : Store α 
         have same : SHITalgebra.put t.headers x (some v) = t.headers := by
           funext y
           by_cases eq : y = x <;> simp [SHITalgebra.put, eq, stable t e, h]
-        cases w : writable isRc t x <;>
-          simp [run, direct, h, e, Except.bind, writes, w, same]
+        simp [run, direct, h, e, Except.bind, stable t e, same]
 
 end Accord.C11.BufferAccess

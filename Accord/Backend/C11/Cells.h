@@ -21,34 +21,6 @@ struct ac_cell {
     ac_cell *parent; /* Used only during destruction. */
 };
 
-/* An Rc key borrowed from a cell does not change the reference count.
-   Each live ticket cell owns exactly one share of its control block. */
-struct ac_rc {
-    ac_value payload;
-    uint64_t count, limit;
-};
-
-static inline ac_value ac_rc_start(ac_value v, uint64_t limit) {
-    struct ac_rc *rc = malloc(sizeof *rc);
-    if (!rc) ac_fail("OOM");
-    *rc = (struct ac_rc){v, 1, limit};
-    ac_value key = ac_num(0, 0);
-    key.rc = rc;
-    return key;
-}
-
-static inline ac_value ac_rc_get(ac_value key) {
-    struct ac_rc *rc = ac_rc_key(key);
-    if (!rc) ac_fail("RC");
-    return ac_copy(rc->payload);
-}
-
-static inline ac_value ac_rc_count(ac_value key) {
-    struct ac_rc *rc = ac_rc_key(key);
-    if (!rc) ac_fail("RC");
-    return ac_num(rc->count, 0);
-}
-
 /* A fallible request reserves the slot before choosing the success branch.
    It becomes an active resource only at the corresponding fresh operation. */
 static inline ac_cell *ac_try_cell(void) {
@@ -68,15 +40,9 @@ static inline ac_cell *ac_new(ac_value v) {
     return ac_init_cell(ac_try_cell(), v);
 }
 
-static inline ac_cell *ac_duplicate(const ac_cell *p, int retain) {
+static inline ac_cell *ac_duplicate(const ac_cell *p) {
     if (!p) return NULL; /* Inactive variant. */
     if (p->items) ac_fail("CLONE");
-    struct ac_rc *rc = ac_rc_key(p->value);
-    if (retain) {
-        if (!rc) ac_fail("RC");
-        if (rc->count >= rc->limit) ac_fail("OVERFLOW");
-        ++rc->count;
-    } else if (rc) ac_fail("CLONE");
     return ac_new(ac_copy(p->value));
 }
 
@@ -86,7 +52,7 @@ static inline ac_value ac_read(const ac_cell *p) {
 }
 
 static inline void ac_write(ac_cell *p, ac_value v) {
-    if (!p || ac_rc_key(p->value)) ac_fail("RESOURCE");
+    if (!p) ac_fail("RESOURCE");
     ac_drop(p->value);
     p->value = v;
 }
@@ -109,12 +75,7 @@ static inline void ac_free(ac_cell *p) {
             } else ac_drop(item.v);
             continue;
         }
-        struct ac_rc *rc = ac_rc_key(p->value);
         ac_drop(p->value);
-        if (rc && --rc->count == 0) {
-            ac_drop(rc->payload);
-            free(rc);
-        }
         free(p->items);
         ac_cell *parent = p->parent;
         free(p);

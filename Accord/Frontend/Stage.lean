@@ -177,12 +177,6 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
         if (env.lookup x).isSome && ((find? ctx.m k).isSome ||
             ctx.m.interfaces.any (fun d => d.methods.any (·.1.text == k))) then
           return ← go (.call {t with text := k} (#[.var {t with text := x}] ++ args))
-    if job.f.name.text.startsWith "rc." && t.text.startsWith "pool_" then
-      let some a := job.types.lookup "T" | throw (t.error "TYPE: 缺少 Rc 元素类型")
-      let some width := a.byteWidth? ctx.m.target | throw (t.error "RC_TYPE: 暂只支持整数或 Bool")
-      if t.text == "pool_width" then return (.num t width,.integer .usize)
-      let result := if t.text == "pool_start" then Ty.ticket else if t.text == "pool_count" then .integer .usize else a
-      return (.call {t with text := "#" ++ t.text} args,result)
     -- 这些内部调用只由 std.collections.vec 模板产生。元素布局来自本次特化的 T。
     if job.f.library == some "collections.vec" && t.text.startsWith "element_" then
       let some a := job.types.lookup "T" | throw (t.error "TYPE: 缺少元素类型")

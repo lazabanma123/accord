@@ -58,7 +58,7 @@ def step (ctx : Scan) (s : Frame) (op : Op) : Check Frame := do
     writable s x label
     return {s with links := transfer s.links x y}
   | .mem (.write x _) label => writable s x label; return s
-  | .retire x label | .mem (.free x) label =>
+  | .mem (.free x) label =>
     writable s x s!"释放 {label}"
     return {s with links := retire s.links x}
   | .worker site name =>

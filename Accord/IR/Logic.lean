@@ -117,13 +117,13 @@ private def block (specs : Specs) (start : State) (ops : List Op) : Check State 
     | .storage (.arrayRepeat ..) => s := s.unknown 1
     | .storage .arraySet => s := s.unknown 3
     | .storage (.child ..) => pure ()
-    | .storage (.rcStart _) | .storage .rcGet | .storage .rcCount | .storage .size | .storage .alignment | .storage (.packValue _) | .storage (.unpackValue _) => s := s.unknown 1
+    | .storage .size | .storage .alignment | .storage (.packValue _) | .storage (.unpackValue _) => s := s.unknown 1
     | .storage .. => s := s.unknown 2
     | .convert _ | .field _ => s := s.unknown 1
     | .pack n => s := s.unknown n
     | .apply _ n => s := s.unknown (n+1)
     | .mem (.move ..) _ | .mem (.free _) _ | .port _ | .host .. | .launch .. |
-      .inactive _ | .gather _ | .duplicate .. | .retire .. | .vacant .. => pure ()
+      .inactive _ | .gather _ | .duplicate .. | .vacant .. => pure ()
   return s
 
 -- 合流只继承两臂都没有改变的入口值。回边和 break 出口保守忘掉所有局部值。

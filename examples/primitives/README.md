@@ -2,7 +2,7 @@
 
 [RcRuntime 双池实验](RcRuntime.md)直接比较显式归还与自动清理，并用分支反例检查父对象的身份能否跨函数保留。
 
-以下七个可执行程序只用普通 Accord 语句、类型和标量堆操作。四个程序导入的 [std.core.option](../../stdlib/core/option.ac) 只定义了一个枚举。没有导入 std.experiments.runtime.rc、Vec、Graph、Task 或外部函数，也没有增加编译器规则。
+以下七个可执行程序只用普通 Accord 语句、类型和标量堆操作。四个程序导入的 [std.core.option](../../stdlib/core/option.ac) 只定义了一个枚举。没有导入 `std.runtime.rc`、Vec、Graph、Task 或外部函数，也没有增加编译器规则。
 
 ## 复现
 
@@ -27,7 +27,7 @@ lake exe accord --trust examples/primitives/counted.ac
 
 ## 哪一层负责清理
 
-**计数由程序维护。** [原有 Rc](../rc-return.ac) 的原句柄在作用域结束时自动减持。这里的 `release_one` 显式接收池和强句柄，计数到零时将载荷改为 `None`，由已有的替换规则释放旧值。用一份堆配额就能先后放入 42 和 7。世代只是池实现用来拒绝旧弱引用的数据。
+**计数由程序维护。** [标准库 Rc](../rc-return.ac) 的原句柄在作用域结束时自动减持。这里的 `release_one` 显式接收池和强句柄，计数到零时将载荷改为 `None`，由已有的替换规则释放旧值。用一份堆配额就能先后放入 42 和 7。世代只是池实现用来拒绝旧弱引用的数据。
 
 在临时副本里把 `keep` 末尾归还原句柄的分支和最后的 `None` 换成 `copy`，检查仍通过，运行返回 `-2`。池仍拥有载荷，但计数没有随局部句柄消失而减少。另一个[反例](release-pool.ac)试图给 `Release.release` 多传一个计数器，检查报 `INTERFACE`。这说明当前接口无法直接注入调用者的池。它没有排除其他编码。
 

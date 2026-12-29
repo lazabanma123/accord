@@ -77,7 +77,7 @@ private def step (ctx : Context) (s : State) (op : Op) : Check State := do
   | .storage (.child x parent) => f := {f with edges := (x,parent) :: f.edges}
   | .storage (.initialize x ..) => removable ctx f x "后备存储"
   | .mem (.move x y) _ => f := f.move x y
-  | .retire x label | .mem (.free x) label =>
+  | .mem (.free x) label =>
     removable ctx f x label
     -- 求摘要时尚未重排清理。父子都在本段退出时，先忘掉父端，
     -- 最终复核会在每次释放前检查，禁止任何子对象越界。
@@ -178,7 +178,7 @@ private def scan (ctx : Context) (s : State) (head : Option State) : Code → Ch
 -- 写回参数可以推进游标。若函数可能换掉整个对象，调用者须先收回旧子块。
 private def preserves (ctx : Context) (id : Nat) : Bool :=
   ctx.proc.code.allOps fun op => match op with
-    | .retire x _ | .mem (.move x _) _ | .mem (.free x) _ | .openCell x _ => x != id
+    | .mem (.move x _) _ | .mem (.free x) _ | .openCell x _ => x != id
     | .seal _ fields => !fields.any (·.1 == id)
     | .invoke t args .. =>
       let replaced := ((ctx.summaries.lookup t.text).getD {}).replaced

@@ -116,10 +116,9 @@ def evaluate (m : Module) (needs : Needs) (site : Token) (ty : Ty)
   let closers := m.funcs.filter fun f => m.handles.any (·.release.text == f.name.text)
   let ps ← compile {m with funcs := (helpers ++ closers).push entry} false
   let some p := ps.find? (·.name == "main") | throw "L2: 缺少求值入口"
-  let exec := Run.Execution.mk (some heap) fuel none none {} none
+  let exec := Run.Execution.mk (some heap) fuel none none none
   let f ← Run.executeCode ps 1 p.code {exec}
   let .scalar n ← Run.finish f | throw "L2: 需要整数结果"
-  unless f.exec.pool.entries.isEmpty do throw "LEAK: L2 的 Rc 池仍有对象"
   if f.exec.remaining != some heap then throw "LEAK: L2 分配预算未恢复"
   return (n,f.exec.fuel)
 

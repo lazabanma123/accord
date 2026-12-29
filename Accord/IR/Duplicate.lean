@@ -1,7 +1,6 @@
 import Accord.Interpreter.Memory
 
-/-! 普通整槽复制的执行与投影。实际槽由执行帧选择，静态槽号只作提示。
-    Rc 的增持另有计数和溢出义务，这里只处理 retain = false。 -/
+/-! 普通整槽复制的执行与投影。实际槽由执行帧选择，静态槽号只作提示。 -/
 namespace Accord.Run
 open SHITalgebra
 
@@ -14,7 +13,7 @@ theorem encode_decode (n : Nat) : encode (decode n) = n := by
 
 -- 静态读取不改表。即使源未激活，投影仍检查源名存在。
 private theorem duplicate_effects {fromLabel label : String}
-    (step : p.advance (Op.duplicate src dst hint fromLabel label false).effects = some q) :
+    (step : p.advance (Op.duplicate src dst hint fromLabel label).effects = some q) :
     p.advance [.read src] = some p ∧ p.advance [.create dst hint 0] = some q := by
   change p.advance ([.read src] ++ [.create dst hint 0]) = some q at step
   rw [Owner.Frame.advance_iff, Owner.eval_append] at step
@@ -30,16 +29,16 @@ private theorem duplicate_effects {fromLabel label : String}
   exact ⟨read,Owner.Frame.advance_iff.mpr step⟩
 
 theorem duplicate_vacant (fromLabel label : String) (rel : Matches f p)
-    (step : p.advance (Op.duplicate src dst hint fromLabel label false).effects = some q)
+    (step : p.advance (Op.duplicate src dst hint fromLabel label).effects = some q)
     (vac : src ∈ f.vacant) :
-    duplicate f src dst fromLabel label false = .ok {f with vacant := dst :: f.vacant} ∧
+    duplicate f src dst fromLabel label = .ok {f with vacant := dst :: f.vacant} ∧
       Matches {f with vacant := dst :: f.vacant} q := by
   exact ⟨by simp [duplicate,vac]; rfl, (vacant_step rel (duplicate_effects step).2).2.2⟩
 
 theorem duplicate_oom (fromLabel label : String) (rel : Matches f p)
-    (step : p.advance (Op.duplicate src dst hint fromLabel label false).effects = some q)
+    (step : p.advance (Op.duplicate src dst hint fromLabel label).effects = some q)
     (active : src ∉ f.vacant) (ne : dst ≠ 0) (oom : f.exec.remaining = some 0) :
-    duplicate f src dst fromLabel label false = .error s!"OOM: {label} 分配失败" := by
+    duplicate f src dst fromLabel label = .error s!"OOM: {label} 分配失败" := by
   obtain ⟨read,create⟩ := duplicate_effects step
   obtain ⟨_,_,_,_,mid,ok,matched,_,_,_,_,_,stk,quota,_⟩ := read_step fromLabel rel read active
   have new := (vacant_step matched create).1
@@ -48,8 +47,8 @@ theorem duplicate_oom (fromLabel label : String) (rel : Matches f p)
   exact failed
 
 -- memory 的计数器达到阈值时可能执行 compact。两种情况下，未激活位置、
--- 在途任务、Rc 池与子树均不属于这次复制所改变的状态。
-private def untouched (f : Frame) := (f.vacant,f.pending,f.exec.pool,f.trees)
+-- 在途任务和子树均不属于这次复制所改变的状态。
+private def untouched (f : Frame) := (f.vacant,f.pending,f.trees)
 
 private theorem read_untouched {s n : Nat} {label : String} {out : Frame}
     (source : f.env src = some s) (val : f.heap.data s = some n)
@@ -83,13 +82,12 @@ structure Duplicated (f out : Frame) (src dst s n : Nat) : Prop where
   released : out.released = f.released
   vacant : out.vacant = f.vacant
   pending : out.pending = f.pending
-  pool : out.exec.pool = f.exec.pool
   trees : out.trees = f.trees
 
 theorem duplicate_active (fromLabel label : String) (rel : Matches f p)
-    (step : p.advance (Op.duplicate src dst hint fromLabel label false).effects = some q)
+    (step : p.advance (Op.duplicate src dst hint fromLabel label).effects = some q)
     (active : src ∉ f.vacant) (ne : dst ≠ 0) (room : f.exec.remaining ≠ some 0) :
-    ∃ out s n, duplicate f src dst fromLabel label false = .ok out ∧
+    ∃ out s n, duplicate f src dst fromLabel label = .ok out ∧
       Matches out q ∧ Duplicated f out src dst s n := by
   obtain ⟨read,create⟩ := duplicate_effects step
   obtain ⟨s,n,source,val,mid,ok,matched,env,heap,width,_,_,stk,quota,freed⟩ :=
@@ -111,9 +109,9 @@ theorem duplicate_active (fromLabel label : String) (rel : Matches f p)
   have kept := (create_untouched stk vac unbound (by rw [slot,heap]; exact empty)
     ne enough done).trans (read_untouched source val ok)
   simp only [untouched,Prod.mk.injEq] at kept
-  obtain ⟨vacant,pending,pool,trees⟩ := kept
+  obtain ⟨vacant,pending,trees⟩ := kept
   refine ⟨out,s,n,?_,after,source,val,env ▸ unbound,empty,distinct,?_,?_,?_,?_,stack,?_,
-    release.trans freed,vacant,pending,pool,trees⟩
+    release.trans freed,vacant,pending,trees⟩
   · simp [duplicate,active,ok]
     exact done
   · rw [names,env,slot]

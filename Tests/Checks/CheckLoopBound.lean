@@ -10,7 +10,7 @@ namespace LoopBoundTest
 open Accord.C11.Bound Accord.C11.DenseLayout
 
 def h : Header := ⟨0, 8, 128, 4, 32⟩
-def exampleView : View := ⟨some h, 32, 8, 4, true, false⟩
+def exampleView : View := ⟨some h, 32, 8, 4⟩
 def result (v : View) (limit i : Nat) (fail := false) :=
   match dispatch v limit i (fun offset => if fail then .error "OVERFLOW" else .ok offset) with
   | .ok (some n) => toString n
@@ -21,8 +21,8 @@ def result (v : View) (limit i : Nat) (fail := false) :=
 #guard !eligible exampleView 5
 #guard !eligible {exampleView with logicalLen := 3} 4
 #guard !eligible {exampleView with header := some {h with length := 3}} 4
-#guard !eligible {exampleView with rc := true} 4
-#guard !eligible {exampleView with write := false, rc := true} 4
+#guard !eligible {exampleView with header := none} 4
+#guard !eligible {exampleView with stride := 0} 4
 #guard result exampleView 4 3 == "96"
 #guard result exampleView 4 2 true == "OVERFLOW"
 #guard result {exampleView with logicalLen := 3} 4 2 == "64"
@@ -31,9 +31,9 @@ def result (v : View) (limit i : Nat) (fail := false) :=
 #guard result {exampleView with header := some {h with length := 3}} 4 3 == "BOUNDS"
 #guard result {exampleView with header := some {h with cursor := 1, length := 3}} 4 3 == "BUFFER"
 #guard result {exampleView with header := some {h with denseStride := 1, length := 3}} 4 3 == "BOUNDS"
-#guard result {exampleView with rc := true} 4 3 == "RESOURCE"
-#guard result {exampleView with rc := true} 4 3 true == "OVERFLOW"
-#guard result {exampleView with write := false, rc := true} 4 3 == "96"
+#guard result {exampleView with header := none} 4 3 true == "RESOURCE"
+#guard result {exampleView with logicalLen := 3} 4 2 true == "OVERFLOW"
+#guard result {exampleView with stride := 0} 4 3 == "BUFFER"
 
 namespace Slots
 open Accord.C11.ResultSlot
@@ -107,7 +107,7 @@ private def run (tool : Native.Toolchain) (code : String) (answer error : String
       out.exitCode == (if answer.isEmpty then 1 else 0) do
     throw (IO.userError s!"期望 {answer} {error}，实际 {out.exitCode} {out.stdout} {out.stderr}")
 
--- 直接探测生成的 C 辅助函数。布局值和 Rc 键也能带 number 标记。
+-- 直接探测生成的 C 辅助函数。带 number 标记也必须保留布局和记录字段。
 private def probe := r#"
     ac_value k = ac_num(UINT64_MAX, 1);
     ac_value n = ac_dense_index(k);
@@ -118,10 +118,10 @@ private def probe := r#"
     k.cursor = 42;
     if (ac_dense_index(k).cursor != 42) ac_fail("CURSOR");
     k.cursor = 0;
-    struct ac_rc key = {0};
-    k.rc = &key;
-    if (ac_dense_index(k).rc != &key) ac_fail("RC");
-    k.rc = NULL;
+    k.record = ac_record_new(0).record;
+    if (ac_dense_index(k).record != k.record) ac_fail("RECORD");
+    ac_drop(k);
+    k = ac_num(UINT64_MAX, 1);
     k.small_count = 4;
     k.fourth = 1024;
     if (ac_dense_index(k).fourth != 1024) ac_fail("PACK");
@@ -167,7 +167,7 @@ def test : IO Unit := do
   run tool (fast.replace "view.length = p->length;" "view.length = 1;") "" "guard BOUNDS"
   run tool (fast.replace "view.mismatch = p->dense_stride != stride;" "view.mismatch = 1;")
     "" "guard BUFFER"
-  run tool (fast.replace "view.rc = ac_rc_key(p->value) != NULL;" "view.rc = 1;")
+  run tool (fast.replace "view.length = p->length;" "view.missing = 1;")
     "" "guard RESOURCE"
   let overflow ← IO.ofExcept (checkProgram (src.replace "xs 7" "xs 2147483647"))
   let .error e := overflow.run | throw (IO.userError "解释器漏报溢出")

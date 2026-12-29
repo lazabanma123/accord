@@ -1,4 +1,4 @@
-import std.experiments.runtime.runtime;
+import std.runtime.identity;
 import std.core.option;
 
 // 复制 Gc 只复制编号，不会自动增加根。next 是所有权链，left/right 是图边。

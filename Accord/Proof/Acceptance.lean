@@ -51,16 +51,16 @@ theorem executeCode_safe {code : CheckedProcedures} {p depth s t}
 
 def initial (traceEvents : Bool) (fuel : Nat) (heapLimit : Option Nat) (grants : List String) :
     Run.Frame :=
-  {exec := ⟨heapLimit,fuel,if traceEvents then some #[] else none,some grants,{},none⟩}
+  {exec := ⟨heapLimit,fuel,if traceEvents then some #[] else none,some grants,none⟩}
 
-/-- 保存实际 main 的选择、初始预算、最终整数与事件，以及入口额外检查的两个退出条件。 -/
+/-- 保存实际 main 的选择、初始预算、最终整数与事件，以及入口的堆预算恢复条件。 -/
 def Entry (code : CheckedProcedures) (traceEvents : Bool) (fuel : Nat)
     (heapLimit : Option Nat) (grants : List String) (out : Output) : Prop :=
   ∃ p f,
     code.items.find? (·.name == "main") = some p ∧ p ∈ code.items ∧ p.name = "main" ∧
     Run.executeCode code.items 1 p.code (initial traceEvents fuel heapLimit grants) = .ok f ∧
     f.exit = some .returned ∧ Run.finish f = .ok (.scalar out.value) ∧
-    f.exec.events.getD #[] = out.events ∧ f.exec.pool.entries.isEmpty = true ∧
+    f.exec.events.getD #[] = out.events ∧
     f.exec.remaining = heapLimit ∧
     Certified code.items 1 p (initial traceEvents fuel heapLimit grants) f
 
@@ -89,17 +89,14 @@ theorem interpret_safe {code : CheckedProcedures} {traceEvents fuel heapLimit gr
     | scalar value =>
       dsimp only at last
       split at last
-      · rename_i empty
-        split at last
-        · contradiction
-        · rename_i restored
-          cases last
-          have member := Array.mem_of_find?_eq_some found
-          have named := Array.find?_some found
-          exact ⟨p,f,found,member,eq_of_beq named,executed,
-            finished pass,pass,rfl,empty,by simpa using restored,
-            executeCode_safe (code := code) member executed⟩
       · contradiction
+      · rename_i restored
+        cases last
+        have member := Array.mem_of_find?_eq_some found
+        have named := Array.find?_some found
+        exact ⟨p,f,found,member,eq_of_beq named,executed,
+          finished pass,pass,rfl,by simpa using restored,
+          executeCode_safe (code := code) member executed⟩
 
 theorem run_safe {program : Executable} {traceEvents fuel heapLimit out}
     (ran : program.run traceEvents fuel heapLimit = .ok out) :

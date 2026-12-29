@@ -195,7 +195,7 @@ private def generate (prepare : Prepare) (snapshot : Module) (g : Generator) (ar
   let exec : Run.Execution := {remaining := some limits.heap, fuel := next.steps, events := none, syntaxHost := some host}
   let done ← Run.executeCode ps 1 p.code {exec}
   let .record #[key] ← Run.finish done | throw "L2: 需要声明"
-  unless done.exec.remaining == some limits.heap && done.exec.pool.entries.isEmpty do
+  unless done.exec.remaining == some limits.heap do
     throw "LEAK: 声明生成器未归还临时资源"
   let some final := done.exec.syntaxHost | throw "L2: 反射会话丢失"
   let (ts,_) ← (piece key).run final.state

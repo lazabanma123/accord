@@ -10,25 +10,22 @@ structure View where
   stride : Nat
   alignment : Nat
   logicalLen : Nat
-  write : Bool
-  rc : Bool
 
 def eligible (v : View) (limit : Nat) : Bool :=
-  -- 入口为整段循环作一次选择。即便当前访问是读，也一律给 Rc 保留回退路径。
-  limit ≤ v.logicalLen && !v.rc &&
+  limit ≤ v.logicalLen &&
     match prepare v.header v.stride v.alignment with
     | .ready n _ => limit ≤ n
     | _ => false
 
 -- 不只检查起始偏移，整个元素都在声明的字节范围内。
 theorem eligible_access {v : View} {limit i : Nat} (ok : eligible v limit = true) (lt : i < limit) :
-    i < v.logicalLen ∧ (v.write && v.rc) = false ∧
+    i < v.logicalLen ∧
     original v.header v.stride v.alignment ⟨i, false⟩ = .ok (i * v.stride) ∧
     ∃ h, v.header = some h ∧ i < h.length ∧ 0 < v.stride ∧
       i * v.stride + v.stride ≤ h.bytes := by
-  simp only [eligible, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at ok
-  obtain ⟨⟨logical, writable⟩, ready⟩ := ok
-  refine ⟨Nat.lt_of_lt_of_le lt logical, by simp [writable], ?_⟩
+  simp only [eligible, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨logical, ready⟩ := ok
+  refine ⟨Nat.lt_of_lt_of_le lt logical, ?_⟩
   rw [← lookup_eq]
   cases p : v.header with
   | none => simp [p, prepare] at ready
@@ -55,14 +52,12 @@ theorem eligible_access {v : View} {limit i : Nat} (ok : eligible v limit = true
 
 variable {α : Type}
 
--- none 表示 vec.get / vec.set 逻辑越界，尚未访问资源。写入的 Rc 防线排在载荷之后。
+-- none 表示 vec.get / vec.set 逻辑越界，尚未访问资源。
 private def checked (v : View) (i : Nat) (payload : Nat → Except String α)
     (offset : Except String Nat) : Except String (Option α) := do
   if i ≥ v.logicalLen then return none
   if v.header.isNone then throw "RESOURCE"
-  let result ← payload (← offset)
-  if v.write && v.rc then throw "RESOURCE"
-  return some result
+  return some (← payload (← offset))
 
 def reference (v : View) (i : Nat) (payload : Nat → Except String α) :=
   checked v i payload (original v.header v.stride v.alignment ⟨i, false⟩)
@@ -88,9 +83,9 @@ theorem dispatch_eq (v : View) {limit i : Nat} (lt : i < limit) (payload : Nat �
   unfold dispatch
   split
   · rename_i ok
-    obtain ⟨logical, writable, addr, h, present, _⟩ := eligible_access ok lt
+    obtain ⟨logical, addr, h, present, _⟩ := eligible_access ok lt
     rw [reference, addr]
-    simp [checked, Nat.not_le_of_lt logical, present, writable]
+    simp [checked, Nat.not_le_of_lt logical, present]
     rfl
   · exact fallback_eq ..
 

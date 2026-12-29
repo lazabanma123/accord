@@ -14,14 +14,11 @@ typedef struct ac_value {
     uint64_t bits;
     /* The low three bits of small_count hold the field count. For counts
        5..7 its upper bits select the one field with an explicit high word,
-       or 7 for none. An inline record owns neither a layout nor an Rc key. */
+       or 7 for none. Inline records reuse the layout words for field data. */
     uint8_t neg, number, small_count, small_signs;
     uint64_t alignment, cursor;
     struct ac_record *record;
-    union {
-        struct ac_rc *rc;
-        uint64_t fourth;
-    };
+    uint64_t fourth;
 } ac_value;
 
 typedef ac_value (*ac_code)(ac_value *);
@@ -113,15 +110,9 @@ static inline ac_value ac_record_new(size_t n) {
     return v;
 }
 
-/* Always check the tag before reading the pointer member of the union. */
-static inline struct ac_rc *ac_rc_key(ac_value v) {
-    return v.small_count ? NULL : v.rc;
-}
-
-/* Never infer a number from zero bits or a null record. Empty records,
-   layouts and Rc keys can have exactly those properties. */
+/* Empty records and layouts can also have zero bits and a null record. */
 static inline int ac_plain_number(ac_value v) {
-    return v.number && !v.alignment && !v.cursor && !ac_rc_key(v) && !v.record;
+    return v.number && !v.alignment && !v.cursor && !v.record;
 }
 
 /* In a vector each stored item already owns its reference. Compact a flat

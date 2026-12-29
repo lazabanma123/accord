@@ -146,7 +146,7 @@ inductive Ty where
   | f64
   | fixedArray (kind : IntKind) (length : Nat)
   | overflow (kind : IntKind)
-  | bool | cell (payload : Ty) | storage | ticket | unit
+  | bool | cell (payload : Ty) | storage | unit
   | handle (name release : String)
   | named (name : String)
   | applied (ctor : String) (args : List Ty)
@@ -154,7 +154,7 @@ inductive Ty where
   deriving BEq, Inhabited, Repr
 
 def Ty.resource : Ty → Bool
-  | .cell .. | .storage | .ticket | .handle .. => true
+  | .cell .. | .storage | .handle .. => true
   | _ => false
 
 def Ty.i32 := Ty.integer .i32
@@ -194,7 +194,6 @@ partial def Ty.showType : Ty → String
   | .bool => "Bool"
   | .cell a => Stdlib.cellName ++ " " ++ a.showType
   | .storage => "Buffer"
-  | .ticket => "#RcKey"
   | .handle n _ => n
   | .unit => "()"
   | .named s => s
@@ -411,7 +410,6 @@ structure Cursor where
   ts : Array Token
   target : IntTarget := {}
   pos : Nat := 0
-  rcLibrary : Bool := false
   externalResult : Bool := false
   handles : Array Handle := #[]
 
@@ -461,7 +459,6 @@ partial def typeExpr (allowArgs : Bool) : Parser Ty := do
   let t ← next
   if ["ref","mut"].contains t.text then
     throw (t.error "PARAM: ref 和 mut 只能修饰函数形参")
-  if t.text == "RcKey" && (← get).rcLibrary then return .ticket
   if t.text == Stdlib.cellName then return Ty.owned (← typeExpr false)
   if let some k := IntKind.parse t.text then return .integer k
   match t.text with
@@ -1047,7 +1044,7 @@ private def modulePass (handles : Array Handle) (ts : Array Token) (target : Int
         m := {m with funcs := m.funcs.push f}
       if capture then ends := ends.push (← get).pos
     return (m,ends)
-  return (← p.run {ts,handles,target,rcLibrary := library == some "experiments.runtime.rc"}).1
+  return (← p.run {ts,handles,target}).1
 
 -- 只在 L2 请求声明视图时记录源码顺序。沿用模块解析器的全部声明边界。
 def declarationEnds (ts : Array Token) (target : IntTarget) (handles : Array Handle) :

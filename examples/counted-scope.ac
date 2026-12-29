@@ -1,4 +1,4 @@
-import std.experiments.runtime.counted;
+import std.runtime.rc;
 
 // 两个池都从编号 1 开始。右池拒收的副本仍归左池。
 fn borrow_twice = (left: mut RcRuntime, right: mut RcRuntime) -> Option Weak {

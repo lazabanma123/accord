@@ -10,7 +10,7 @@
 typedef struct {
     unsigned char *items;
     size_t length;
-    int missing, invalid, mismatch, rc;
+    int missing, invalid, mismatch;
 } ac_dense_view;
 
 static inline ac_dense_view ac_dense_prepare(const ac_cell *p, uint64_t stride, uint64_t alignment) {
@@ -24,7 +24,6 @@ static inline ac_dense_view ac_dense_prepare(const ac_cell *p, uint64_t stride, 
     view.mismatch = p->dense_stride != stride;
     view.length = p->length;
     view.items = (unsigned char *)p->items;
-    view.rc = ac_rc_key(p->value) != NULL;
     return view;
 }
 
@@ -32,13 +31,13 @@ static inline ac_dense_view ac_dense_prepare(const ac_cell *p, uint64_t stride, 
    values before converting an index to size_t, including on 32-bit hosts. */
 static inline int ac_dense_covers(ac_dense_view view, ac_value index,
                                   ac_value limit, ac_value logical) {
-    return !view.missing && !view.invalid && !view.mismatch && !view.rc &&
+    return !view.missing && !view.invalid && !view.mismatch &&
            !index.neg && !limit.neg && !logical.neg &&
            limit.bits <= logical.bits && limit.bits <= view.length;
 }
 
 /* Rematerialize only a canonical number at the fallback call. Preserve
-   every field of layouts, records and Rc keys, including numeric tags. */
+   every field of layouts and records, including numeric tags. */
 static inline ac_value ac_dense_index(ac_value v) {
     if (ac_plain_number(v) && v.number == 1 && v.neg <= 1 && !v.small_count && !v.small_signs)
         return ac_num(v.bits, v.neg);

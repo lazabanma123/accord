@@ -88,7 +88,6 @@ inductive StorageOp where
   | arrayRepeat (count width : Nat)
   | arrayGet (signed : Bool)
   | arraySet
-  | rcStart (limit : Nat) | rcGet | rcCount
   | reserve
   | child (owner parent : Nat)
   | valid | request | size | alignment | byte | initialize (block size alignment : Nat)
@@ -126,8 +125,7 @@ inductive Op where
   | mem (i : Owner.Instr) (label : String)
   | vacant (owner slot : Nat)
   | fresh (owner slot : Nat) (label : String)
-  | retire (id : Nat) (label : String)
-  | duplicate (src owner slot : Nat) (fromLabel label : String) (retain : Bool)
+  | duplicate (src owner slot : Nat) (fromLabel label : String)
   deriving Inhabited
 
 abbrev Code := Control Op
@@ -141,7 +139,6 @@ def Passing.effect : Passing × Nat → Option Owner.Instr
 
 -- 一个计算操作可以要求多个有序动作。复制必须先读仍存活的源，才可创建目标。
 def Op.effects : Op → List Owner.Instr
-  | .retire x _ => [.free x]
   | .mem i _ | .port i => [i]
   | .acquire x slot _ | .vacant x slot | .fresh x slot _ => [.create x slot 0]
   | .duplicate src x slot .. => [.read src, .create x slot 0]

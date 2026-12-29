@@ -27,17 +27,16 @@ def library? : String → Option Library
   | "numeric.float" => some {source := include_str "../../stdlib/numeric/float.ac"}
   | "platform.io" => some {source := include_str "../../stdlib/platform/io.ac"}
   | "platform.dir" => some {source := include_str "../../stdlib/platform/dir.ac"}
-  | "experiments.runtime.runtime" => some {source := include_str "../../stdlib/experiments/runtime/runtime.ac"}
+  | "runtime.identity" => some {source := include_str "../../stdlib/runtime/identity.ac"}
   | "experiments.collections.slotmap" => some {source := include_str "../../stdlib/experiments/collections/slotmap.ac", privateFields := ["SlotMap"]}
-  | "experiments.runtime.tracing" => some {
-      source := include_str "../../stdlib/experiments/runtime/tracing.ac", privateClone := true
+  | "runtime.tracing" => some {
+      source := include_str "../../stdlib/runtime/tracing.ac", privateClone := true
       privateFields := ["Gc","GcRuntime","GcNode","GcVisit","GcRoot"]}
-  | "experiments.runtime.counted" => some {
-      source := include_str "../../stdlib/experiments/runtime/counted.ac", privateClone := true
+  | "runtime.rc" => some {
+      source := include_str "../../stdlib/runtime/rc.ac", privateClone := true
       privateFields := ["Strong","Weak","RcRuntime","RcEntry","RcQuery"]}
   | "experiments.lang.managed" => some {source := include_str "../../stdlib/experiments/lang/managed.ac"}
   | "experiments.collections.graph" => some {source := include_str "../../stdlib/experiments/collections/graph.ac", privateFields := ["Graph"]}
-  | "experiments.runtime.rc" => some {source := include_str "../../stdlib/experiments/runtime/rc.ac", privateFields := ["Rc"]}
   | "collections.vec" => some {source := include_str "../../stdlib/collections/vec.ac", privateFields := ["Vec"]}
   | "memory.arena" => some {source := include_str "../../stdlib/memory/arena.ac"}
   | "memory.alloc" => some {source := include_str "../../stdlib/memory/alloc.ac", primitives := ["valid_layout","buffer_size","buffer_align","buffer_byte"]}

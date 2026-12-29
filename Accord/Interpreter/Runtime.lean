@@ -1,7 +1,6 @@
 import Accord.IR.Lower
 import Accord.Interpreter.Drive
 import Accord.IR.Buffer
-import Accord.Interpreter.RcPool
 import SHITalgebra.Core.Storage.Arena
 
 /-! 新 L1 的参考执行。标量由值栈计算，整槽指令通过 Owner 和 Heap 实际执行。 -/
@@ -114,7 +113,6 @@ structure Execution where
   fuel : Nat
   events : Option (Array String)
   grants : Option (List String) := none
-  pool : RcPool.Pool := {}
   syntaxHost : Option SyntaxHost := none
 
 -- 作用域的堆表只暴露根。进入字段时收走该槽及其子树，不返还分配额度；
@@ -198,13 +196,6 @@ private def storageOp (f : Frame) (op : StorageOp) : Check Frame := do
     unless 0 ≤ i && i.toNat < n do throw "BOUNDS: 数组索引越界"
     let next := if v == initial then edits.erase i.toNat else edits.insert i.toNat v
     return {r with stack := .fixedArray n initial next :: r.stack}
-  | .rcStart limit, .scalar n =>
-    let key := r.exec.pool.next
-    let events := r.exec.events.map (·.push s!"Rc start key={key} count=1")
-    return push {r with exec.pool := r.exec.pool.start n limit, exec.events := events} key
-  | .rcGet, .scalar key | .rcCount, .scalar key =>
-    let some e := r.exec.pool.entries[key.toNat]? | throw "RC: 对象已回收"
-    return push r (if op matches .rcCount then Int.ofNat e.count else e.value)
   | .reserve, .scalar backing =>
     let (request,r) ← popInt r
     let cursor := backing.toNat / layoutBase
@@ -307,7 +298,7 @@ def waitTask (f : Frame) (h : Nat) : Check Frame := do
       throw "TASK: 等待期间输入已经失效"
   return {f with pending := f.pending.filter (·.1 != key), exec.events := taskEvents f "Join" key}
 
-def memory (frame : Frame) (i : Owner.Instr) (label : String) (account := true) : Check Frame := do
+def memory (frame : Frame) (i : Owner.Instr) (label : String) : Check Frame := do
   match i with
   | .move x y =>
     if frame.vacant.contains y then throw "RESOURCE: 覆盖非活跃位置"
@@ -340,11 +331,11 @@ def memory (frame : Frame) (i : Owner.Instr) (label : String) (account := true) 
   let mut remaining := f.exec.remaining
   match op with
   | .create x .. =>
-    if x != 0 && account then
+    if x != 0 then
       if remaining == some 0 then throw s!"OOM: {label} 分配失败"
       remaining := remaining.map (· - 1)
   | .free x =>
-    if x != 0 && account then remaining := remaining.map (· + 1)
+    if x != 0 then remaining := remaining.map (· + 1)
   | _ => pure ()
   let some (env,heap) := Owner.evalWith Heap.step f.env f.heap [op]
     | throw s!"RESOURCE: 无法执行 {repr op} ({label})"
@@ -370,33 +361,11 @@ def freeSlot (f : Frame) : Nat := Id.run do
     if (f.heap.data i).isNone then return i
   return f.width
 
--- 每张凭证有独立的 E 槽。共享对象只占一份堆配额。
-private def retainKey (f : Frame) : Check Frame := do
-  let (.scalar key :: _) := f.stack | throw "RC: 缺少凭证"
-  let some e := f.exec.pool.entries[key.toNat]? | throw "RC: 对象已回收"
-  let some more := e.retain | throw "OVERFLOW: Rc 计数溢出"
-  return {f with
-    exec.pool.entries := f.exec.pool.entries.insert key.toNat more
-    exec.events := f.exec.events.map (·.push s!"Rc retain key={key} count={more.count}")}
-
--- 未激活的分量只复制占位。活跃分量先读取源，再决定是否增加 Rc 计数。
-def duplicate (f : Frame) (src x : Nat) (fromLabel label : String) (retain : Bool) : Check Frame := do
+-- 非活跃分量只复制占位。活跃分量读取源后创建独立的槽。
+def duplicate (f : Frame) (src x : Nat) (fromLabel label : String) : Check Frame := do
   if f.vacant.contains src then return {f with vacant := x :: f.vacant}
   let read ← memory f (.read src) fromLabel
-  let ready ← if retain then retainKey read else pure read
-  memory ready (.create x (freeSlot ready) 0) label (!retain)
-
-private def retireKey (f : Frame) (id : Nat) (label : String) : Check Frame := do
-  if f.vacant.contains id then return ← memory f (.free id) label
-  let some slot := f.env id | throw "RC: 缺少凭证"
-  let some raw := f.heap.data slot | throw "RC: 凭证已移交"
-  let key := (decode raw).toNat
-  let some e := f.exec.pool.entries[key]? | throw "RC: 重复回收"
-  let pool := f.exec.pool.dropKey key e
-  let last := e.release.isNone
-  let event := if last then s!"Rc reclaim key={key}" else s!"Rc release key={key} count={e.extra}"
-  return ← memory {f with exec.pool := pool, exec.events := f.exec.events.map (·.push event)}
-    (.free id) label last
+  memory read (.create x (freeSlot read) 0) label
 
 -- 单个活跃字段的移入和槽撤销。检查期间父对象仍在原槽。
 def sealField (f : Frame) (parent root id : Nat) : Check (Stored × Frame) := do
@@ -747,8 +716,7 @@ def executeOp (ps : Array Procedure) (depth : Nat) (call : Code → Frame → Ch
   | .vacant x _ =>
     if f.vacant.contains x || (f.env x).isSome then throw "MATCH: 位置重复"
     f := {f with vacant := x :: f.vacant}
-  | .retire id label => f ← retireKey f id label
-  | .duplicate src x _ fromLabel label retain => f ← duplicate f src x fromLabel label retain
+  | .duplicate src x _ fromLabel label => f ← duplicate f src x fromLabel label
   | .fresh x _ label => f ← memory f (.create x (freeSlot f) 0) label
   | .elements op layout => f ← elements f op layout
   | .storage op => f ← storageOp f op
@@ -810,10 +778,9 @@ def interpret (ps : Array Procedure) (traceEvents := false) (fuel := 1000000)
     (heapLimit : Option Nat := none) (grants : List String := []) : Check Output := do
   Boundary.authorize ps grants
   let some p := ps.find? (·.name == "main") | throw "缺少 main"
-  let exec := Run.Execution.mk heapLimit fuel (if traceEvents then some #[] else none) (some grants) {} none
+  let exec := Run.Execution.mk heapLimit fuel (if traceEvents then some #[] else none) (some grants) none
   let f ← Run.executeCode ps 1 p.code {exec}
   let .scalar value ← Run.finish f | throw "入口未返回整数"
-  unless f.exec.pool.entries.isEmpty do throw "LEAK: Rc 池仍有对象"
   if f.exec.remaining != heapLimit then throw "LEAK: 分配预算未恢复"
   return ⟨value,f.exec.events.getD #[]⟩
 

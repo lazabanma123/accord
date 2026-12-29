@@ -15,7 +15,6 @@ private def mapping : Op → String × Bool
   | .vacant .. => ("vacant",true)
   | .fresh .. => ("fresh",true)
   | .duplicate .. => ("duplicate",true)
-  | .retire .. => ("retire",true)
   | .push .. => ("push",false)
   | .get .. => ("get",false)
   | .set .. => ("set",false)
@@ -134,7 +133,7 @@ private def route (src : SourceText) (original : Array Procedure) : IO Unit := d
 
 open RuntimeChecks
 
--- 槽表复用向量元素与分配原语。除 std.concurrency.task 平台入口外，不能调用宿主或旧计数池。
+-- 槽表复用向量元素与分配原语。除 std.concurrency.task 平台入口外，不能调用其他宿主。
 private def poolOps (ps : Array Procedure) : Bool :=
   ps.all fun p => p.code.allOps fun op =>
     match op with
@@ -228,8 +227,10 @@ def main : IO Unit := do
             out.events.count "FFI result" == 2 && out.events.count "Call slotmap.remove" == 2 do
           throw (IO.userError "parallel-pool: missing worker or removal")
         probes := probes + 1
-      if dir == "examples" && name == "rc" && (primitiveOnly ps || poolOps ps) then
-        throw (IO.userError "primitive audit failed to reject std.experiments.runtime.rc")
+      if dir == "examples" && ["rc","rc-return"].contains name && !primitiveOnly ps then
+        throw (IO.userError s!"{name}: std.runtime.rc needs non-primitive operations")
+      if dir == "examples" && name == "parallel-pool" && primitiveOnly ps then
+        throw (IO.userError "parallel-pool: host/worker calls passed the primitive-only check")
       if dir == "examples" && name == "release-route" then
         route src ps
         probes := probes + 1
@@ -238,5 +239,5 @@ def main : IO Unit := do
         probes := probes + 1
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"checked={accepted} rejected={rejected} procedures={tally.total} direct={tally.direct} returns={tally.returns} loops={tally.loops} replay={tally.replay} probes={probes}"
-  unless accepted == 85 && rejected == 41 && probes == 15 && tally.seen.length == 30 do
+  unless accepted == 85 && rejected == 41 && probes == 15 && tally.seen.length == 29 do
     throw (IO.userError "样例覆盖变化，请与 CheckC11 的清单核对")

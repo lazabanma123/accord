@@ -27,7 +27,7 @@ fn main = () -> i32 {
 这个版本主要做成三件事：
 
 1. **一套用 Lean 4 验证的核心资源模型（`SHITalgebra`）。** 核心资源模型独立放在 **SHITalgebra**（*Scoped Handoff and Invariant Transformation Algebra*，作用域交接与不变量变换代数）库中，涵盖 **260 个 Lean 模块**、**8,923 条定理声明**（含 Lean 自动生成条目），全库 **零 `sorryAx`**，仅依赖 Lean 三个标准公理。它证明了 `E` 模型上的前缀安全与退出闭合性、固定整槽直线块模型中八条核心规则的不可冗余性、未索引函数式名字环境的精确最坏查找界（$\Theta(m^2)$），以及索引版检查器与参考规格返回值完全一致（`lower_eq`），实测长移交链（$n = 256$）提速 **19.1×**。
-2. **极简核心 + 把范式与运行时放进标准库。** Accord 保持很小的静态核心，把 OOP 转发（`std.lang.oop`）、契约宏（生成由 LIR 检查的已有条件）、引用计数池（`std.experiments.runtime.counted`）、标记清扫 GC（`std.experiments.runtime.tracing`）以及受限的 `i32` 模块级 GC 改写（`std.forbidden.gc` / `summon_garbage_collector!`，在 `program` 返回后以结果为根收集一次）放进 `stdlib/`。它们展开的代码仍须经过同一套静态检查。
+2. **极简核心 + 把范式与运行时放进标准库。** Accord 保持很小的静态核心，把 OOP 转发（`std.lang.oop`）、契约宏（生成由 LIR 检查的已有条件）、引用计数池（`std.runtime.rc`）、标记清扫 GC（`std.runtime.tracing`）以及受限的 `i32` 模块级 GC 改写（`std.forbidden.gc` / `summon_garbage_collector!`，在 `program` 返回后以结果为根收集一次）放进 `stdlib/`。它们展开的代码仍须经过同一套静态检查。
 3. **不放松安全语义，用局部引理帮 C11 后端提速。** Lean 在明确前提下证明各优化条件的局部数学性质，对照测试负责检验循环识别器与生成的 C 代码。在 Clang `-O2` 的历史单仓微基准上，Accord 在 `Cells`（12,288 趟、30 轮交错）上跑出 **`40.05 ms` 对手写 C `40.36 ms`**，在 10.7 亿次受检整数更新上经由每轮处理 8 个元素的向量化循环跑到 **`98.95 ms`**（对照带溢出检查手写 C `218.41 ms`、无检查手写 C `120.86 ms`）。
 
 第 7 节会明确列出哪些部分已由 Lean 机器证明，哪些部分目前由对照测试和审计把关。
@@ -46,7 +46,7 @@ Accord 为此采取了四项设计。
 
 1. **保持核心精简。** 核心构造包括 `let`、`fn`、`struct`/`enum`、`interface`/`impl`、词法作用域、结构化控制流（`if`/`while`/`match`）与自动清理。
 2. **一次降级，共用三种视图。** 计算（**CIR**）、资源检查（**RIR**）和标量契约（**LIR**）共用[绑定、移交与清理决策](architecture/README.md)。资源检查由 `Accord/IR/Lower.lean`、`Accord/IR/Flow.lean` 与 `E` 共同完成。
-3. **在标准库里构建抽象。** 编译期 L2 函数支持 `quote`、反射、声明宏与模块宏。[标准库示例](../examples/README.md)包括 OOP 转发、契约宏、`std.experiments.runtime.counted` 和 `std.experiments.runtime.tracing`。`std.experiments.runtime.rc` 中的 `Rc T` 还依赖 `RcKey` 与 `pool_*` 原语。展开后的代码仍接受静态检查。
+3. **在标准库里构建抽象。** 编译期 L2 函数支持 `quote`、反射、声明宏与模块宏。[标准库示例](../examples/README.md)包括 OOP 转发、契约宏、`std.runtime.rc` 和 `std.runtime.tracing`。计数池存储 `i32` 载荷，通过 `parent!` 和 `Release` 将强句柄交还给发行池。展开后的代码仍接受静态检查。
 4. **用局部证明指导优化。** 后端根据静态分析或入口预检选择快速路径。增长循环的入口预检失败时，程序回退至原受检循环。
 
 ---
@@ -59,7 +59,7 @@ Accord 为此采取了四项设计。
 | --- | --- | --- |
 | **资源代数与证明** | `SHITalgebra/`（`SHITalgebra.lean`） | 独立的资源模型、检查器 `E`、代数性质、复杂度紧界与反例（`Core/`、`Derived/`、`Examples/`）。可单独 `import SHITalgebra` 使用。 |
 | **语言与编译器** | `Accord/`（`Accord.lean`、`Main.lean`） | 解析器/类型流/宏展开（`Frontend/`）、IR 与检查器（`IR/`）、参考解释器（`Interpreter/`）、源码到 `E` 的连接证明（`Proof/`）、局部优化引理（`Optimization/`）与 C11 后端（`Backend/C11/`）。 |
-| **标准库** | [`stdlib/`](../stdlib/README.md) | `collections.vec`、`memory.owned`、`experiments.runtime.counted`、`experiments.runtime.tracing`、`experiments.runtime.rc`、`numeric.math`、`numeric.float`、`platform.io`、`platform.process`、`concurrency.task`、`experiments.concurrency.par`、`lang.oop`、`lang.di`、`experiments.lang.lift`、`forbidden.gc` 与平台宿主代码。 |
+| **标准库** | [`stdlib/`](../stdlib/README.md) | `collections.vec`、`memory.owned`、`runtime.rc`、`runtime.tracing`、`runtime.identity`、`numeric.math`、`numeric.float`、`platform.io`、`platform.process`、`concurrency.task`、`experiments.concurrency.par`、`lang.oop`、`lang.di`、`experiments.lang.lift`、`forbidden.gc` 与平台宿主代码。 |
 | **示例与测试** | `examples/`、`Tests/` | 可运行的正反 `.ac` 示例、Lean 回归集（`Tests.lean`）与单项检验脚本（`Tests/Checks/`）。 |
 | **基准与原始数据** | `bench/`、`bench/results/` | 单仓检查器与原生 C11 基准脚本，以及留存的原始 CSV 计时表。 |
 

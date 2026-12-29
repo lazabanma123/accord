@@ -1,12 +1,9 @@
-import std.experiments.runtime.rc;
+import std.runtime.rc;
 
 fn main = () -> i32 {
-    let made = rc.try_new i32 42;
-    match made {
-        Ok a => {
-            let moved = a;
-            return rc.get a;
-        }
-        Err _ => { return -1; }
-    }
+    let serial = 0;
+    let pool = rc_runtime serial;
+    let first = rc_new pool 42;
+    let moved = first;
+    rc_count pool first
 }

@@ -481,9 +481,6 @@ private def storage (op : StorageOp) (immediateStore : Bool) : Emit Unit := do
     let x ← value
     snapshot s!"ac_initialize({← value}, {x}, UINT64_C({size}), UINT64_C({alignment}))"
   | .child x parent => line s!"if (!r{x} || !r{parent}) ac_fail(\"ARENA\");"
-  | .rcStart limit => snapshot s!"ac_rc_start({← value}, UINT64_C({limit}))"
-  | .rcGet => snapshot s!"ac_rc_get({← value})"
-  | .rcCount => snapshot s!"ac_rc_count({← value})"
   -- 模型堆只能保存 Nat。原生单元直接保存已检查的不可变记录。
   | .packValue .. | .unpackValue .. => pure ()
 
@@ -624,28 +621,21 @@ private def ops (ps : Array Procedure) (p : Procedure) (xs : List Op) (exiting :
     | .mem (.create 0 ..) _ => discard value
     | .mem (.free 0) _ => pure ()
     | .mem (.create x ..) _ | .fresh x .. | .acquire x .. => create p x
-    | .duplicate src x _ _ _ retain =>
-      if retain then requireGeneral
-      store p x true (if general then s!"ac_duplicate(r{src}, {if retain then 1 else 0})"
-        else s!"ac_new(*r{src})")
+    | .duplicate src x _ _ _ =>
+      store p x true (if general then s!"ac_duplicate(r{src})" else s!"ac_new(*r{src})")
     | .mem (.move x y) _ => store p y true s!"r{x}"
     | .mem (.read x) _ =>
       if let some (k, layout) := BufferAccess.fuse x rest then
         -- get/set 只访问元素，不动缓冲区头部。保留读、写原有的失败顺序。
         requireGeneral
-        let variant := (← get).variant
-        let cached := variant != .ordinary
-        unless cached do line s!"if (!r{x}) ac_fail(\"RESOURCE\");"
+        if (← get).variant == .ordinary then line s!"if (!r{x}) ac_fail(\"RESOURCE\");"
         elements p k layout
-        if BufferAccess.writes k && variant != .bounded then
-          let rc := if cached then "view.rc" else s!"ac_rc_key(r{x}->value)"
-          line s!"if ({rc}) ac_fail(\"RESOURCE\");"
         skip := 2
       else snapshot (if general then s!"ac_read(r{x})" else s!"*r{x}")
     | .mem (.write x _) _ =>
       let v ← value
       line (if general then s!"ac_write(r{x}, {v});" else s!"*r{x} = {v};")
-    | .mem (.free x) _ | .retire x _ => line s!"ac_free(r{x});"
+    | .mem (.free x) _ => line s!"ac_free(r{x});"
     | .host spec (some id) =>
       if (← taskOp? spec) == some .wait then
         requireGeneral

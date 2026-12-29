@@ -75,7 +75,7 @@ def Context.freeSlot (c : Context) : Nat := c.state.freeSlot
 private def respects (params : List Passing) (readonly : List Nat) (op : Op) : Bool :=
   let writable := fun id => id == 0 || (params[id-1]? != some .shared && !readonly.contains id)
   match op with
-  | .retire x _ | .mem (.write x _) _ | .mem (.free x) _ | .mem (.move x _) _ | .set x => writable x
+  | .mem (.write x _) _ | .mem (.free x) _ | .mem (.move x _) _ | .set x => writable x
   | .elements (.append _ x ty) _ => !ty.resource || writable x
   | .seal _ fields => fields.all fun (x,ty) => !ty.resource || writable x
   | .openCell id _ => writable id
@@ -86,7 +86,6 @@ private def respects (params : List Passing) (readonly : List Nat) (op : Op) : B
 private def release (c : Context) (ty : Ty) (id : Nat) (label : String) : List Op :=
   let free := Op.mem (.free id) label
   match ty with
-  | .ticket => [.retire id label]
   | .handle _ close => (c.closers.lookup close).toList.map (fun s => .host s (some id)) ++ [free]
   | _ => [free]
 
@@ -234,7 +233,6 @@ partial def checkPlain (m : Module) (t : Token) (ty : Ty) : Check Unit := do
     let _ ← Expand.inlineNames m t ty
     throw (t.error s!"COPY: {ty} 尚不支持 Copy")
   | .handle .. => throw (t.error "COPY: 外部句柄含唯一所有权")
-  | .ticket => throw (t.error "COPY: Rc 句柄不能隐式复制")
   | .storage => throw (t.error "COPY: Buffer 含唯一所有权")
   | .cell _ => throw (t.error "COPY: Owned 含唯一所有权")
   | .arrow args result =>
@@ -499,14 +497,6 @@ mutual
             let (actual,write) ← scalar fs c item (some (.integer k))
             requireTy t (.integer k) actual
             return (ty,load ++ atOps ++ write ++ [.storage .arraySet])
-          if ["#pool_get","#pool_count"].contains t.text then
-            let [.var x] := args.toList | throw (t.error "RC: 需要句柄")
-            let b ← c.lookup x
-            requireTy x .ticket b.ty
-            let some ty := expected | throw (t.error "RC: 缺少标量类型")
-            unless (ty.byteWidth? fs.target).isSome do throw (t.error "RC_TYPE: 需要标量")
-            let op := if t.text == "#pool_get" then StorageOp.rcGet else .rcCount
-            return (ty,[.mem (.read b.id) b.label,.storage op])
           if ["value_size","value_align"].contains t.text then
             let [.var x] := args.toList | throw (t.error "TYPE: 需要已绑定的值")
             let b ← c.lookup x
@@ -630,15 +620,6 @@ private def prepare (fs : Module) (c : Context) (expected : Option Ty) (e : Expr
     let l ← cellLayout fs t ty
     return {ty := .cell ty, ops := ops ++ packOps l}
   | .call t #[.var x, value] =>
-    if t.text == "#pool_start" then
-      let block ← c.lookup x
-      requireTy x .storage block.ty
-      let (ty,ops) ← scalar fs c value
-      let some w := ty.byteWidth? fs.target | throw (t.error "RC_TYPE: 需要标量")
-      let limit := (fs.target.range .usize).hi.toNat
-      return {ty := .ticket, source := some (block.id,x)
-              ops := [.mem (.read block.id) block.label] ++ ops ++
-                [.storage (.initialize block.id w w), .storage (.rcStart limit), .mem (.write block.id 0) block.label]}
     if t.text == "init_buffer" && primitiveCall fs c t then
       unless value matches .var .. | .num .. | .real .. | .bool .. do throw (t.error "TYPE: 初值请先单独绑定")
       let block ← c.lookup x
@@ -738,7 +719,7 @@ private def declareValue (fs : Module) (c : Context) (t : Token) (ann : Option T
     -- 枚举克隆只复制激活的叶子。其余位置只保留相同的投影形状。
     if let .clone x := rhs then
       let b ← expectOwner c x
-      return (out,[.duplicate b.id id c.freeSlot b.label (ctx.label id) (b.ty == .ticket)])
+      return (out,[.duplicate b.id id c.freeSlot b.label (ctx.label id)])
     return (out,p.ops ++ [op])
   return (ctx,p.ops ++ [.set id])
 
@@ -769,7 +750,6 @@ private def replaceValue (fs : Module) (c : Context) (target : Token) (rhs : Exp
   let b ← c.lookup target
   let p ← prepare fs c (some b.ty) rhs
   requireTy target b.ty p.ty
-  if b.ty == .ticket && (rhs matches .clone ..) then throw (target.error "RC: 请先绑定克隆的句柄")
   let consumed := p.source.any (·.1 == b.id)
   if consumed && keep.isSome then
     throw (target.error "MOVED: replace 不能同时交还和消费同一所有者")

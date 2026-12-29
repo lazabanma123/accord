@@ -41,7 +41,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 运行时原型
 
-[共享头](runtimes/default.ach)导入 [std.experiments.runtime.counted](../stdlib/experiments/runtime/counted.ac) 和 [std.experiments.runtime.tracing](../stdlib/experiments/runtime/tracing.ac)。[Rc](runtimes/rc.ac)、[GC](runtimes/gc.ac) 和[两池共存](runtimes/mixed.ac)在解释和原生执行中都返回 42。Rc 可显式归还或随作用域自动归还，GC 需要指定根与清扫时机。
+[共享头](runtimes/default.ach)导入 [std.runtime.rc](../stdlib/runtime/rc.ac) 和 [std.runtime.tracing](../stdlib/runtime/tracing.ac)。[Rc](runtimes/rc.ac)、[GC](runtimes/gc.ac) 和[两池共存](runtimes/mixed.ac)在解释和原生执行中都返回 42。Rc 可显式归还或随作用域自动归还，GC 需要指定根与清扫时机。
 
 - [自动归还](counted-scope.ac)检查错池拒收、忽略增持结果和最后一份离开作用域后的弱句柄失效。
 - [弱句柄](counted-weak.ac)在临时增持后检查计数恢复，归还给错误的池会拿回原句柄。
@@ -56,7 +56,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 共享句柄
 
-- [克隆句柄先退出](rc.ac)和[原句柄先退出](rc-return.ac)在 `--heap-limit 1` 下都返回 42。用 `--trace` 观察每个对象只出现一次 `Rc reclaim`。
+- [新增的份额先退出](rc.ac)和[原件先退出](rc-return.ac)在 `--heap-limit 2` 下都返回 42。用 `--trace` 观察两次 `Call rc_settle` 和一次 `F value`。
 - [使用已移交的原名](invalid/rc-moved.ac)和[提取内部凭证](invalid/rc-private.ac)应在 `--check` 时被拒绝。
 
 ## 本地模块

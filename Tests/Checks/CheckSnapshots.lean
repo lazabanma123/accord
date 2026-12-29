@@ -72,7 +72,7 @@ static ac_value snapshot(ac_cell *p, size_t n) {
     probing = 1;
     ac_value value = ac_element(p, ac_num(0, 0), 1, 1);
     probing = 0;
-    if (value.record || (value.small_count & 7u) != n || ac_rc_key(value) ||
+    if (value.record || (value.small_count & 7u) != n ||
         ac_plain_number(value)) ac_fail("SNAPSHOT");
     return value;
 }
@@ -140,9 +140,8 @@ int main(int argc, char **argv) {
     narrow[4] = ac_num(0, 0);
     narrow[4].alignment = 8;
     fallback(p, ac_pack(5, narrow));
-    struct ac_rc owner = {0};
     narrow[4] = ac_num(0, 0);
-    narrow[4].rc = &owner;
+    narrow[4].cursor = 1;
     fallback(p, ac_pack(5, narrow));
     narrow[4] = ac_num(UINT64_MAX, 0);
     narrow[0] = ac_num(UINT64_C(0x8000000000000000), 1);

@@ -19,7 +19,7 @@ typedef struct {
     int neg;
     uint64_t alignment, cursor;
     struct ac_record *record;
-    struct ac_rc *rc;
+    void *reserved;
 } previous_value;
 _Static_assert(sizeof(ac_value) <= sizeof(previous_value), "value grew");
 
@@ -34,7 +34,7 @@ int main(void) {
         ac_peek(pair, 1).alignment != 8) ac_fail("LAYOUT");
     ac_value four = ac_pack(4, (ac_value[]){zero, zero, zero, ac_num(UINT64_MAX, 1)});
     ac_value last = ac_peek(four, 3);
-    if (four.record || ac_rc_key(four) || !last.neg || last.bits != UINT64_MAX) ac_fail("FOUR");
+    if (four.record || four.small_count != 4 || !last.neg || last.bits != UINT64_MAX) ac_fail("FOUR");
     ac_value large = ac_pack(5, (ac_value[]){zero, zero, zero, ac_num(42, 0), zero});
     if (!large.record) ac_fail("FIVE");
     ac_value outer = ac_pack(3, (ac_value[]){one, pair, large});

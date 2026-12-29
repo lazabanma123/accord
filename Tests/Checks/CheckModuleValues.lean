@@ -89,8 +89,17 @@ private def positive (file : FilePath) : IO Unit := do
     }"
   accept file "局部名字不能捕获标准库目标" "fn fake = n: i32 -> i32 { 7 }
     fn main = () -> i32 {
-      let r = import! std.experiments.runtime.runtime; let runtime_id = fake;
+      let r = import! std.runtime.identity; let runtime_id = fake;
       let n = 41; r.runtime_id n }"
+  accept file "标准库根按目录选择计数池" "let lib = import! std;
+    let rc = lib.runtime.rc;
+    fn main = () -> i32 {
+        let serial = 0;
+        let pool = rc.rc_runtime serial;
+        let h = rc.rc_new pool 42;
+        let got = rc.rc_read pool h;
+        match got { None => { return -1; } Some n => { return n; } }
+    }"
   accept file "局部函数变量可以遮蔽模板" "fn pick = m: Module -> i32 { 0 }
     fn id = n: i32 -> i32 { n } fn main = () -> i32 { let pick = id; pick 42 }"
   accept file "类型别名和枚举" "let d = import! data; let T = d.Point;
@@ -137,6 +146,10 @@ private def hierarchy (dir : FilePath) : IO Unit := do
         }
     }"
   let entry := "fn main = () -> i32 { 42 }"
+  for former in ["rc","counted","runtime","tracing"] do
+    let old := "std.experiments.runtime." ++ former
+    for header in ["import " ++ old ++ ";", "let m = import! " ++ old ++ ";"] do
+      reject file old (header ++ entry) "IMPORT"
   for bad in ["import std.vec;", "let v = import! std.vec;",
               "let s = import! std; let v = s.vec;", "import std.memory.vec;",
               "import std.collections;", "import std.collections.vec; import std.collections.vec;",

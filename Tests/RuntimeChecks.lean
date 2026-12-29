@@ -5,7 +5,7 @@ namespace RuntimeChecks
 open Accord
 
 -- 只依赖默认检查与解释入口。用正面清单检查所有过程（含未走到的分支）。
--- 不能靠 std.experiments.runtime.rc、宿主、任务、向量或额外存储操作绕过本实验。
+-- 不能依赖宿主、任务、向量或额外存储操作绕过本实验。
 def primitiveOnly (ps : Array Procedure) : Bool :=
   ps.all fun p => p.code.allOps fun op =>
     match op with

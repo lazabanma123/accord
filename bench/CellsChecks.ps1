@@ -65,8 +65,7 @@ function Add-CellsGuard([string]$Source) {
     $test = @'
     if (r3 && r3->items && r3->capacity >= r3->length && !v5.neg && v5.bits >= 1024 && r3->length >= 1024 &&
         !r3->value.cursor && r3->value.alignment >= 8 &&
-        r3->length <= r3->value.bits / 32 && r3->dense_stride == 32 &&
-        !ac_rc_key(r3->value)) {
+        r3->length <= r3->value.bits / 32 && r3->dense_stride == 32) {
     unsigned char *rows = (unsigned char *)r3->items;
 '@
     $fast = Edit-CellsSource $loop '            ac_fn5(r3, t30, t31, ac_scratch);' @'

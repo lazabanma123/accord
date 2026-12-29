@@ -18,8 +18,7 @@ private def inspect (w : Work) : Op → Work
   | .host spec _ => {w with hosts := spec :: w.hosts}
   | .function n | .worker _ n => {w with todo := n :: w.todo}
   | .invoke t .. => {w with todo := t.text :: w.todo}
-  -- 复制 Rc 凭证仅增加计数，不申请一份新载荷。
-  | .fresh .. | .duplicate _ _ _ _ _ false | .available => {w with alloc := true}
+  | .fresh .. | .duplicate .. | .available => {w with alloc := true}
   | _ => w
 
 private def scan (w : Work) : Code → Work

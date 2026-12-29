@@ -31,7 +31,7 @@ private def visitOp {m : Type → Type} [Monad m] (v : Nat → m Nat) (op : Op) 
   | .host .. | .acquire .. | .push .. | .binary .. | .floating .. | .convert .. | .function ..
   | .worker .. | .launch .. | .inactive .. | .apply .. | .port .. | .pack .. | .field ..
   | .drop | .available | .storage .. | .ret | .mem .. | .vacant .. | .fresh ..
-  | .retire .. | .duplicate .. => return op
+  | .duplicate .. => return op
 
 -- 同一条指令的输入、输出同时占位。将循环整体视作一个点，覆盖全部回边。
 private def visit {m : Type → Type} [Monad m] (v : Nat → m Nat) (advance : m Unit) :
