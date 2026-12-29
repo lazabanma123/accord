@@ -2,8 +2,8 @@
 
 **Static Resource Safety, Library-Level Paradigms, and Proof-Guided C11 Optimization**
 
-**Version:** 0.1.0 (Initial Public Archival Snapshot)\
-**Date:** 2026-12-29\
+**First public archive:** 0.1.0 (2026-12-29)\
+**Example syntax:** Accord v2 at `9b7d30e` (2026-12-30)\
 **Author:** lazabanma\
 **Assisted by:** Gemini Neon, GPT Astra\
 **License:** BSD-3-Clause ([LICENSE](../LICENSE))\
@@ -16,18 +16,24 @@
 **Accord v2** is an experimental systems programming language implemented in Lean 4 (`v4.36.0`). The compiler checks ownership before execution and inserts cleanup at scope exits. A move invalidates the old binding. The checker rejects later uses of that binding even in unreachable branches, but permits a fresh binding with the same name. Supported programs can run in the Lean reference interpreter or be translated to C11 and compiled with Clang. Section 4 describes how each path handles external calls.
 
 ```accord
+fn add = x: i32 -> y: i32 -> i32 {
+    x + y
+}
+
 fn main = () -> i32 {
-    let a = heap.new 7;
-    let b = a;         // ownership moves from a to b; old binding a is invalid
-    b.write 42;
-    b.read ()          // returns 42; b is freed automatically on exit
+    let a = heap.new(7);
+    let b = a;
+    b.write(add(b.read(), 35));
+    b.read()
 }
 ```
+
+In [move.ac](../examples/move.ac), `let b = a` transfers ownership of the same allocation to `b`. The nested call reads 7, adds 35, and writes 42 back. The final `b.read()` returns 42 before scope exit releases the allocation. The [negative example](../examples/invalid/moved.ac) contains a read of `a` inside `if false`. The checker rejects it with `MOVED`.
 
 Three ideas define this release:
 
 1. **A Lean-verified resource model (`SHITalgebra`).** The core resource model lives in a standalone Lean 4 library—**SHITalgebra** (*Scoped Handoff and Invariant Transformation Algebra*)—spanning **260 modules** and **8,923 theorem declarations** (including Lean-generated entries) with **zero `sorryAx`** and only Lean's three standard axioms. It proves prefix resource safety and exit closure for the `E` model, rule irredundance in the fixed whole-slot straight-line model, an exact worst-case lookup bound ($\Theta(m^2)$) for the unindexed functional name environment, and exact output equality (`lower_eq`) for an indexed checker that runs **19.1× faster** on long move chains (`n = 256`).
-2. **A small core language with library-level paradigms and runtimes.** Accord keeps a minimal static core and implements OOP forwarding (`std.lang.oop`), contract macros (emitting conditions checked by LIR), reference-counted pools (`std.runtime.rc`), tracing GC (`std.runtime.tracing`), and a restricted module-level `i32` GC rewrite (`std.forbidden.gc` / `summon_garbage_collector!`, which collects once with the returned value as root) in `stdlib/`. Expanded code still goes through the same static checker.
+2. **A small core language with library-level paradigms and runtimes.** Accord keeps a minimal static core and implements OOP forwarding (`std.lang.oop`), contract macros (emitting conditions checked by LIR), reference-counted pools (`std.runtime.rc`), tracing GC (`std.runtime.tracing`), and a restricted module-level `i32` GC rewrite (`std.forbidden.gc` / [`summon_garbage_collector!()`](../examples/godhood.ac), which collects once with the returned value as root) in `stdlib/`. Expanded code still goes through the same static checker.
 3. **Proof-guided C11 optimizations without relaxing language semantics.** Lean proves local properties of the optimizations under explicit assumptions, while differential tests exercise the loop recognizers and generated C. Under Clang `-O2` on archived self-contained microbenchmarks, Accord reaches **`40.05 ms` vs. `40.36 ms`** for hand-written C on `Cells` (12,288 passes, 30 interleaved rounds) and **`98.95 ms`** on 1.07 billion checked integer updates by processing eight elements per vectorized loop iteration (vs. `218.41 ms` for overflow-checked C and `120.86 ms` for unchecked C).
 
 Section 7 states clearly what Lean proves today and what is checked by differential tests and auditing instead.
@@ -46,7 +52,7 @@ Accord addresses these trade-offs in four ways.
 
 1. **Keep the core small.** Core constructs include `let`, `fn`, `struct`/`enum`, `interface`/`impl`, lexical scopes, structured control flow (`if`/`while`/`match`), and automatic cleanup.
 2. **Share one lowering pass.** Computation (**CIR**), resource checking (**RIR**), and scalar contracts (**LIR**) use [the same binding, transfer, and cleanup decisions](architecture/README.md). Resource checks involve `Accord/IR/Lower.lean`, `Accord/IR/Flow.lean`, and `E`.
-3. **Build abstractions in `stdlib/`.** Compile-time L2 functions support quotation, reflection, and declaration and module macros. [Library examples](../examples/README.md) include OOP delegation, contract macros, `std.runtime.rc`, and `std.runtime.tracing`. The reference-counted pool stores `i32` payloads. It uses `parent!` and `Release` to return strong handles to their issuing pool. Expanded code undergoes static checking.
+3. **Build abstractions in `stdlib/`.** Compile-time L2 functions support quotation, reflection, and declaration and module macros. [Library examples](../examples/README.md) include OOP delegation, contract macros, `std.runtime.rc`, and `std.runtime.tracing`. The reference-counted pool stores `i32` payloads. In [the handle-return example](../examples/rc-return.ac), `Option(Strong) parent!(pool)` identifies the issuing pool for a returned strong handle. At scope exit, the [implementation of `Release` for `Strong`](../stdlib/runtime/rc.ac) returns the handle to that pool. Expanded code undergoes static checking.
 4. **Use local proofs to guide optimization.** The backend selects fast paths based on static analysis or entry guards. If the guard for a growth loop fails, the program runs the original checked loop.
 
 ---
@@ -183,7 +189,7 @@ lake build
 lake build accord checkBench checkNames
 lake env lean docs/theory/reference/AuditAxioms.lean
 lake env lean docs/theory/reference/Replay.lean
-lake exe accord --trace examples/move.ac
+lake exe accord --trace examples/move.ac             # returns 42 and releases one allocation
 lake exe accord --check examples/invalid/moved.ac    # fails as expected with MOVED
 ```
 
@@ -208,7 +214,9 @@ if ($LASTEXITCODE) { throw 'IntegerScan failed' }
 `bench/Run.ps1` runs `godhood`, short `Cells`, and `Cells.c`. Passing `$cli` for both `-Before` and `-After` checks current correctness and checksums (`783446508` for short `Cells`, `579154054` for long `Cells`, and `1075837952` for long `IntegerScan`).
 
 ### 3. Recomputing Historical Comparisons
-Historical CSV files in `bench/results/` can be re-aggregated directly from this repository. Re-measuring historical before/after speedups requires building the older compiler revisions separately (not included in this clean archival snapshot), and replaying the larger multi-file apps requires external project sources documented in [bench/README.md](../bench/README.md).
+The archived CSV files in `bench/results/` suffice to recompute the medians. To repeat the measurements, obtain the historical compiler revisions separately and use the source files, standard library, and scripts for each revision. The [benchmark guide](../bench/README.md) lists the external applications needed for the larger workloads.
+
+To test an older project with the current compiler, update a copy of its `.ac` and `.ach` files to the [parenthesized call syntax](language/README.md#参数组与调用) and current import paths. Keep the originals for historical runs. Their checksums apply only to the unmodified files.
 
 ---
 
