@@ -1,0 +1,8 @@
+fn main = () -> i32 {
+    let a = heap.new 7;
+    let b = a;
+    if false {
+        return a.read ();
+    }
+    b.read ()
+}

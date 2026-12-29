@@ -1,0 +1,20 @@
+fn play = x: Owned i32 -> k: i32 -> i32 { (x.read ()) * k }
+fn step = x: mut Owned i32 -> k: i32 -> i32 {
+    x.write ((x.read ()) + k);
+    x.read ()
+}
+fn take = x: Owned i32 -> k: i32 -> i32 {
+    let y = x;
+    (y.read ()) * k
+}
+
+fn twice = f: (i32 -> i32) -> x: i32 -> i32 { f (f x) }
+
+fn main = () -> i32 {
+    let a = heap.new 7;
+    {
+        let f = step a;
+        let r = twice f 2;
+    }
+    a.read ()
+}

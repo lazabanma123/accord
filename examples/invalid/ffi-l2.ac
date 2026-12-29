@@ -1,0 +1,7 @@
+extern "C" fn read_input: () -> i32 with IO mock const 42;
+fn size = () -> i32 { read_input () }
+fn main = () -> i32 {
+    let n = size ();
+    let A = Array i32 n;
+    array_len A
+}

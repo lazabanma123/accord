@@ -1,0 +1,19 @@
+interface Eq { fn equal: Self -> Self -> Bool; }
+
+impl Eq for i8 { fn equal = a: i8 -> b: i8 -> Bool { a == b } }
+impl Eq for i16 { fn equal = a: i16 -> b: i16 -> Bool { a == b } }
+impl Eq for i32 { fn equal = a: i32 -> b: i32 -> Bool { a == b } }
+impl Eq for i64 { fn equal = a: i64 -> b: i64 -> Bool { a == b } }
+impl Eq for u8 { fn equal = a: u8 -> b: u8 -> Bool { a == b } }
+impl Eq for u16 { fn equal = a: u16 -> b: u16 -> Bool { a == b } }
+impl Eq for u32 { fn equal = a: u32 -> b: u32 -> Bool { a == b } }
+impl Eq for u64 { fn equal = a: u64 -> b: u64 -> Bool { a == b } }
+impl Eq for usize { fn equal = a: usize -> b: usize -> Bool { a == b } }
+
+impl Eq for Bool {
+    fn equal = a: Bool -> b: Bool -> Bool {
+        if a { return b; }
+        if b { return false; }
+        true
+    }
+}

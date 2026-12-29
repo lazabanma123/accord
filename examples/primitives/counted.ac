@@ -1,0 +1,97 @@
+import std.option;
+
+// 单槽实验。所有操作显式传入同一个池，调用方配对领取和归还。
+struct Pool { data: Option (Owned i32), epoch: i32, count: i32 }
+struct Strong { epoch: i32 }
+struct Weak { epoch: i32 }
+
+fn start = p: mut Pool -> value: i32 -> Option Strong {
+    if p.count != 0 { return None; }
+    if p.epoch == 2147483647 { return None; }
+    let x = heap.new value;
+    p.data = Some x;
+    p.epoch = p.epoch + 1;
+    p.count = 1;
+    let h = Strong p.epoch;
+    Some h
+}
+
+fn retain = p: mut Pool -> epoch: i32 -> Option Strong {
+    if epoch != p.epoch { return None; }
+    if p.count == 0 { return None; }
+    if p.count == 2147483647 { return None; }
+    p.count = p.count + 1;
+    let h = Strong epoch;
+    Some h
+}
+
+fn release_one = p: mut Pool -> h: Strong -> Bool {
+    if h.epoch != p.epoch { return false; }
+    if p.count == 0 { return false; }
+    p.count = p.count - 1;
+    if p.count == 0 { p.data = None; }
+    true
+}
+
+fn read_data = v: ref Option (Owned i32) -> Option i32 {
+    match v { Some x => { return Some (x.read ()); } None => { return None; } }
+}
+
+fn get = p: ref Pool -> h: ref Strong -> Option i32 {
+    if p.epoch != h.epoch { return None; }
+    read_data p.data
+}
+
+fn duplicate = p: mut Pool -> h: ref Strong -> Option Strong { retain p h.epoch }
+fn upgrade = p: mut Pool -> h: ref Weak -> Option Strong { retain p h.epoch }
+
+// 先归还原句柄，副本跨调用继续存活。
+fn keep = p: mut Pool -> first: Strong -> Option Strong {
+    let copy = duplicate p first;
+    if p.count != 2 { return None; }
+    if release_one p first { return copy; }
+    None
+}
+
+fn run = p: mut Pool -> a: Strong -> i32 {
+    let answer = 0;
+    let weak = Weak a.epoch;
+    let copy = keep p a;
+    match copy {
+        Some b => {
+            if p.count != 1 { return -2; }
+            let observed = get p b;
+            match observed { Some n => { answer = n; } None => { return -4; } }
+            let upgraded = upgrade p weak;
+            match upgraded {
+                Some c => {
+                    if p.count != 2 { return -5; }
+                    if release_one p c { } else { return -6; }
+                }
+                None => { return -7; }
+            }
+            if p.count != 1 { return -8; }
+            if release_one p b { } else { return -9; }
+        }
+        None => { return -10; }
+    }
+    if p.count != 0 { return -11; }
+    let expired = upgrade p weak;
+    match expired { Some _ => { return -12; } None => {} }
+    let fresh = start p 7;
+    match fresh {
+        Some h => {
+            let stale = upgrade p weak;
+            match stale { Some _ => { return -13; } None => {} }
+            if release_one p h { return answer; }
+            return -14;
+        }
+        None => { return -15; }
+    }
+}
+
+fn main = () -> i32 {
+    let p = Pool None 0 0;
+    let first = start p 42;
+    match first { Some a => { return run p a; } None => { return -1; } }
+}

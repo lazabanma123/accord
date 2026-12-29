@@ -1,0 +1,11 @@
+import std.contract;
+struct Pair T { left: T, right: T }
+impl Copy for Pair T restrict! Copy T {}
+
+fn duplicate = x: T -> T restrict! Copy T { x }
+
+fn main = () -> i32 {
+    let p: Pair (Owned i32) = Pair (heap.new 1) (heap.new 2);
+    let q = duplicate p;
+    0
+}

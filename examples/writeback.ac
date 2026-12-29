@@ -1,0 +1,18 @@
+fn twice = y: mut Owned i32 -> () {
+    let n = y.read ();
+    y.write (add n n);
+    ()
+}
+
+fn update = x: mut Owned i32 -> i32 {
+    x.write 42;
+    twice x;
+    x.read ()
+}
+
+fn main = () -> i32 {
+    let a = heap.new 34;
+    let n = update a;
+    if n == 84 { return a.read (); }
+    0
+}

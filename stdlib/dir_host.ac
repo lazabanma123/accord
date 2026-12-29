@@ -1,0 +1,10 @@
+// 先追加 UTF-8 路径，再选择创建单层目录或打开一次枚举。失败后只能清理。
+extern "C" capability struct DirCursor { release dir_close; }
+extern "C" fn dir_cursor: () -> DirCursor with IO;
+extern "C" fn dir_push: (writeback DirCursor, u8) -> i32 with IO;
+extern "C" fn dir_start: (writeback DirCursor) -> i32 with IO;
+extern "C" fn dir_mkdir: (writeback DirCursor) -> i32 with IO;
+extern "C" fn dir_close: (move DirCursor) -> () with IO;
+// advance 返回 1 文件、2 目录、0 已结束、-1 错误。byte 在名称末尾返回 -1。
+extern "C" fn dir_advance: (writeback DirCursor) -> i32 with IO;
+extern "C" fn dir_byte: (shared DirCursor, usize) -> i32 with IO;

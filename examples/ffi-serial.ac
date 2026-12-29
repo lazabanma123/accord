@@ -1,0 +1,10 @@
+extern "C" fn twice: ((i32 -> i32), i32) -> i32 with Audio mock serial;
+fn step = h: mut Owned i32 -> x: i32 -> i32 {
+    h.write (add (h.read ()) 1);
+    add (h.read ()) x
+}
+fn main = () -> i32 {
+    let h = heap.new 0;
+    let f = step h;
+    twice f 39
+}

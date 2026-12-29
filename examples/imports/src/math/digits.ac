@@ -1,0 +1,7 @@
+fn tens = high: i32 -> i32 {
+    high * 10
+}
+
+pub fn combine = (high: i32, low: i32) -> i32 {
+    (tens high) + low
+}

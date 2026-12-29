@@ -1,0 +1,9 @@
+import std.lang.java;
+
+enter_java_godhood!;
+
+fn increment = x: i32 -> i32 { add x 1 }
+fn program = () -> i32 {
+    let start = 40;
+    increment (increment start)
+}

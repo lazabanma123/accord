@@ -1,0 +1,11 @@
+import std.contract;
+
+pub fn checked_id = x: T -> T
+    restrict! Copy T
+    requires! (x > 0)
+    ensures! (out == old(x))
+{
+    x
+}
+
+fn main = () -> i32 { checked_id 0 }

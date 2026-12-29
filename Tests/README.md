@@ -1,0 +1,26 @@
+# 验证 Accord
+
+从仓库根目录执行。`lake build` 会检查 [SHITalgebra 的回归](../Tests.lean)、[解释器与生成器的断言](Interpreter.lean)以及两个库的 Lean 模块。原生对照需要单独运行。
+
+```sh
+lake build
+lake build accord
+lake exe accord --check examples/move.ac
+lake exe accord --check examples/invalid/moved.ac
+```
+
+最后一条应以非零状态退出，并报告 `MOVED`。它在不可达分支中读取移交后的旧名，用来区分静态检查和单次解释。
+
+## 专项检查
+
+在 Windows x64 上，涉及 Clang 的命令请在安装了 C++ 工具和 Windows SDK 的 x64 Developer PowerShell 中运行。
+
+| 要验证的行为 | 命令 |
+| --- | --- |
+| 最终过程与资源投影 | `lake env lean --run Tests/Checks/CheckProjection.lean` |
+| 解释结果、Clang 输出与资源清理 | `lake env lean --run Tests/Checks/CheckC11.lean` |
+| 外部调用和适配器记录 | `lake env lean --run Tests/Checks/CheckHost.lean` |
+| 循环计数器的溢出检查 | `lake env lean --run Tests/Checks/CheckCounter.lean` |
+| 数学模型的公理依赖和示例求值 | `lake env lean docs/theory/reference/Replay.lean` |
+
+[Checks](Checks/) 中的脚本按主题单独运行。部分平台、设备和外部项目测试需要额外参数或输入，见各脚本头部说明。用于测试的源码和宿主在 [fixtures](fixtures/)。实验计时另见[复现说明](../bench/README.md)。

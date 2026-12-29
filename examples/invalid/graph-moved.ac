@@ -1,0 +1,13 @@
+import std.graph;
+
+fn main = () -> i32 {
+    let made = graph.try_new 2;
+    match made {
+        Ok g => {
+            let other = g;
+            let missing = graph.get g (NodeId 0 1);
+            return 0;
+        }
+        Err _ => { return -1; }
+    }
+}

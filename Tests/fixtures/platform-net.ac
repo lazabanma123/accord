@@ -1,0 +1,80 @@
+import std.net;
+import std.process;
+
+fn retire = server: TcpListener -> () { () }
+
+// 先试一次自己连自己，验证动态端口、超时、写端关闭和对端 EOF。
+fn pair = () -> i32 {
+    let listener = net_listen ();
+    let port = net_port listener;
+    if port < 1 { return 10; }
+    let idle = net_accept listener 0;
+    if net_status idle != -2 { return 11; }
+    let invalid = net_connect 65536 1;
+    if net_status invalid != -3 { return 12; }
+    if net_write invalid 0 == 0 { return 13; }
+    let client = net_connect port 3000;
+    if net_status client != 0 { return 14; }
+    let peer = net_accept listener 3000;
+    if net_status peer != 0 { return 15; }
+    retire listener;
+    if net_read peer 0 != -2 { return 16; }
+    if net_write client 255 != 0 { return 17; }
+    if net_finish client != 0 { return 18; }
+    if net_write client 1 == 0 { return 19; }
+    if net_read peer 3000 != 255 { return 20; }
+    if net_read peer 3000 != -1 { return 21; }
+    if net_write peer 0 != 0 { return 22; }
+    if net_flush peer != 0 { return 23; }
+    if net_read client 3000 != 0 { return 24; }
+    0
+}
+
+// 标准错误每行一个动态端口，独立客户端收到后再连接。
+fn digits = n: i32 -> i32 {
+    if n >= 10 {
+        if digits (n / 10) != 0 { return 1; }
+    }
+    process_write 2 (48 + (n % 10))
+}
+
+fn publish = n: i32 -> i32 {
+    if n < 1 { return 1; }
+    if digits n != 0 { return 1; }
+    process_write 2 10
+}
+
+fn main = () -> i32 {
+    let checked = pair ();
+    if checked != 0 { return checked; }
+    let listener = net_listen ();
+    let udp = net_udp ();
+    if net_udp_receive udp 0 != -2 { return 25; }
+    if net_udp_reply udp == 0 { return 26; }
+    if publish (net_port listener) != 0 { return 27; }
+    if publish (net_udp_port udp) != 0 { return 28; }
+    let peer = net_accept listener 5000;
+    if net_status peer != 0 { return 29; }
+    if net_udp_receive udp 5000 != 1 { return 30; }
+    if net_udp_byte udp 0 != 63 { return 31; }
+    if net_udp_byte udp 1 != -1 { return 32; }
+    if net_udp_put udp 0 != 0 { return 33; }
+    if net_udp_put udp 255 != 0 { return 34; }
+    if net_udp_reply udp != 0 { return 35; }
+    if net_udp_reply udp == 0 { return 36; }
+    // 空数据报成功且不会暴露上次的内容。下次接收超时也必须废弃本次回复权。
+    if net_udp_receive udp 5000 != 0 { return 40; }
+    if net_udp_byte udp 0 != -1 { return 41; }
+    if net_udp_put udp 1 != 0 { return 42; }
+    if net_udp_receive udp 0 != -2 { return 43; }
+    if net_udp_reply udp == 0 { return 44; }
+    while true {
+        let value = net_read peer 3000;
+        if value == -1 { break; }
+        if value < 0 { return 37; }
+        let byte = as_overflow u8 value;
+        if net_write peer byte.value != 0 { return 38; }
+    }
+    if net_finish peer != 0 { return 39; }
+    0
+}

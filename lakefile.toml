@@ -1,0 +1,41 @@
+name = "shit_algebra"
+defaultTargets = ["SHITalgebra", "Accord"]
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4.git"
+rev = "fc4f59e577feb1a4956671bc04ac18aaaf8cd842" # v4.36.0
+
+[[lean_lib]]
+name = "SHITalgebra"
+globs = ["SHITalgebra", "SHITalgebra.+"]
+
+[[input_dir]]
+name = "stdlib"
+path = "stdlib"
+text = true
+
+[[input_dir]]
+name = "c11Runtime"
+path = "Accord/Backend/C11"
+text = true
+
+[[lean_lib]]
+name = "Accord"
+roots = ["Accord", "Tests", "Main"]
+# 默认检查模型、编译器与两组回归。原生对照脚本另行执行。
+globs = ["Accord", "Accord.+", "Tests", "Tests.Interpreter", "Main"]
+needs = ["stdlib", "c11Runtime"]
+
+# 按需原生编译检查器和基准，不改变默认验证目标。
+[[lean_exe]]
+name = "accord"
+root = "Main"
+
+[[lean_exe]]
+name = "checkBench"
+root = "bench.Check"
+
+[[lean_exe]]
+name = "checkNames"
+root = "bench.CheckNames"

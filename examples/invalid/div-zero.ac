@@ -1,0 +1,7 @@
+fn quotient = x: i32 -> y: i32 -> i32 {
+    x / y
+}
+
+fn main = () -> i32 {
+    quotient 1 0
+}

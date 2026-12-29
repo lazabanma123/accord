@@ -1,0 +1,30 @@
+import std.option;
+
+struct Node { value: i32, next: Option (Owned Node) }
+
+pub fn prepend = (head: Owned Node, value: i32) -> Owned Node {
+    let node = Node value (Some head);
+    heap.new node
+}
+
+fn sum = node: Owned Node -> i32 {
+    let Node value next = node;
+    match next {
+        Some tail => {
+            let rest = sum tail;
+            return add value rest;
+        }
+        None => { return value; }
+    }
+}
+
+fn main = () -> i32 {
+    let last = Node 7 None;
+    let head = heap.new last;
+    let i = 14;
+    while i < 28 {
+        head = prepend head i;
+        i = add i 7;
+    }
+    sum head
+}

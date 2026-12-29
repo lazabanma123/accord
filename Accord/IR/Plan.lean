@@ -1,0 +1,185 @@
+import Accord.Frontend.Modes
+import Accord.IR.Flow
+import SHITalgebra.Derived.Concurrency.TaskLoans
+
+/-! 同一棵控制流树供值执行、所有权投影与跨调用依赖检查使用。 -/
+namespace Accord
+open SHITalgebra
+abbrev Check := Except String
+
+inductive Binary where
+  | add | sub | mul | div | mod | eq | ne | lt | le | gt | ge
+  | wrappingAdd | saturatingAdd | addOverflow
+  | bitAnd | bitOr | bitXor | shl | shr
+  deriving Inhabited, BEq
+
+def Binary.parse : String → Option Binary
+  | "+" | "add" => some .add
+  | "-" | "sub" => some .sub
+  | "*" | "mul" => some .mul
+  | "/" | "div" => some .div
+  | "%" | "mod" => some .mod
+  | "==" | "eq" => some .eq
+  | "!=" | "ne" => some .ne
+  | "<" | "lt" => some .lt
+  | "<=" | "le" => some .le
+  | ">" | "gt" => some .gt
+  | ">=" | "ge" => some .ge
+  | "wrapping_add" => some .wrappingAdd
+  | "saturating_add" => some .saturatingAdd
+  | "add_overflow" => some .addOverflow
+  | "&" | "bit_and" => some .bitAnd
+  | "|" | "bit_or" => some .bitOr
+  | "^" | "bit_xor" => some .bitXor
+  | "<<" | "shl" => some .shl
+  | ">>" | "shr" => some .shr
+  | _ => none
+
+def Binary.comparison : Binary → Bool
+  | .eq | .ne | .lt | .le | .gt | .ge => true
+  | _ => false
+
+-- 浮点值在普通值槽里以 binary64 的位保存。位转换不改变值表示。
+inductive FloatOp where
+  | binary (op : Binary)
+  | ofInt | toInt | finite
+  deriving Inhabited
+
+def floatPrimitive : String → Option (Ty × Ty × Option FloatOp)
+  | "i64_to_f64" => some (.integer .i64,.f64,some .ofInt)
+  | "f64_to_i64" => some (.f64,.integer .i64,some .toInt)
+  | "f64_to_bits" => some (.f64,.integer .u64,none)
+  | "f64_from_bits" => some (.integer .u64,.f64,none)
+  | "f64_is_finite" => some (.f64,.bool,some .finite)
+  | _ => none
+
+-- 只有不携带子资源、引用或嵌套记录的元素可按值直接存储。
+structure Column where
+  offset : Nat
+  bytes : Nat
+  signed : Bool
+  deriving Inhabited
+
+inductive ElementRepr where
+  | slots
+  | scalar (signed : Bool)
+  | flat (columns : List Column)
+  deriving Inhabited
+
+-- 模型堆每槽只存一个 Nat。字段编码仅用于解释器回放，不表示真实 ABI。
+structure CellLayout where
+  size : Nat
+  alignment : Nat
+  fields : List (Nat × Bool) := []  -- 字段位宽和有符号性
+  elements : ElementRepr := .slots
+  deriving Inhabited
+
+-- 只记录元素交接。整块的读写和叶资源的移交端口仍走 E。
+inductive ElementOp where
+  | append (block item : Nat) (ty : Ty)
+  | take (block item : Nat) (ty : Ty)
+  | get (block item index : Nat)
+  | set (block index item : Nat)
+  | swapLast (block index : Nat)
+  | relocate (src dst : Nat)
+  deriving Inhabited
+
+inductive StorageOp where
+  | arrayRepeat (count width : Nat)
+  | arrayGet (signed : Bool)
+  | arraySet
+  | rcStart (limit : Nat) | rcGet | rcCount
+  | reserve
+  | child (owner parent : Nat)
+  | valid | request | size | alignment | byte | initialize (block size alignment : Nat)
+  | packValue (fields : List (Nat × Bool)) | unpackValue (fields : List (Nat × Bool))
+  deriving Inhabited
+
+/-- create/write 的载荷在执行时从值栈取得。投影只需要位置和访问方式。 -/
+inductive Op where
+  | host (spec : External) (live : Option Nat)
+  | acquire (owner slot : Nat) (label : String)
+  | push (n : Int)
+  | get (id : Nat)
+  | set (id : Nat)
+  | binary (t : Token) (op : Binary) (range : IntRange)
+  | floating (t : Token) (op : FloatOp)
+  | convert (range : IntRange)
+  | function (name : String)
+  | worker (site : Token) (name : String)
+  | launch (task : Nat) (input : Option Nat)
+  | inactive (ids : List Nat)
+  | apply (t : Token) (arity : Nat)
+  | invoke (t : Token) (args : List (Passing × Nat)) (target : Option Nat)
+      (outputs : Option (List (Nat × Ty)))
+  | seal (root : Nat) (fields : List (Nat × Ty))
+  | openCell (root : Nat) (fields : List (Nat × Ty))
+  | gather (fields : List (Nat × Ty))
+  | port (i : Owner.Instr)
+  | pack (count : Nat)
+  | field (index : Nat)
+  | drop
+  | available
+  | storage (op : StorageOp)
+  | elements (op : ElementOp) (layout : CellLayout)
+  | ret
+  | mem (i : Owner.Instr) (label : String)
+  | vacant (owner slot : Nat)
+  | fresh (owner slot : Nat) (label : String)
+  | retire (id : Nat) (label : String)
+  | duplicate (src owner slot : Nat) (fromLabel label : String) (retain : Bool)
+  deriving Inhabited
+
+abbrev Code := Control Op
+
+-- 执行和投影共用同一份实参。调用方只移交义务，实际释放由接收方负责。
+def Passing.effect : Passing × Nat → Option Owner.Instr
+  | (.shared, x) => some (.read x)
+  | (.owned, x) => some (.write x 0)
+  | (.taken, x) => some (.free x)
+  | (.value, _) | (.update, _) => none
+
+-- 一个计算操作可以要求多个有序动作。复制必须先读仍存活的源，才可创建目标。
+def Op.effects : Op → List Owner.Instr
+  | .retire x _ => [.free x]
+  | .mem i _ | .port i => [i]
+  | .acquire x slot _ | .vacant x slot | .fresh x slot _ => [.create x slot 0]
+  | .duplicate src x slot .. => [.read src, .create x slot 0]
+  | .invoke _ args .. => args.filterMap Passing.effect
+  | .host .. | .push .. | .get .. | .set .. | .binary .. | .floating .. | .convert .. | .function .. |
+    .worker .. | .launch .. | .inactive .. | .apply .. | .seal .. | .openCell .. |
+    .gather .. | .pack .. | .field .. | .drop | .available | .storage .. | .elements .. | .ret => []
+
+def Control.project : Code → Projection
+  | .block ops => .block (ops.flatMap Op.effects)
+  | .seq a b => .seq a.project b.project
+  | .branch a b => .branch a.project b.project
+  | .loop t b => .loop (t.flatMap Op.effects) b.project
+  | .exit dest => .exit dest
+
+-- 对降级后的真实操作再次检查形参权限，避免单靠源码扫描判定能否传入别名。
+def Control.allOps (ok : Op → Bool) : Code → Bool
+  | .block ops => ops.all ok
+  | .seq a b | .branch a b => a.allOps ok && b.allOps ok
+  | .loop test b => test.all ok && b.allOps ok
+  | .exit _ => true
+
+-- 值表示提示只用于 C 代码生成。未知编号一律可能持有记录或闭包。
+structure Numbers where
+  ids : Std.HashSet Nat := {}
+  result : Bool := false
+  deriving Inhabited
+
+structure Procedure where
+  name : String
+  arity : Nat
+  widths : List Nat
+  modes : List Passing
+  output : Option Nat
+  code : Code
+  warnings : Array String
+  loans : TaskLoans.Links := []
+  numbers : Numbers := {}
+  deriving Inhabited
+
+end Accord

@@ -1,0 +1,32 @@
+import std.lang.lift;
+
+// 唯一的收集点在 program 返回后，所有被调函数的局部句柄均已离开作用域。
+// 此时只有返回值能被后续代码读取。入口保留这个根，读出结果后销毁池。
+fn enter_java_godhood = source: Decls -> Decls {
+    quote {
+        fn main = () -> i32 {
+            let serial = 0;
+            let pool = gc_runtime serial;
+            let answer = program pool;
+            match answer {
+                None => { return -1; }
+                Some h => {
+                    let root: Option Gc = Some h;
+                    let swept = gc_collect pool root;
+                    match swept {
+                        None => { return -2; }
+                        Some _ => {}
+                    }
+                    let result = gc_read pool h;
+                    match result {
+                        None => { return -3; }
+                        Some value => { return value; }
+                    }
+                }
+            }
+        }
+        lift_i32!;
+        inject! (gc, GcRuntime);
+        #source
+    }
+}

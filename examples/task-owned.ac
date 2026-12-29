@@ -1,0 +1,14 @@
+import std.task;
+
+fn analyze = x: i32 -> i32 { add x 1 }
+fn inspect = x: i32 -> i32 { add x 2 }
+
+fn make = () -> Task {
+    let local = heap.new 40;
+    spawn_owned inspect local
+}
+
+fn main = () -> i32 {
+    let task = make ();
+    result task
+}

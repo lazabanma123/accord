@@ -1,0 +1,12 @@
+import std.contract;
+pub fn clamp = (lo: i32, hi: i32, x: i32) -> i32
+    requires! (lo <= hi)
+    ensures! (lo < out)
+    ensures! (out <= hi)
+{
+    if x < lo { return lo; }
+    if x > hi { return hi; }
+    x
+}
+
+fn main = () -> i32 { clamp 0 0 0 }

@@ -1,0 +1,20 @@
+// 约束宏只交付条件，类型选择和证明由使用处的检查器完成。
+fn restrict = I: Interface -> T: Type -> Constraint {
+    quote { implements #I #T }
+}
+
+fn requires = P: Expr -> Constraint {
+    quote { precondition #P }
+}
+
+fn ensures = P: Expr -> Constraint {
+    quote { postcondition #P }
+}
+
+fn maintains = P: Expr -> Constraints {
+    quote { requires! (#P) ensures! (#P) }
+}
+
+fn preserves = x: Identifier -> Constraint {
+    quote { postcondition (#x == old (#x)) }
+}

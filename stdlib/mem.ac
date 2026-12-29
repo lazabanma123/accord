@@ -1,0 +1,5 @@
+// 接管 next，写回 target，返回原对象。
+pub fn exchange = (target: mut Owned i32, next: Owned i32) -> Owned i32 {
+    let previous = replace target next;
+    previous
+}

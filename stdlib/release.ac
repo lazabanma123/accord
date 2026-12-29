@@ -1,0 +1,4 @@
+// 接管完整的自身。退出方法时，编译器继续清理尚未移交的字段。
+interface Release {
+    fn release: Self -> ();
+}

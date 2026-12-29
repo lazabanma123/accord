@@ -1,0 +1,47 @@
+import std.vec;
+import std.task;
+
+fn read_at = (input: ref Vec i32, i: usize) -> i32 {
+    let v = vec.get input i;
+    match v { Some x => { return x; } None => { return -1; } }
+}
+
+fn weighted = (a: ref Vec i32, b: ref Vec i32, start: usize, stop: usize) -> i32 {
+    let i = start;
+    let sum = 0;
+    while i < stop {
+        let x = read_at a i;
+        let y = read_at b i;
+        sum = sum + 2 * x + y;
+        i = i + 1;
+    }
+    sum
+}
+
+fn run = () -> Result i32 AllocError {
+    let left = vec.try_new i32 2 |?;
+    let right = vec.try_new i32 2 |?;
+    let a = vec.try_push left 2 |?;
+    let b = vec.try_push left 3 |?;
+    let c = vec.try_push right 11 |?;
+    let d = vec.try_push right 21 |?;
+    let first: usize = 0;
+    let mid: usize = 1;
+    let stop: usize = 2;
+    let x = task.spawn weighted left right first mid;
+    let y = task.spawn weighted left right mid stop;
+    let second = task.result y;
+    let moved = x;
+    let one = task.result moved;
+    if one != 15 { return Ok 2; }
+    if second != 27 { return Ok 3; }
+    let total = one + second;
+    let assigned = vec.set right 0 total;
+    let v = read_at right 0;
+    Ok v
+}
+
+fn main = () -> i32 {
+    let r = run ();
+    match r { Ok n => { return n; } Err _ => { return -4; } }
+}

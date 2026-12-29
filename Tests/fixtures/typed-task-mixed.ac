@@ -1,0 +1,51 @@
+import std.vec;
+import std.task;
+
+struct Pair { left: Vec i32, right: Vec i32 }
+
+fn single = x: i32 -> Result (Vec i32) AllocError {
+    let v = vec.try_new i32 1 |?;
+    let size = vec.try_push v x |?;
+    Ok v
+}
+
+fn first = v: ref Vec i32 -> i32 {
+    let r = vec.get v 0;
+    match r { Some x => { return x; } None => { return -1; } }
+}
+
+fn pair = (a: Vec i32, b: Vec i32, bias: ref Vec i32, delta: i32) -> Pair {
+    let local = heap.new delta;
+    let offset = add (first bias) (local.read ());
+    let x = first a;
+    let y = first b;
+    let changed_a = vec.set a 0 (add x offset);
+    let changed_b = vec.set b 0 (sub y offset);
+    Pair a b
+}
+
+fn run = () -> Result i32 AllocError {
+    let bias = single 3 |?;
+    let left = single 10 |?;
+    let right = single 32 |?;
+    let delta = 2;
+    let job = task.spawn_owned pair left right bias delta;
+    let res = task.result job;
+    let x = first res.left;
+    let y = first res.right;
+    if x != 15 { return Ok 1; }
+    if y != 27 { return Ok 2; }
+    {
+        let l = single 5 |?;
+        let r = single 6 |?;
+        let unused = task.spawn_owned pair l r bias delta;
+    }
+    let changed = vec.set bias 0 (add x y);
+    let n = first bias;
+    Ok n
+}
+
+fn main = () -> i32 {
+    let r = run ();
+    match r { Ok n => { return n; } Err _ => { return -1; } }
+}

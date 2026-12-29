@@ -1,0 +1,14 @@
+fn bump = n: i32 -> i32 {
+    let x = heap.new n;
+    add (x.read ()) 1
+}
+fn make_array = n: i32 -> Type { Array i32 n }
+fn process = n: i32 -> x: i32 -> i32 {
+    let A = make_array n;
+    add (array_len A) x
+}
+pub fn compute = x: i32 -> i32 {
+    let n = bump 31;
+    process n x
+}
+fn main = () -> i32 { compute 10 }

@@ -1,0 +1,10 @@
+import std.contract;
+
+fn provide_square = source: Decls -> Decls {
+    quote {
+        pub fn square = x: i32 -> i32 requires! (x > 0) { mul x x }
+        #source
+    }
+}
+
+provide_square!

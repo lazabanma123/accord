@@ -1,0 +1,22 @@
+import std.owned;
+
+struct Point { x: i32, y: i32 }
+impl Copy for Point {}
+
+pub fn make = p: Point -> Result (Owned Point) AllocError {
+    let allocator = HeapAlloc ();
+    try_new Point allocator p
+}
+
+fn main = () -> i32 {
+    let p = Point 7 35;
+    let r = make p;
+    match r {
+        Ok item => {
+            let moved = item;
+            let point = moved.read ();
+            return add point.x point.y;
+        }
+        Err _ => { return -1; }
+    }
+}

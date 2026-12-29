@@ -1,0 +1,25 @@
+import std.arena;
+
+fn pass = x: Owned i32 -> Owned i32 { x }
+
+fn escape = () -> Result (Owned i32) AllocError {
+    let made = arena.try_new 8;
+    match made {
+        Ok pool => {
+            let result = pool.try_new 42;
+            match result {
+                Ok x => {
+                    let y = pass x;
+                    return Ok y;
+                }
+                Err e => { return Err e; }
+            }
+        }
+        Err e => { return Err e; }
+    }
+}
+
+fn main = () -> i32 {
+    let r = escape ();
+    match r { Ok x => { return x.read (); } Err _ => { return -1; } }
+}

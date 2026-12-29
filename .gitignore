@@ -1,0 +1,12 @@
+/target/
+/docs_local/
+*.exe
+*.obj
+*.pdb
+*.vsix
+*.swp
+*~
+.idea/
+.vscode/
+*.tmp
+/.lake/

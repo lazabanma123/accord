@@ -1,0 +1,23 @@
+import std.process;
+
+fn main = () -> i32 {
+    let path = process_path ();
+    let c = process_stdin ();
+    while c >= 0 {
+        if process_path_byte path c != 0 { return 3; }
+        c = process_stdin ();
+    }
+    if c != -1 { return 4; }
+    {
+        let file = process_open_path path;
+        if process_status file != 0 { return 2; }
+        if process_read file != 255 { return 5; }
+    }
+
+    // 即便调用者忽略了 NUL 后的错误，也不能再打开上面那个有效的路径前缀。
+    if process_path_byte path 0 == 0 { return 6; }
+    if process_path_byte path 65 == 0 { return 7; }
+    let invalid = process_open_path path;
+    if process_status invalid == 0 { return 8; }
+    0
+}

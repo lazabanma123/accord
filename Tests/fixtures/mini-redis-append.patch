@@ -1,0 +1,83 @@
+diff --git a/src/store.ac b/src/store.ac
+index f24569e..c281a4f 100644
+--- a/src/store.ac
++++ b/src/store.ac
+@@ -1,12 +1,6 @@
+ import std.io;
+ import resp;
+
+-extern "C" capability struct Append { release append_abort; }
+-extern "C" fn append_open: () -> Append with IO;
+-extern "C" fn append_byte: (writeback Append, u8) -> i32 with IO;
+-extern "C" fn append_finish: (move Append) -> i32 with IO;
+-extern "C" fn append_abort: (move Append) -> () with IO;
+-
+ // Only live rows are retained. Packed keys and values preserve arbitrary octets.
+ pub struct Row { key: usize, value: usize, end: usize, until: u64 }
+ impl Copy for Row {}
+@@ -100,15 +94,9 @@ fn saveRecord = (out: mut Vec u8, keys: ref Vec u8, key: Span, values: ref Vec u
+ }
+
+ fn persist = buf: ref Vec u8 -> Result () IoError {
+-    let file = append_open ();
+-    let i: usize = 0;
+-    while i < (vec.len buf) {
+-        if append_byte file (byteAt buf i) != 0 { return Err WriteFailed; }
+-        i = i + 1;
+-    }
+-    let status = append_finish file;
+-    if status != 0 { return Err SyncFailed; }
+-    Ok ()
++    let path = pathFor false |?;
++    let file = io.open_append path 0 (vec.len path) |?;
++    publish file buf
+ }
+
+ // Never acknowledge a failed append. A failure after opening the log stops the server.
+diff --git a/host.c b/host.c
+index f365f40..6dfd76a 100644
+--- a/host.c
++++ b/host.c
+@@ -3,8 +3,6 @@
+ #define NOMINMAX
+ #include <winsock2.h>
+ #include <windows.h>
+-#include <share.h>
+-#include <io.h>
+
+ typedef struct {
+     SOCKET fd;
+@@ -132,33 +130,3 @@ uint64_t accord_host_epoch(void) {
+     uint64_t ticks = (uint64_t)now.dwHighDateTime << 32 | now.dwLowDateTime;
+     return ticks / 10000 - UINT64_C(11644473600000);
+ }
+-
+-// std.io has no append mode. Keep one FILE* for one append, closed before a reply.
+-typedef struct { FILE *stream; } AppendState;
+-
+-void *accord_host_append_open(void) {
+-    AppendState *p = malloc(sizeof(*p));
+-    if (!p) abort();
+-    p->stream = _wfsopen(L"store.aof", L"ab", _SH_DENYNO);
+-    return p;
+-}
+-
+-int32_t accord_host_append_byte(void *opaque, uint8_t value) {
+-    FILE *f = ((AppendState *)opaque)->stream;
+-    return f && fputc(value, f) != EOF ? 0 : -1;
+-}
+-
+-int32_t accord_host_append_finish(void *opaque) {
+-    AppendState *p = opaque;
+-    FILE *f = p->stream;
+-    int failed = !f || fflush(f) || _commit(_fileno(f));
+-    if (f && fclose(f)) failed = 1;
+-    free(p);
+-    return failed ? -1 : 0;
+-}
+-
+-void accord_host_append_abort(void *opaque) {
+-    AppendState *p = opaque;
+-    if (p->stream) fclose(p->stream);
+-    free(p);
+-}

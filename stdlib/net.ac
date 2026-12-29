@@ -1,0 +1,32 @@
+// 仅 127.0.0.1。监听器和 UDP 端口由系统分配，端口查询失败返回 -1。
+// 句柄各自持有底层对象。失败也可安全清理；作用域退出会丢弃未冲刷的数据。
+extern "C" capability struct TcpListener { release net_stop; }
+extern "C" capability struct TcpStream { release net_close; }
+extern "C" capability struct UdpSocket { release net_udp_close; }
+extern "C" fn net_stop: (move TcpListener) -> () with Net;
+extern "C" fn net_close: (move TcpStream) -> () with Net;
+extern "C" fn net_udp_close: (move UdpSocket) -> () with Net;
+extern "C" fn net_listen: () -> TcpListener with Net;
+extern "C" fn net_port: (shared TcpListener) -> i32 with Net;
+
+// 末参数是毫秒数，0 表示立即检查，负数非法。status 0 成功、-2 超时、-3 错误。
+extern "C" fn net_accept: (writeback TcpListener, i32) -> TcpStream with Net;
+extern "C" fn net_connect: (i32, i32) -> TcpStream with Net;
+extern "C" fn net_status: (shared TcpStream) -> i32 with Net;
+// read 返回字节、-1 对端已结束发送、-2 超时或 -3 错误。
+extern "C" fn net_read: (writeback TcpStream, i32) -> i32 with Net;
+// 写入先暂存，缓冲满时自动发送。flush 发送剩余字节，finish 冲刷后关闭写端。
+// 三者都以 0 表示成功；发送失败时可能已交付前缀，不能重试原缓冲。
+extern "C" fn net_write: (writeback TcpStream, u8) -> i32 with Net;
+extern "C" fn net_flush: (writeback TcpStream) -> i32 with Net;
+extern "C" fn net_finish: (writeback TcpStream) -> i32 with Net;
+
+// receive 返回单个数据报长度（也可为 0）、-2 超时或 -3 错误。
+// 每次接收尝试都废弃上一包及回复权。成功后可读取 [0, 长度)，越界返回 -1。
+// put 按序暂存回复，reply 只向本包的回环来源发送一次；均以 0 表示成功。
+extern "C" fn net_udp: () -> UdpSocket with Net;
+extern "C" fn net_udp_port: (shared UdpSocket) -> i32 with Net;
+extern "C" fn net_udp_receive: (writeback UdpSocket, i32) -> i32 with Net;
+extern "C" fn net_udp_byte: (shared UdpSocket, usize) -> i32 with Net;
+extern "C" fn net_udp_put: (writeback UdpSocket, u8) -> i32 with Net;
+extern "C" fn net_udp_reply: (writeback UdpSocket) -> i32 with Net;

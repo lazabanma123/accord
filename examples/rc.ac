@@ -1,0 +1,18 @@
+import std.rc;
+
+fn main = () -> i32 {
+    let made = rc.try_new i32 42;
+    match made {
+        Ok a => {
+            {
+                let b = clone a;
+                if rc.count a != 2 { return -2; }
+                let c = b;
+                if rc.get c != 42 { return -3; }
+            }
+            if rc.count a != 1 { return -4; }
+            return rc.get a;
+        }
+        Err _ => { return -1; }
+    }
+}

@@ -1,0 +1,6 @@
+// 临时的 C 字节借用。ByteView 只出现在 ref 或 mut 形参中。
+// bytes_address 返回数值供对齐与比较，没有从数值构造 ByteView 的入口。
+extern "C" fn bytes_len: (shared ByteView) -> usize;
+extern "C" fn bytes_address: (shared ByteView) -> usize;
+extern "C" fn bytes_get: (shared ByteView, usize) -> usize;
+extern "C" fn bytes_set: (writeback ByteView, usize, usize) -> ();

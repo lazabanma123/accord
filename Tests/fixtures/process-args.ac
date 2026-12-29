@@ -1,0 +1,27 @@
+import std.process;
+
+fn echo_arg = index: i32 -> stream: i32 -> i32 {
+    let pos = 0;
+    let c = process_arg_byte index pos;
+    while c >= 0 {
+        if process_write stream c != 0 { return 3; }
+        pos = pos + 1;
+        c = process_arg_byte index pos;
+    }
+    if c != -1 { return 4; }
+    if process_arg_byte index (pos + 1) != -2 { return 5; }
+    0
+}
+
+fn main = () -> i32 {
+    if process_argc () != 2 { return 64; }
+    if process_arg_byte (-1) 0 != -2 { return 6; }
+    if process_arg_byte 2 0 != -2 { return 7; }
+    if process_arg_byte 0 (-1) != -2 { return 8; }
+    if process_write 0 42 == 0 { return 9; }
+    if process_write 1 (-1) == 0 { return 10; }
+    if process_write 2 256 == 0 { return 11; }
+    let first = echo_arg 0 1;
+    if first != 0 { return first; }
+    echo_arg 1 2
+}

@@ -1,0 +1,12 @@
+let full = import! math.full;
+
+fn calculate = m: Module -> x: i32 -> y: i32 -> i32 {
+    m.add x y
+}
+
+fn main = () -> i32 {
+    let ones = import! math.ones;
+    let total = calculate full 18 18;
+    let digit = calculate ones 21 5;
+    total + digit
+}

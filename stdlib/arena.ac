@@ -1,0 +1,27 @@
+import std.owned;
+
+// 一份独占的后备存储。释放单个子块不会回退游标。
+struct Arena { backing: Buffer }
+
+pub fn arena.try_new = capacity: usize -> Result Arena AllocError {
+    if capacity == 0 { return Err InvalidLayout; }
+    match heap.try_allocate capacity 64 {
+        Ok block => {
+            let arena = Arena block;
+            return Ok arena;
+        }
+        Err _ => { return Err OutOfMemory; }
+    }
+}
+
+impl Allocator for Arena {
+    fn allocate = self: mut Arena -> request: Layout -> Result Buffer AllocError {
+        if valid_layout request.size request.align {
+            match heap.try_slice self.backing request.size request.align {
+                Ok block => { return Ok block; }
+                Err _ => { return Err OutOfMemory; }
+            }
+        }
+        Err InvalidLayout
+    }
+}

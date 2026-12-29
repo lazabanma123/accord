@@ -1,0 +1,101 @@
+import std.contract;
+import std.alloc;
+import std.option;
+
+// 元素仅占用 [0,len)。原始块和长度一起移交，外部不能单独改写字段。
+struct Vec T { buffer: Buffer, len: usize }
+
+pub fn vec.try_new = T: Type -> capacity: usize -> Result (Vec T) AllocError {
+    let stride: usize = element_stride ();
+    let limit: usize = element_limit ();
+    if capacity == 0 { return Err InvalidLayout; }
+    if capacity > limit { return Err InvalidLayout; }
+    let bytes = capacity * stride;
+    let allocator = HeapAlloc ();
+    let alignment: usize = element_alignment ();
+    let layout = Layout bytes alignment;
+    let r = allocate allocator layout;
+    match r {
+        Ok block => {
+            let zero: usize = 0;
+            let v: Vec T = Vec block zero;
+            return Ok v;
+        }
+        Err e => { return Err e; }
+    }
+}
+
+pub fn vec.len = v: ref Vec T -> usize { v.len }
+
+pub fn vec.capacity = v: ref Vec T -> usize {
+    let stride: usize = element_stride ();
+    (buffer_size v.buffer) / stride
+}
+
+// element.try_new 只为复合 Move 值封箱。先准备元素，扩容失败时也由作用域清理。
+pub fn vec.try_push = v: mut Vec T -> value: T -> Result usize AllocError {
+    match element.try_new value {
+        Ok item => {
+            let stride: usize = element_stride ();
+            let limit: usize = element_limit ();
+            let size = buffer_size v.buffer;
+            let cap = size / stride;
+            if v.len == cap {
+                if cap == limit { return Err OutOfMemory; }
+                let larger = limit;
+                if cap <= limit / 2 { larger = cap * 2; }
+                let allocator = HeapAlloc ();
+                let bytes = larger * stride;
+                let alignment: usize = element_alignment ();
+                let layout = Layout bytes alignment;
+                let r = allocate allocator layout;
+                match r {
+                    Ok next => {
+                        element_relocate v.buffer next;
+                        v.buffer = next;
+                    }
+                    Err e => { return Err e; }
+                }
+            }
+            element_append v.buffer item;
+            v.len = v.len + 1;
+            return Ok v.len;
+        }
+        Err _ => { return Err OutOfMemory; }
+    }
+}
+
+pub fn vec.pop = v: mut Vec T -> Option T {
+    if v.len == 0 { return None; }
+    let item: T = element_take v.buffer;
+    v.len = v.len - 1;
+    Some item
+}
+
+// 新值准备成功后才交换槽位。移出末项腾出的空间刚好足够放回一项。
+pub fn vec.replace = v: mut Vec T -> index: usize -> value: T -> Result T AllocError {
+    if index >= v.len { return Err InvalidLayout; }
+    match element.try_new value {
+        Ok item => {
+            element_swap_last v.buffer index;
+            let old: T = element_take v.buffer;
+            element_append v.buffer item;
+            element_swap_last v.buffer index;
+            return Ok old;
+        }
+        Err _ => { return Err OutOfMemory; }
+    }
+}
+
+pub fn vec.get = v: ref Vec T -> index: usize -> Option T restrict! Copy T {
+    if index >= v.len { return None; }
+    let item: T = element_get v.buffer index;
+    Some item
+}
+
+// 只覆写已构造的 Copy 元素。失败时长度、内容和容量都保持不变。
+pub fn vec.set = v: mut Vec T -> index: usize -> value: T -> Bool restrict! Copy T {
+    if index >= v.len { return false; }
+    element_set v.buffer index value;
+    true
+}

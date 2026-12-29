@@ -1,0 +1,12 @@
+import std.graph;
+
+fn main = () -> i32 {
+    let made = graph.try_new 2;
+    match made {
+        Ok g => {
+            let Graph nodes edges = g;
+            return 0;
+        }
+        Err _ => { return -1; }
+    }
+}

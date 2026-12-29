@@ -1,0 +1,7 @@
+"project","variant","instructions","conditionalJumps","jo","jp"
+"mini-sql","before","56912","5499","5","5"
+"mini-sql","after","56881","5488","5","5"
+"audio-dsp","before","7433","1034","0","86"
+"audio-dsp","after","7433","1034","0","86"
+"parallel-raytracer","before","42662","4530","7","335"
+"parallel-raytracer","after","42596","4521","7","335"

@@ -1,0 +1,29 @@
+// 原生程序入口。用户参数从 0 开始，不包括可执行文件名。
+extern "C" fn process_argc: () -> i32 with IO;
+extern "C" fn process_arg_byte: (i32, i32) -> i32 with IO;
+extern "C" fn process_stdin: () -> i32 with IO;
+extern "C" fn process_write: (i32, i32) -> i32 with IO;
+
+// 打开的文件和构造中的路径各自承担独立的清理义务。
+extern "C" capability struct ProcessFile { release process_close; }
+extern "C" fn process_close: (move ProcessFile) -> () with IO;
+extern "C" fn process_open_arg: (i32) -> ProcessFile with IO;
+extern "C" fn process_status: (shared ProcessFile) -> i32 with IO;
+extern "C" fn process_read: (writeback ProcessFile) -> i32 with IO;
+
+extern "C" capability struct ProcessPath { release process_path_drop; }
+extern "C" fn process_path_drop: (move ProcessPath) -> () with IO;
+extern "C" fn process_path: () -> ProcessPath with IO;
+extern "C" fn process_path_byte: (writeback ProcessPath, i32) -> i32 with IO;
+extern "C" fn process_open_path: (shared ProcessPath) -> ProcessFile with IO;
+
+// 写入前在 Accord 验证区间，再按有界块交给平台。count 是最后一块的有效字节数。
+repr(C) struct ProcessChunk { bytes: Array u8 1024 }
+impl Copy for ProcessChunk {}
+extern "C" fn process_create_path: (shared ProcessPath, i32) -> ProcessFile with IO;
+extern "C" fn process_append_path: (shared ProcessPath) -> ProcessFile with IO;
+extern "C" fn process_file_write: (writeback ProcessFile, ProcessChunk, usize) -> i32 with IO;
+extern "C" fn process_file_sync: (writeback ProcessFile) -> i32 with IO;
+extern "C" fn process_file_finish: (move ProcessFile) -> i32 with IO;
+extern "C" fn process_replace: (shared ProcessPath, shared ProcessPath) -> i32 with IO;
+extern "C" fn process_remove: (shared ProcessPath) -> i32 with IO;

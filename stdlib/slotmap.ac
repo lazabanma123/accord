@@ -1,0 +1,80 @@
+import std.vec;
+
+struct NodeId { index: usize, generation: u32 }
+impl Copy for NodeId {}
+struct NodeSlot { generation: u32, live: Bool, value: i32, next: usize }
+impl Copy for NodeSlot {}
+// 空闲链用下标加一，零表示链尾。世代用尽的槽永不再入链。
+struct SlotMap { slots: Vec NodeSlot, free: usize }
+
+pub fn slotmap.try_new = capacity: usize -> Result SlotMap AllocError {
+    let made = vec.try_new NodeSlot capacity;
+    match made {
+        Ok slots => {
+            let zero: usize = 0;
+            let map = SlotMap slots zero;
+            return Ok map;
+        }
+        Err e => { return Err e; }
+    }
+}
+
+pub fn slotmap.try_insert = map: mut SlotMap -> value: i32 -> Result NodeId AllocError {
+    if map.free != 0 {
+        let i = map.free - 1;
+        let found = vec.get map.slots i;
+        match found {
+            Some old => {
+                if old.live { return Err InvalidLayout; }
+                let entry = NodeSlot old.generation true value 0;
+                if vec.set map.slots i entry {
+                    map.free = old.next;
+                    let id = NodeId i old.generation;
+                    return Ok id;
+                }
+                return Err InvalidLayout;
+            }
+            None => { return Err InvalidLayout; }
+        }
+    }
+    let entry = NodeSlot 1 true value 0;
+    let added = vec.try_push map.slots entry;
+    match added {
+        Ok length => {
+            let id = NodeId (length - 1) 1;
+            return Ok id;
+        }
+        Err e => { return Err e; }
+    }
+}
+
+pub fn slotmap.get = map: ref SlotMap -> id: NodeId -> Option i32 {
+    let found = vec.get map.slots id.index;
+    match found {
+        Some slot => {
+            if slot.live {
+                if slot.generation == id.generation { return Some slot.value; }
+            }
+            return None;
+        }
+        None => { return None; }
+    }
+}
+
+pub fn slotmap.remove = map: mut SlotMap -> id: NodeId -> Option i32 {
+    let found = slotmap.get map id;
+    match found {
+        Some value => {
+            if id.generation == 4294967295 {
+                let retired = NodeSlot id.generation false 0 0;
+                vec.set map.slots id.index retired;
+            } else {
+                let hole = NodeSlot (id.generation + 1) false 0 map.free;
+                vec.set map.slots id.index hole;
+                map.free = id.index + 1;
+            }
+            return Some value;
+        }
+        None => { return None; }
+    }
+}

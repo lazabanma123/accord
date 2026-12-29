@@ -1,0 +1,48 @@
+fn main = () -> i32 {
+    let serial = 0;
+    let a = rc_runtime serial;
+    let b = rc_runtime serial;
+    let first = rc_new a 35;
+    let key = rc_weak first;
+    let other = rc_new b 99;
+    let extra = rc_new a 7;
+    let wrong = rc_read b first;
+    match wrong { Some _ => { return -1; } None => {} }
+    let copy = rc_share a first;
+    if rc_count a first != 2 { return -16; }
+    let rejected = rc_return b first;
+    match rejected {
+        None => { return -3; }
+        Some back => {
+            let sent = rc_return a back;
+            match sent { Some _ => { return -4; } None => {} }
+        }
+    }
+    match copy {
+        None => { return -2; }
+        Some h => {
+            if rc_count a h != 1 { return -17; }
+            let read = rc_read a h;
+            match read { Some n => { if n != 35 { return -5; } } None => { return -6; } }
+            let done = rc_return a h;
+            match done { Some _ => { return -7; } None => {} }
+        }
+    }
+    let fresh = rc_new a 35;
+    let stale = rc_upgrade a key;
+    match stale { Some _ => { return -8; } None => {} }
+    let untouched = rc_read b other;
+    match untouched { Some n => { if n != 99 { return -9; } } None => { return -10; } }
+    let left = rc_read a fresh;
+    let right = rc_read a extra;
+    let r1 = rc_return a extra;
+    let r2 = rc_return b other;
+    let r3 = rc_return a fresh;
+    match r1 { Some _ => { return -11; } None => {} }
+    match r2 { Some _ => { return -12; } None => {} }
+    match r3 { Some _ => { return -13; } None => {} }
+    match left {
+        Some x => { match right { Some y => { return add x y; } None => { return -14; } } }
+        None => { return -15; }
+    }
+}

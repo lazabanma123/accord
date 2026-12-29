@@ -1,0 +1,148 @@
+// C 导出验收用的指令子集。覆盖 ABI 程序和 IBM ROM，不实现完整 CHIP-8。
+repr(C) struct Chip8 {
+    ram: Array u8 4096,
+    screen: Array u8 2048,
+    regs: Array u8 16,
+    keys: Array u8 16,
+    stack: Array u16 16,
+    pc: u16,
+    index: u16,
+    sp: u8,
+    delay: u8,
+    sound: u8,
+    seed: u16
+}
+impl Copy for Chip8 {}
+repr(C) struct Rom { bytes: Array u8 3584 }
+impl Copy for Rom {}
+
+pub fn chip8_load_image = (vm: mut Chip8, rom: ref Rom, count: usize) -> i32 {
+    if count == 0 { return 6; }
+    if count > 3584 { return 6; }
+    let ram: Array u8 4096 = array_repeat 4096 0;
+    let screen: Array u8 2048 = array_repeat 2048 0;
+    let regs: Array u8 16 = array_repeat 16 0;
+    let keys: Array u8 16 = array_repeat 16 0;
+    let stack: Array u16 16 = array_repeat 16 0;
+    let i: usize = 0;
+    while i < count {
+        let byte = array_get rom.bytes i;
+        ram = array_set ram (add i 0x200) byte;
+        i = add i 1;
+    }
+    vm = Chip8 ram screen regs keys stack 0x200 0 0 0 0 1;
+    0
+}
+
+pub fn chip8_tick = vm: mut Chip8 -> u8 {
+    let sound = vm.sound;
+    if vm.delay > 0 { vm.delay = sub vm.delay 1; }
+    if sound > 0 { vm.sound = sub sound 1; }
+    sound
+}
+
+pub fn chip8_keys = (vm: mut Chip8, mask: u16) -> () {
+    let keys = vm.keys;
+    let bits = mask;
+    let i: usize = 0;
+    while i < 16 {
+        let pressed = as_overflow u8 (bit_and bits 1);
+        keys = array_set keys i pressed.value;
+        bits = shr bits 1;
+        i = add i 1;
+    }
+    vm.keys = keys;
+    ()
+}
+
+// 起点取模，越界部分裁掉。先验证整个精灵的地址范围，再修改屏幕和碰撞标志。
+fn draw = (vm: mut Chip8, vx: u8, vy: u8, rows: usize) -> i32 {
+    let start = as_overflow usize vm.index;
+    if add start.value rows > 4096 { return 2; }
+    let x = as_overflow usize (vx % 64);
+    let y = as_overflow usize (vy % 32);
+    let pixels = vm.screen;
+    let hit: u8 = 0;
+    let row: usize = 0;
+    while row < rows {
+        let py = add y.value row;
+        if py >= 32 { break; }
+        let sprite = array_get vm.ram (add start.value row);
+        let col: usize = 0;
+        while col < 8 {
+            let px = add x.value col;
+            if px >= 64 { break; }
+            if bit_and sprite 0x80 != 0 {
+                let pos = add (mul py 64) px;
+                let old = array_get pixels pos;
+                hit = bit_or hit old;
+                pixels = array_set pixels pos (bit_xor old 1);
+            }
+            sprite = shl sprite 1;
+            col = add col 1;
+        }
+        row = add row 1;
+    }
+    vm.screen = pixels;
+    vm.regs = array_set vm.regs 15 hit;
+    0
+}
+
+pub fn chip8_step = vm: mut Chip8 -> i32 {
+    if vm.pc > 4094 { return 2; }
+    let at = as_overflow usize vm.pc;
+    let first = array_get vm.ram at.value;
+    let last = array_get vm.ram (add at.value 1);
+    let group = shr first 4;
+    let low = bit_and first 0xf;
+    let x = as_overflow usize low;
+    let page = as_overflow u16 low;
+    let tail = as_overflow u16 last;
+    let address = bit_or (shl page.value 8) tail.value;
+    let next = add vm.pc 2;
+    if group == 0 {
+        if first != 0 { return 3; }
+        if last != 0xe0 { return 3; }
+        let blank: Array u8 2048 = array_repeat 2048 0;
+        vm.screen = blank;
+        vm.pc = next;
+        return 0;
+    }
+    if group == 1 {
+        vm.pc = address;
+        return 0;
+    }
+    if group == 6 {
+        vm.regs = array_set vm.regs x.value last;
+        vm.pc = next;
+        return 0;
+    }
+    if group == 7 {
+        let v = array_get vm.regs x.value;
+        vm.regs = array_set vm.regs x.value (wrapping_add v last);
+        vm.pc = next;
+        return 0;
+    }
+    if group == 0xa {
+        vm.index = address;
+        vm.pc = next;
+        return 0;
+    }
+    if group == 0xd {
+        let y = as_overflow usize (shr last 4);
+        let rows = as_overflow usize (bit_and last 0xf);
+        let vx = array_get vm.regs x.value;
+        let vy = array_get vm.regs y.value;
+        let status = draw vm vx vy rows.value;
+        if status != 0 { return status; }
+        vm.pc = next;
+        return 0;
+    }
+    if group == 0xf {
+        if last != 0x18 { return 3; }
+        vm.sound = array_get vm.regs x.value;
+        vm.pc = next;
+        return 0;
+    }
+    3
+}

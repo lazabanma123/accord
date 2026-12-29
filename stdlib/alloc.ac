@@ -1,0 +1,24 @@
+import std.result;
+
+// Buffer 的释放由作用域生成。实现只交付唯一所有者，不能手动释放。
+struct Layout { size: usize, align: usize }
+impl Copy for Layout {}
+struct HeapAlloc {}
+impl Copy for HeapAlloc {}
+enum AllocError { InvalidLayout, OutOfMemory }
+
+interface Allocator {
+    fn allocate: mut Self -> Layout -> Result Buffer AllocError;
+}
+
+impl Allocator for HeapAlloc {
+    fn allocate = self: mut HeapAlloc -> request: Layout -> Result Buffer AllocError {
+        if valid_layout request.size request.align {
+            match heap.try_allocate request.size request.align {
+                Ok block => { return Ok block; }
+                Err _ => { return Err OutOfMemory; }
+            }
+        }
+        Err InvalidLayout
+    }
+}

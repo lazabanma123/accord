@@ -1,0 +1,20 @@
+import std.rc;
+
+// 返回克隆的句柄。原句柄在 keep 的作用域结束时先退出。
+pub fn keep = x: Rc i32 -> Rc i32 {
+    let old = x;
+    let survivor = clone old;
+    return survivor;
+}
+
+fn main = () -> i32 {
+    let made = rc.try_new i32 42;
+    match made {
+        Ok a => {
+            let b = keep a;
+            if rc.count b != 1 { return -2; }
+            return rc.get b;
+        }
+        Err _ => { return -1; }
+    }
+}

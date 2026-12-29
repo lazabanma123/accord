@@ -1,0 +1,52 @@
+import std.vec;
+
+struct Point { x: i32, y: i32 }
+impl Copy for Point {}
+struct Stamp { signed: i64, raw: u64, last: i32 }
+impl Copy for Stamp {}
+struct Cell { start: usize, stop: usize, num: i64, real: f64 }
+impl Copy for Cell {}
+
+fn check = () -> Result i32 AllocError {
+    // 两个值有相同的补码。第三个字段的负号也必须独立保存。
+    let raw: u64 = 0xffffffffffffffff;
+    let minus: i64 = -1;
+    let cell = Cell 0 5 minus (f64_from_bits raw);
+    if f64_to_bits cell.real != raw { return Ok 13; }
+    if cell.num != minus { return Ok 14; }
+    let stamp = Stamp minus raw (-7);
+    if stamp.signed != minus { return Ok 1; }
+    if stamp.raw != raw { return Ok 2; }
+    if stamp.last != (-7) { return Ok 3; }
+    let converted = as_overflow i64 stamp.raw;
+    if converted.overflow == false { return Ok 4; }
+    if converted.value != minus { return Ok 5; }
+    let sum = add_overflow stamp.raw 1;
+    if sum.overflow == false { return Ok 6; }
+    if sum.value != 0 { return Ok 7; }
+    let values = vec.try_new Point 1 |?;
+    let p = Point 0 42;
+    let count = vec.try_push values p |?;
+    let old = vec.get values 0;
+    let i: usize = 0;
+    while i < 4096 {
+        let n = as_overflow i32 i;
+        let next = Point n.value (-1);
+        if vec.set values 0 next == false { return Ok 8; }
+        i = i + 1;
+    }
+    let back = vec.pop values;
+    match back {
+        Some item => {
+            if item.x != 4095 { return Ok 9; }
+            if item.y != (-1) { return Ok 10; }
+        }
+        None => { return Ok 11; }
+    }
+    match old { Some saved => { return Ok saved.y; } None => { return Ok 12; } }
+}
+
+fn main = () -> i32 {
+    let result = check ();
+    match result { Ok n => { return n; } Err _ => { return -1; } }
+}

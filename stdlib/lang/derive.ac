@@ -1,0 +1,25 @@
+// 接口名和类型是编译期实参。生成物和手写 impl 使用相同的检查。
+fn derive = I: Interface -> T: Type -> Decl {
+    if same_interface I Copy {
+        return quote { impl Copy for #T {} };
+    }
+    if interface_named I (quote { Eq }) {
+        let checks = quote {};
+        for field in fields_of T {
+            let name = field.name;
+            checks = quote {
+                #checks
+                if equal a.#name b.#name {} else { return false; }
+            };
+        }
+        return quote {
+            impl Eq for #T {
+                fn equal = a: #T -> b: #T -> Bool {
+                    #checks
+                    true
+                }
+            }
+        };
+    }
+    reflect_error ()
+}

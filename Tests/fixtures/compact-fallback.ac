@@ -1,0 +1,60 @@
+import std.vec;
+
+struct Tag { code: i16 }
+impl Copy for Tag {}
+struct Nested { tag: Tag, id: u64 }
+impl Copy for Nested {}
+struct Wide { a: u8, b: u8, c: u8, d: u8, e: i8 }
+impl Copy for Wide {}
+struct Parcel { payload: Owned i32, id: i32 }
+
+fn exercise = () -> Result i32 AllocError {
+    let values = vec.try_new Nested 1 |?;
+    let one = Nested (Tag (-32768)) 0xffffffffffffffff;
+    let two = Nested (Tag 32767) 42;
+    let a = vec.try_push values one |?;
+    let b = vec.try_push values two |?;
+    let saved = vec.get values 0;
+    if vec.set values 0 two == false { return Ok 1; }
+    let x = vec.pop values;
+    match x { Some y => { if y.id != 42 { return Ok 2; } } None => { return Ok 3; } }
+    match saved {
+        Some y => {
+            let t = y.tag;
+            if t.code != (-32768) { return Ok 4; }
+            if y.id != 0xffffffffffffffff { return Ok 5; }
+        }
+        None => { return Ok 6; }
+    }
+    let wide = vec.try_new Wide 1 |?;
+    let record = Wide 0 1 2 3 (-128);
+    let width = vec.try_push wide record |?;
+    let item = vec.pop wide;
+    match item { Some w => { if w.e != (-128) { return Ok 10; } } None => { return Ok 11; } }
+    let packets = vec.try_new Parcel 1 |?;
+    let p = heap.new 17;
+    let q = heap.new 25;
+    let first = Parcel p 1;
+    let second = Parcel q 2;
+    let c = vec.try_push packets first |?;
+    let d = vec.try_push packets second |?;
+    let r = heap.new 99;
+    let third = Parcel r 3;
+    let old = vec.replace packets 0 third |?;
+    if old.id != 1 { return Ok 7; }
+    let tail = vec.pop packets;
+    match tail {
+        Some z => {
+            if z.id != 2 { return Ok 8; }
+            let left = old.payload.read ();
+            let right = z.payload.read ();
+            return Ok (left + right);
+        }
+        None => { return Ok 9; }
+    }
+}
+
+fn main = () -> i32 {
+    let r = exercise ();
+    match r { Ok n => { return n; } Err _ => { return -1; } }
+}

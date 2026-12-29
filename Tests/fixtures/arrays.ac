@@ -1,0 +1,39 @@
+repr(C) struct Chip8 {
+    ram: Array u8 4096,
+    screen: Array u8 2048,
+    regs: Array u8 16,
+    keys: Array u8 16,
+    stack: Array u16 16,
+    pc: u16, index: u16, sp: u8, delay: u8, sound: u8, seed: u16
+}
+impl Copy for Chip8 {}
+
+fn write_last = (vm: mut Chip8, i: usize) -> () {
+    vm.ram = array_set vm.ram i 255;
+    vm.screen = array_set vm.screen 2047 1;
+    vm.regs = array_set vm.regs 0 42;
+    vm.stack = array_set vm.stack 15 65535;
+    ()
+}
+
+fn main = () -> i32 {
+    let ram: Array u8 4096 = array_repeat 4096 0;
+    let screen: Array u8 2048 = array_repeat 2048 0;
+    let keys: Array u8 16 = array_repeat 16 0;
+    let stack: Array u16 16 = array_repeat 16 513;
+    let vm = Chip8 ram screen keys keys stack 512 0 0 0 0 1;
+    let before = vm;
+    if value_size vm != 6218 { return -8; }
+    if value_align stack != 2 { return -9; }
+    if value_size stack != 32 { return -10; }
+    write_last vm (sub (array_len vm.ram) 1);
+    if array_get before.ram 4095 != 0 { return -1; }
+    if array_get vm.ram 4095 != 255 { return -2; }
+    if array_get vm.screen 2047 != 1 { return -3; }
+    if array_get vm.keys 0 != 0 { return -4; }
+    if array_get before.stack 15 != 513 { return -5; }
+    if array_get vm.stack 15 != 65535 { return -6; }
+    if array_get vm.stack 14 != 513 { return -7; }
+    let n = as_overflow i32 (array_get vm.regs 0);
+    n.value
+}

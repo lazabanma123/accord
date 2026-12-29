@@ -1,0 +1,523 @@
+import Accord.Frontend.LocalModules
+import Accord.Frontend.Infer
+import Accord.Frontend.Stdlib
+import Accord.IR.Data
+
+/-! 按需提升和实例化。L1 只能看到已经检查过的标量和选定实现的直接调用。 -/
+namespace Accord.Stage
+
+private structure Local where
+  ty : Ty
+  value : Option Int := none
+  length : Option Int := none
+  deriving Inhabited
+
+private abbrev Env := List (String × Local)
+
+-- 未证明值保持不变时忘掉旧常量，避免把修改前的值当成新布局。
+private partial def writes (ctx : Context) (e : Expr) : List String := Id.run do
+  match e with
+  | .call t args =>
+    if t.text == "type_of" then return []
+    let mut ns := []
+    let modes := ctx.modes.lookup t.text
+    let primitive := modes.isNone && ((Binary.parse t.text).isSome || t.text == "bit_not")
+    for a in args, i in [:args.size] do
+      ns := writes ctx a ++ ns
+      if let .var x := a then
+        if !primitive && !(modes.bind (·[i]?)).any (· == .value) then
+          ns := x.text :: ns
+    return ns
+  | .alloc _ a => return writes ctx a
+  | .binary _ a b => return writes ctx a ++ writes ctx b
+  | _ => return []
+
+private def staticInt (ctx : Context) (env : Env) (p : Token) (a : Ty) (e : Expr) : Gen Int := do
+  let mut args := #[]
+  let changed := writes ctx e
+  for n in (uses [] true e).eraseDups do
+    if let some v := env.lookup n then
+      if changed.contains n then throw (p.error s!"L2: 求值不能写回外层变量 {n}")
+      let some val := v.value | throw (p.error s!"L2: {n} 依赖运行期的值")
+      let x := {p with text := n}
+      args := args.push (.bind x (some v.ty) (.num x val))
+  let s ← get
+  match evaluate ctx.m ctx.needs p a e args s.steps ctx.limits.heap with
+  | .error err => throw (p.error s!"L2: 静态整数求值失败，{err}")
+  | .ok (v,left) =>
+    set {s with steps := left}
+    return v
+
+private def specialize (ctx : Context) (env : Env) (p : Token) (f : Func)
+    (args : Array (Expr × Ty)) (caller : Types := []) (expected : Option Ty := none) : Gen (Expr × Ty) := do
+  if args.size != f.params.size then throw (p.error "ARITY: 特化需要完整实参")
+  let mut types : Types := []
+  for (x,a) in f.params, (e,got) in args do
+    if a != typeTy && a != ctorTy then continue
+    if let .var k := e then
+      if (env.lookup k.text).isSome then throw (k.error "TYPE: 实参是值")
+    let ty ← if a == ctorTy then do
+        let .var k := e | throw (p.error "TYPE: 需要一元类型构造器")
+        if (constructor ctx.m k.text).isNone then throw (k.error "TYPE: 需要一元类型构造器")
+        pure (Ty.named k.text)
+      else if let .call k _ := e then do
+        if k.text == "type_of" then pure got
+        else resolve ctx.m [] p (← ofExcept (TypeFlow.term ctx.m caller p e))
+      else ofExcept (TypeFlow.term ctx.m caller p e)
+    types := (x.text,ty) :: types
+  types ← inferInputs ctx p f args types expected
+  let mut values := []
+  let mut runtime := #[]
+  let ns := (ctx.needs.lookup f.name.text).getD []
+  for (x,a) in f.params, (e,_) in args, i in [:args.size] do
+    unless a == typeTy || a == ctorTy do
+      if ns.contains i then
+        if ((ctx.modes.lookup f.name.text).bind (·[i]?)).any Passing.exclusive then
+          throw (x.error "L2: 静态形参不能写回调用者")
+        let ty ← resolve ctx.m types x a
+        let n ← staticInt ctx env p ty e
+        values := (x.text,n) :: values
+      else runtime := runtime.push e
+  let g ← enqueue ctx p f types values
+  return (.call {p with text := g.name.text} runtime,g.result)
+
+private def application (a : Ty) (count : Nat) : Ty := Id.run do
+  let mut ty := a
+  let mut left := count
+  repeat
+    let .arrow ps r := ty | break
+    if ps.length > left then break
+    ty := r
+    left := left-ps.length
+    if left == 0 then break
+  return ty
+
+-- 同名局部绑定优先。没有接收者时保留模块函数和枚举构造器的原有解析。
+private def allocation? (ctx : Context) (env : Env) (site : Token) (xs : Array (Expr × Ty)) :
+    Gen (Option (Expr × Ty)) := do
+  let [receiver,"try_new"] := site.text.splitOn "." | return none
+  let atSite := fun n => {site with text := n}
+  let (allocator,ty) ← if receiver == "heap" then
+      pure (Expr.var (atSite "heap"),Ty.named "HeapAlloc")
+    else do
+      let some binding := env.lookup receiver | do
+        if (find? ctx.m site.text).isSome || ctx.m.enums.any (·.name.text == receiver) then return none
+        if receiver == "arena" then throw (site.error "IMPORT: 需要 import std.arena;")
+        throw (site.error s!"UNBOUND: 未绑定的分配器 {receiver}")
+      pure (Expr.var (atSite receiver),binding.ty)
+  unless ctx.m.libraries.contains "owned" do
+    throw (site.error "IMPORT: 分配器点调用需要 import std.owned;")
+  let some f := find? ctx.m "try_new" | throw (site.error "IMPORT: 缺少 std.owned 的构造函数")
+  let #[(value,payload)] := xs | throw (site.error "ARITY: try_new 需要一个初值")
+  let name ← match payload with
+    | .integer k => pure (toString k)
+    | .f64 => pure "f64"
+    | .bool => pure "Bool"
+    | .named n => pure n
+    | _ => throw (site.error s!"TYPE: 无法为 {payload} 构造 Owned")
+  let args := #[(Expr.var (atSite name),typeTy),(allocator,ty),(value,payload)]
+  -- 唯一的静态参数是已解析的载荷类型，不能被调用点的同名值遮蔽。
+  return some (← specialize ctx [] site f args)
+
+-- Move 结构与枚举在槽内只存一个 Owned。标量、Copy 和已有 Owned 仍直接存入。
+private def boxedElement (m : Module) (ty : Ty) : Bool :=
+  match ty with
+  | .named n | .applied n _ => concrete m n && !Interfaces.satisfies m "Copy" ty
+  | _ => false
+
+-- 仅在标准库模板中选择 element.try_new 的表示。直接存储时消去失败臂，
+-- 复合载荷则沿用 heap.try_new 的两条清理路径。
+private def prepareElement (m : Module) (job : Job) (body : Array Stmt) : Array Stmt := Id.run do
+  unless job.f.library == some "vec" do return body
+  let #[.bind _ _ (.call t #[value]),.cases p _ #[(ok,some x,yes),(err,some unused,no)]] := body
+    | return body
+  unless t.text == "element.try_new" && ok.text == "Ok" && err.text == "Err" && unused.text == "_" do
+    return body
+  let some a := job.types.lookup "T" | return body
+  if boxedElement m a then return #[.attempt p value x yes no]
+  return #[.bind x (some a) value] ++ yes
+
+private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
+    (expected : Option Ty := none) : Gen (Expr × Ty) := do
+  let go := fun arg => rewrite ctx job env arg none
+  let defaultTy := Ty.integer ctx.m.target.defaultInt
+  match e with
+  | .num .. => return (e,defaultTy)
+  | .real .. => return (e,.f64)
+  | .bool .. => return (e,.bool)
+  | .unit => return (e,.unit)
+  | .alloc t init =>
+    let (v,a) ← go init
+    return (.alloc t v,Ty.owned a)
+  | .read x => return (e,((env.lookup x.text).bind (·.ty.payload?)).getD .i32)
+  | .var x | .clone x =>
+    if let some v := env.lookup x.text then
+      if v.length.isSome then throw (x.error "L2: 类型不能作为运行期值")
+      return (e,v.ty)
+    if let some f := find? ctx.m x.text then return (e,f.signature)
+    return (e,.named x.text)
+  | .field obj key =>
+    if let some ⟨.applied n args,_,_⟩ := env.lookup obj.text then
+      if let some d := ctx.m.records.find? (·.name.text == n) then
+        if let some (_,a) := d.fields.find? (·.1.text == key.text) then
+          return (e,← resolve ctx.m ((d.parameters.map Token.text).zip args) key a)
+    if let some ⟨.named n,_,_⟩ := env.lookup obj.text then
+      if let some d := ctx.m.records.find? (·.name.text == n) then
+        if let some (_,a) := d.fields.find? (·.1.text == key.text) then return (e,a)
+    return (e,.unit)
+  | .binary op l r =>
+    let (l,a) ← go l
+    let (r,b) ← go r
+    let a := if l.unaryZero then b else a
+    return (.binary op l r,if (Binary.parse op.text).any Binary.comparison then .bool else a)
+  | .call t args =>
+    -- 先尊重已有的模块函数和分配器，再把局部接收者补到实参首位。
+    if job.f.dotMethods && !t.text.endsWith ".try_new" && (find? ctx.m t.text).isNone then
+      if let [x,k] := t.text.splitOn "." then
+        if (env.lookup x).isSome && ((find? ctx.m k).isSome ||
+            ctx.m.interfaces.any (fun d => d.methods.any (·.1.text == k))) then
+          return ← go (.call {t with text := k} (#[.var {t with text := x}] ++ args))
+    if job.f.name.text.startsWith "rc." && t.text.startsWith "pool_" then
+      let some a := job.types.lookup "T" | throw (t.error "TYPE: 缺少 Rc 元素类型")
+      let some width := a.byteWidth? ctx.m.target | throw (t.error "RC_TYPE: 暂只支持整数或 Bool")
+      if t.text == "pool_width" then return (.num t width,.integer .usize)
+      let result := if t.text == "pool_start" then Ty.ticket else if t.text == "pool_count" then .integer .usize else a
+      return (.call {t with text := "#" ++ t.text} args,result)
+    -- 这些内部调用只由 std.vec 模板产生。元素布局来自本次特化的 T。
+    if job.f.library == some "vec" && t.text.startsWith "element_" then
+      let some a := job.types.lookup "T" | throw (t.error "TYPE: 缺少元素类型")
+      let stored := if boxedElement ctx.m a then Ty.cell a else a
+      let l ← ofExcept (elementLayout ctx.m t stored)
+      if t.text == "element_stride" then return (.num t l.size,.integer .usize)
+      if t.text == "element_alignment" then return (.num t l.alignment,.integer .usize)
+      if t.text == "element_limit" then
+        return (.num t ((ctx.m.target.range .usize).hi / l.size),.integer .usize)
+      if t.text == "element_swap_last" then
+        return (.call {t with text := "#element_swap_last"} (args ++ #[.num t l.size,.num t l.alignment]),.unit)
+      return (.call {t with text := "#" ++ t.text} args,a)
+    if t.text == "array_len" then
+      if let #[.var x] := args then
+        if let some n := (env.lookup x.text).bind (·.length) then return (.num t n,defaultTy)
+      -- 值实参仍须求值，交给 Lower 处理其类型、调用效果和长度。
+      let #[arg] := args | throw (t.error "ARITY: array_len 需要一个数组")
+      return (.call t #[(← go arg).1],.integer .usize)
+    if t.text == "type_of" then
+      let #[arg] := args | throw (t.error "ARITY: type_of 需要一个表达式")
+      let (rhs,a) ← go arg
+      if let .named name := a then
+        unless concrete ctx.m name && (Interfaces.params? ctx.m name).any List.isEmpty do
+          throw (t.error "TYPE: type_of 需要能独立确定类型的表达式")
+      -- 用不可由源码构造的内部作用域复用普通类型和活性检查。
+      let probe := Stmt.scope {t with text := "#type_of"}
+        #[.bind {t with text := "#query"} (some a) rhs]
+      modify fun s => {s with queries := s.queries.push probe}
+      return (e,a)
+    let xs ← args.mapM go
+    if ctx.m.libraries.contains "task" then
+      if TypedTask.isSpawn t.text then
+        if let some (Expr.var x) := args[0]? then
+          return (.call t (xs.map Prod.fst),TypedTask.handle x.text)
+      if t.text == "task.result" then
+        if let some (_,a) := xs[0]? then
+          if let some key := TypedTask.worker? a then
+            if let some f := find? ctx.m key then return (.call t (xs.map Prod.fst),f.result)
+    if t.text.endsWith ".try_new" then
+      if let some call ← allocation? ctx env t xs then return call
+    let vals := xs.map Prod.fst
+    if let some v := env.lookup t.text then return (.call t vals,application v.ty vals.size)
+    let mut n := (job.methods.lookup t.text).getD t.text
+    if n == t.text && (find? ctx.m n).isNone then
+      let mut choices := #[]
+      for imp in ctx.m.implementations do
+        for method in imp.methods do
+          if method.name.text != t.text then continue
+          let mut target := imp.receiver
+          if !(Interfaces.variables ctx.m target).isEmpty then
+            let some i := method.params.findIdx? (·.2 == target) | continue
+            let some (_,a) := xs[i]? | continue
+            target := a
+          let some types := Interfaces.bindings? ctx.m imp.receiver target | continue
+          let args ← method.params.mapM fun (x,a) => resolve ctx.m types x a
+          if args == xs.map Prod.snd then choices := choices.push (imp.name.text,target)
+      if choices.size > 1 then throw (t.error "AMBIGUOUS: 请通过约束选择实现")
+      if let some (name,a) := choices[0]? then
+        n := ((← bindMethods ctx t name a).lookup t.text).getD n
+    if n.startsWith "#impl[Release," then
+      throw (t.error "RELEASE: release 仅由编译器调用")
+    let call := Expr.call {t with text := n} vals
+    if let some g := (← get).keys.lookup n then return (call,application g.signature vals.size)
+    if call.storageRequest?.isSome then return (call,.storage)
+    if let some f := find? ctx.m n then
+      if f.result == typeTy then return (e,typeTy)
+      if f.needsTypes || (ctx.needs.lookup n).isSome then
+        return ← specialize ctx env t f xs job.types expected
+      return (call,application f.signature vals.size)
+    if n == "array_repeat" then
+      if let #[.num _ len,_] := vals then
+        let hint := expected.bind Ty.fixedArray?
+        let kind := (hint.map Prod.fst).orElse fun _ => xs[1]?.bind (·.2.intKind?)
+        if let some k := kind then return (call,.fixedArray k len.toNat)
+    if n == "array_get" || n == "array_set" then
+      if let some (_,ty@(Ty.fixedArray k _)) := xs[0]? then
+        return (call,if n == "array_get" then .integer k else ty)
+    if ["value_size","value_align","buffer_size","buffer_align"].contains n then return (call,.integer .usize)
+    if n == "buffer_byte" then return (call,.integer .u8)
+    if let some (_,result,_) := floatPrimitive n then return (call,result)
+    if n == "as_overflow" then
+      if let some (Expr.var k) := args[0]? then
+        if let some kind := IntKind.parse k.text then return (call,.overflow kind)
+    if n == "valid_layout" then return (call,.bool)
+    if n == "init_buffer" then return (call,Ty.owned ((xs[1]?.map Prod.snd).getD defaultTy))
+    let op := Binary.parse n
+    if op.isSome || n == "bit_not" then
+      return (call,if op.any Binary.comparison then .bool else (xs[0]?.map Prod.snd).getD defaultTy)
+    if let some d := ctx.m.enums.find? (fun d => d.variants.any (·.1.text == n)) then
+      return (call,.named d.name.text)
+    return (call,(Data.inferConstructor? ctx.m t (xs.map Prod.snd)).getD (.named n))
+
+private def layout? (m : Module) (e : Expr) : Check (Option (Token × Ty × Expr)) := do
+  let .call t args := e | return none
+  if t.text == "Array" then
+    let #[.var k,n] := args | throw (t.error "L2: 需要 Array 整数类型 长度")
+    if (IntKind.parse k.text).isNone then throw (k.error "TYPE: 需要整数元素类型")
+    return some (t,.integer m.target.defaultInt,n)
+  if let some f := find? m t.text then
+    if (arrayKind f).isSome then
+      let #[n] := args | throw (t.error "ARITY: 需要数组长度")
+      return some (t,f.params[0]!.2,n)
+  return none
+
+private partial def changes (ctx : Context) (body : Array Stmt) : List String := Id.run do
+  let mut ns := []
+  for s in body do
+    match s with
+    | .assign x e | .propagate _ x e => ns := x.text :: writes ctx e ++ ns
+    | .bind _ _ e | .bindOk _ _ _ e | .discard _ e | .write _ e | .ret _ e => ns := writes ctx e ++ ns
+    | .scope _ b => ns := changes ctx b ++ ns
+    | .loop _ e b => ns := writes ctx e ++ changes ctx b ++ ns
+    | .branch _ e a b | .attempt _ e _ a b =>
+      ns := writes ctx e ++ changes ctx a ++ changes ctx b ++ ns
+    | .cases _ _ arms => for (_,_,b) in arms do ns := changes ctx b ++ ns
+    | _ => pure ()
+  return ns
+
+private def forget (env : Env) (ns : List String) : Env :=
+  env.map fun (k,v) => (k,if ns.contains k then {v with value := none} else v)
+
+-- 在数据布局展开之前，接口特化就需要 match 绑定的实际类型。
+private def payloadType (m : Module) (ty : Ty) (tag : Token) : Gen Ty := do
+  let (name,args) ← match ty with
+    | .named n => pure (n,[])
+    | .applied n args => pure (n,args)
+    | _ => return .unit
+  let some d := m.enums.find? (·.name.text == name) | return .unit
+  let some (_,payload) := d.variants.find? (·.1.matchesVariant tag) | return .unit
+  resolve m ((d.parameters.map Token.text).zip args) tag payload
+
+private def takeQueries : Gen (Array Stmt) := do
+  let xs := (← get).queries
+  unless xs.isEmpty do modify fun s => {s with queries := #[]}
+  return xs
+
+private def typeBinding (ctx : Context) (job : Job) (env : Env) (p : Token)
+    (ann : Option Ty) (e : Expr) : Gen (Option Ty) := do
+  match e with
+  | .call k _ =>
+    if k.text == "type_of" then return some (← rewrite ctx job env e).2
+    if (TypeFlow.function? ctx.m k.text).isNone && k.text != "#ownedType" && ann != some typeTy then
+      return none
+  | .var k =>
+    if (env.lookup k.text).isSome then return none
+    if ann != some typeTy && (job.types.lookup k.text).isNone &&
+        (IntKind.parse k.text).isNone && !["Bool","Buffer","f64"].contains k.text &&
+        !ctx.m.records.any (fun d => d.name.text == k.text && !d.fields.isEmpty) &&
+        !ctx.m.enums.any (·.name.text == k.text) then return none
+  | _ => return none
+  let t ← ofExcept (TypeFlow.term ctx.m job.types p e)
+  return some (← resolve ctx.m [] p t)
+
+private partial def block (ctx : Context) (initial : Job) (d : Demand) (path : List Nat)
+    (start : Env) (body : Array Stmt) : Gen (Array Stmt) := do
+  let mut job := initial
+  let mut env := start
+  let outer := (← get).queries
+  modify fun s => {s with queries := #[]}
+  let mut out := #[]
+  for s in body, i in [:body.size] do
+    let here := i :: path
+    let sub := fun j => block ctx job d (j :: here)
+    let go := fun arg => rewrite ctx job env arg none
+    let nextEnv := forget env (changes ctx #[s])
+    match s with
+    | .bind x ann e =>
+      if let some (p,ty,len) ← ofExcept (layout? ctx.m e) then
+        if (env.lookup x.text).isSome || (ann.isSome && ann != some typeTy) then
+          throw (x.error "L2: 数组布局需要新类型名")
+        let (len,a) ← go len
+        let n ← staticInt ctx env p (if p.text == "Array" then a else ty) len
+        if n < 0 || !(ctx.m.target.range .usize).fits n then throw (p.error "L2: 数组长度超出 usize")
+        out := out ++ (← takeQueries)
+        env := (x.text,⟨typeTy,none,some n⟩) :: env
+        continue
+      if (env.lookup x.text).any (·.length.isSome) then throw (x.error "L2: 布局名冲突")
+      if let some alias ← typeBinding ctx job env x ann e then
+        if ann.isSome && ann != some typeTy then throw (x.error "TYPE: 需要 Type")
+        if (env.lookup x.text).isSome || (job.types.lookup x.text).isSome || concrete ctx.m x.text then
+          throw (x.error "DUPLICATE: 类型名冲突")
+        job := {job with types := (x.text,alias) :: job.types}
+        out := out ++ (← takeQueries)
+        continue
+      let ann ← ann.mapM fun t => resolve ctx.m job.types x t
+      let (e,a) ← rewrite ctx job env e ann
+      out := out ++ (← takeQueries)
+      let ty := ann.getD a
+      if let some origin := d.bindings.lookup here then
+        let n ← try staticInt ctx env x ty e catch err =>
+          throw (origin.error s!"L2: {origin.text} 要求静态实参，{err}")
+        env := (x.text,⟨ty,some n,none⟩) :: env
+        out := out.push (.bind x (some ty) (.num x n))
+      else
+        env := (x.text,⟨ty,none,none⟩) :: nextEnv
+        out := out.push (.bind x ann e)
+      continue
+    | .bindOk p x ann e =>
+      let ann ← ann.mapM fun t => resolve ctx.m job.types x t
+      let (rhs,ty) ← go e
+      let ok ← payloadType ctx.m ty {p with text := "Ok"}
+      out := out ++ (← takeQueries)
+      out := out.push (.bindOk p x ann rhs)
+      env := (x.text,⟨ann.getD ok,none,none⟩) :: nextEnv
+      continue
+    | .ret p e => out := out.push (.ret p (← rewrite ctx job env e (some job.f.result)).1)
+    | .assign x e => out := out.push (.assign x (← rewrite ctx job env e ((env.lookup x.text).map Local.ty)).1)
+    | .write x e => out := out.push (.write x (← go e).1)
+    | .discard p e => out := out.push (.discard p (← go e).1)
+    | .propagate p x e => out := out.push (.propagate p x (← go e).1)
+    | .scope p b => out := out.push (.scope p (← sub 0 env (prepareElement ctx.m job b)))
+    | .branch p e a b =>
+      let child := forget env (writes ctx e)
+      out := out.push (.branch p (← go e).1 (← sub 0 child a) (← sub 1 child b))
+    | .loop p e b =>
+      out := out.push (.loop p (← rewrite ctx job nextEnv e).1 (← sub 0 nextEnv b))
+    | .attempt p e x a b =>
+      let child := forget env (writes ctx e)
+      let (init,ty) ← go e
+      let cell := if init.storageRequest?.isSome then .storage else Ty.owned ty
+      out := out.push (.attempt p init x
+        (← sub 0 ((x.text,⟨cell,none,none⟩) :: child) a) (← sub 1 child b))
+    | .cases p x arms =>
+      let mut branches := #[]
+      for (k,t,b) in arms, j in [:arms.size] do
+        let ty ← payloadType ctx.m ((env.lookup x.text).map (·.ty) |>.getD .unit) k
+        let child := if let some y := t then (y.text,⟨ty,none,none⟩) :: env else env
+        branches := branches.push (k,t,← sub j child b)
+      out := out.push (.cases p x branches)
+    | .unpack c names x =>
+      if let some r := ctx.m.records.find? (·.name.text == c.text) then
+        let types := match (env.lookup x.text).map (·.ty) with
+          | some (.applied _ args) => (r.parameters.map Token.text).zip args
+          | _ => []
+        for n in names, (_,a) in r.fields do
+          let ty ← resolve ctx.m types n a
+          env := (n.text,⟨ty,none,none⟩) :: env
+      out := out.push (.unpack c names x)
+      continue
+    | _ => out := out.push s
+    let checks ← takeQueries
+    unless checks.isEmpty do out := (out.pop ++ checks).push out.back!
+    env := nextEnv
+  modify fun s => {s with queries := outer}
+  return out
+
+private def process (ctx : Context) (job : Job) : Gen Func := do
+  let f := job.f
+  let mut env : Env := []
+  let mut init := #[]
+  for (x,a) in f.params do env := (x.text,⟨a,none,none⟩) :: env
+  if let some original := job.original then
+    -- 等数据类型具化后再核对装箱布局，连只构造空向量的程序也必须通过。
+    if f.library == some "vec" && original.name.text == "vec.try_new" then
+      if let some a := job.types.lookup "T" then
+        if boxedElement ctx.m a then
+          let site := f.instantiatedAt.getD f.name
+          init := init.push (.bind {site with text := "#element_layout"} (some a) .unit)
+    for (x,t) in original.params do
+      if let some n := job.values.lookup x.text then
+        let a ← resolve ctx.m job.types x t
+        env := (x.text,⟨a,some n,none⟩) :: env
+        init := init.push (Stmt.bind x (some a) (.num x n))
+  let body ← block ctx job (scan ctx.needs f.body) [] env f.body
+  return {f with body := init ++ body}
+
+private def instantiate (m : Module) (limits : Limits) : Gen Module := do
+  let needs := inferNeeds m.funcs
+  let ctx : Context := ⟨m,needs,limits,Modes.infer m⟩
+  let mut fs := #[]
+  let mut templates := #[]
+  for f in m.funcs do
+    -- 类型特化保留 clauses，等实例有了具体形参再交给 LIR。
+    -- 消去静态值参数会改变契约可见的名字，尚未提供这种替换。
+    if (f.total || !f.clauses.isEmpty) &&
+        (f.result == typeTy || (needs.lookup f.name.text).isSome || (f.total && f.needsTypes)) then
+      throw (f.name.error "LIR: 类型函数、静态值模板和泛型 total 谓词暂不支持逻辑契约")
+    if f.result == typeTy then continue
+    if !f.needsTypes && (needs.lookup f.name.text).isNone then
+      fs := fs.push (← process ctx {f})
+    else
+      if f.name.text == "main" then throw (f.name.error "L2: 入口不能要求静态形参")
+      templates := templates.push f
+  let mut i := 0
+  while i < (← get).jobs.size do
+    let job := (← get).jobs[i]!
+    fs := fs.push (← process ctx job)
+    i := i+1
+  for f in templates do
+    if f.exported && !fs.any (·.name.text.startsWith (f.name.text ++ "[")) then
+      throw (f.name.error "API: 公开模板需要具体实例")
+  return {m with funcs := fs, interfaces := #[]}
+
+private def specializeModule (m : Module) (limits : Limits) : Check (Module × Limits) := do
+  for imp in m.implementations do
+    let n := match imp.receiver with
+      | .named n | .applied n _ => n
+      | _ => ""
+    if let some owner := m.opaqueOwner? n then
+      if imp.name.text == "Copy" then
+        throw (imp.name.error "PRIVATE: 不透明结构体不能实现 Copy")
+      if imp.name.text == "Release" && imp.methods.any (fun f => Module.localKey f.modulePath != owner) then
+        throw (imp.name.error "PRIVATE: 不透明结构体只能在定义模块内实现 Release")
+  let m ← Foreign.prepare (Interfaces.markRecords m)
+  let (m,st) ← (definitions m >>= (instantiate · limits)).run {steps := limits.steps}
+  return (m,{limits with steps := st.steps, instances := limits.instances - st.keys.length})
+
+private def stage (input : Module × Array Token × Limits × Bool) : Check Module := do
+  let (m,ts,limits,oop) := input
+  -- 快速路径也要识别嵌套块里的类型别名。
+  let hasAlias := ts.zipIdx.any fun (t,i) =>
+    t.text == "=" && ts[i+1]?.any fun k =>
+      concrete m k.text || (IntKind.parse k.text).isSome ||
+        ["Buffer","Bool","f64",Stdlib.cellName].contains k.text
+  if !hasAlias && !oop && m.interfaces.isEmpty && m.implementations.isEmpty &&
+      !m.funcs.any (fun f => f.needsTypes) &&
+      !ts.any (fun t => ["Array","Type","type_of","array_len","try_new"].contains t.text) then return m
+  -- L2 可能擦除声明，先检查原始外部边界，再由 compile 复核生成物。
+  return (← specializeModule m limits).1
+
+private def finish (input : Module × Array Token × Limits × Bool) (instances : Nat) : Check Module := do
+  let m ← Data.prepare (← stage input) instances
+  return {m with implementations := #[]}
+
+def prepare (src : SourceText) (target : IntTarget := {}) (limits : Limits := {}) : Check Module := do
+  finish (← LocalModules.prepare specializeModule src target limits) limits.instances
+
+structure Cache where
+  private mk ::
+  private parts : LocalModules.Cache specializeModule
+
+def Cache.empty : Cache := ⟨LocalModules.Cache.empty⟩
+
+def prepareCached (src : SourceText) (limits : Limits) (old : Cache) : Check (Module × Cache × Nat) := do
+  let (input,parts,reused) ← LocalModules.prepareCached specializeModule src limits old.parts
+  return (← finish input limits.instances,⟨parts⟩,reused)
+
+end Accord.Stage

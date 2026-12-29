@@ -1,0 +1,30 @@
+import std.release;
+
+extern "C" fn handoff: (move Owned i32) -> () with Audio mock consume;
+
+struct Audio { volume: i32, samples: Owned i32, scratch: Owned i32 }
+
+impl Release for Audio {
+    fn release = self: Audio -> () {
+        let Audio volume samples scratch = self;
+        if volume == 0 { return (); }
+        handoff samples;
+        ()
+    }
+}
+
+fn make = volume: i32 -> Audio {
+    let samples = heap.new 42;
+    let scratch = heap.new 7;
+    Audio volume samples scratch
+}
+
+// 调用者只见 play 的返回值，清理方法引入的 Audio 能力会进入公开摘要。
+pub fn play = () -> i32 {
+    let a = make 0;
+    a = make 1;  // 旧对象在这里清理，走提前返回路径。
+    let b = a;
+    return b.samples.read ();
+}
+
+fn main = () -> i32 { play () }

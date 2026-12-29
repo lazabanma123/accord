@@ -1,0 +1,10 @@
+repr(C) struct Aligned { tag: u8, value: i32 }
+impl Copy for Aligned {}
+repr(C) packed struct Frame { tag: u8, value: i32 }
+impl Copy for Frame {}
+extern "C" fn echo: Frame -> Frame mock identity;
+
+fn main = () -> i32 {
+    let frame = echo (Frame 1 42);
+    frame.value
+}

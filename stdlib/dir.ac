@@ -1,0 +1,58 @@
+import std.io;
+
+struct DirEntry { name: Vec u8, directory: Bool }
+
+fn dir_path = path: ref Vec u8 -> Result DirCursor IoError {
+    if vec.len path == 0 { return Err InvalidPath; }
+    let cursor = dir_cursor ();
+    let i: usize = 0;
+    while i < (vec.len path) {
+        let part = vec.get path i;
+        match part {
+            None => { return Err InvalidRange; }
+            Some b => {
+                if dir_push cursor b != 0 { return Err InvalidPath; }
+            }
+        }
+        i = i + 1;
+    }
+    Ok cursor
+}
+
+// 只创建末级目录；同名普通目录已存在时也成功。
+pub fn dir.create = path: ref Vec u8 -> Result () IoError {
+    let cursor = dir_path path |?;
+    if dir_mkdir cursor != 0 { return Err InvalidPath; }
+    Ok ()
+}
+
+pub fn dir.open = path: ref Vec u8 -> Result DirCursor IoError {
+    let cursor = dir_path path |?;
+    if dir_start cursor != 0 { return Err OpenFailed; }
+    Ok cursor
+}
+
+// 名称归返回值所有，下一次读取或关闭游标后仍然有效。读错或分配失败应停止本次遍历。
+pub fn dir.next = cursor: mut DirCursor -> Result (Option DirEntry) IoError {
+    let kind = dir_advance cursor;
+    if kind == 0 { return Ok None; }
+    if kind < 1 { return Err ReadFailed; }
+    if kind > 2 { return Err ReadFailed; }
+    let made = vec.try_new u8 32;
+    match made {
+        Err _ => { return Err NoBuffer; }
+        Ok name => {
+            let i: usize = 0;
+            while true {
+                let n = dir_byte cursor i;
+                if n == -1 { break; }
+                let byte = as_overflow u8 n;
+                if byte.overflow { return Err ReadFailed; }
+                let pushed = vec.try_push name byte.value;
+                match pushed { Err _ => { return Err NoBuffer; } Ok _ => {} }
+                i = i + 1;
+            }
+            return Ok (Some (DirEntry name (kind == 2)));
+        }
+    }
+}

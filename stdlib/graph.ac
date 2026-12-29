@@ -1,0 +1,106 @@
+import std.slotmap;
+
+// 当前 Vec 支持扁平 Copy 元素。每个端点保留下标和世代。
+struct GraphEdge {
+    src: usize, srcGen: u32, dst: usize, dstGen: u32
+}
+impl Copy for GraphEdge {}
+struct Graph { nodes: SlotMap, edges: Vec GraphEdge }
+
+pub fn graph.try_new = capacity: usize -> Result Graph AllocError {
+    let made = slotmap.try_new capacity;
+    match made {
+        Ok nodes => {
+            let links = vec.try_new GraphEdge capacity;
+            match links {
+                Ok edges => {
+                    let g = Graph nodes edges;
+                    return Ok g;
+                }
+                Err e => { return Err e; }
+            }
+        }
+        Err e => { return Err e; }
+    }
+}
+
+pub fn graph.try_add = g: mut Graph -> value: i32 -> Result NodeId AllocError {
+    slotmap.try_insert g.nodes value
+}
+
+pub fn graph.get = g: ref Graph -> id: NodeId -> Option i32 {
+    slotmap.get g.nodes id
+}
+
+pub fn graph.edge_count = g: ref Graph -> usize {
+    vec.len g.edges
+}
+
+pub fn graph.has_edge = g: ref Graph -> a: NodeId -> b: NodeId -> Bool {
+    let i: usize = 0;
+    while i < (graph.edge_count g) {
+        let found = vec.get g.edges i;
+        match found {
+            Some e => {
+                if e.src == a.index {
+                    if e.srcGen == a.generation {
+                        if e.dst == b.index {
+                            if e.dstGen == b.generation { return true; }
+                        }
+                    }
+                }
+            }
+            None => { return false; }
+        }
+        i = i + 1;
+    }
+    false
+}
+
+// 有向图允许自环。重复边和失效端点均不改变图。
+pub fn graph.try_connect = g: mut Graph -> a: NodeId -> b: NodeId -> Result Bool AllocError {
+    let src = graph.get g a;
+    match src { Some _ => {} None => { return Ok false; } }
+    let dst = graph.get g b;
+    match dst { Some _ => {} None => { return Ok false; } }
+    if graph.has_edge g a b { return Ok false; }
+    let e = GraphEdge a.index a.generation b.index b.generation;
+    let added = vec.try_push g.edges e;
+    match added {
+        Ok _ => { return Ok true; }
+        Err err => { return Err err; }
+    }
+}
+
+// 删除入边、出边和自环。逆序扫描，填到空位的末项已经检查过。
+pub fn graph.remove = g: mut Graph -> id: NodeId -> Option i32 {
+    let out = slotmap.remove g.nodes id;
+    match out {
+        Some value => {
+            let i = graph.edge_count g;
+            while i > 0 {
+                i = i - 1;
+                let found = vec.get g.edges i;
+                match found {
+                    Some e => {
+                        let remove = false;
+                        if e.src == id.index { remove = true; }
+                        if e.dst == id.index { remove = true; }
+                        if remove {
+                            let last = vec.pop g.edges;
+                            if i < (graph.edge_count g) {
+                                match last {
+                                    Some tail => { vec.set g.edges i tail; }
+                                    None => {}
+                                }
+                            }
+                        }
+                    }
+                    None => {}
+                }
+            }
+            return Some value;
+        }
+        None => { return None; }
+    }
+}

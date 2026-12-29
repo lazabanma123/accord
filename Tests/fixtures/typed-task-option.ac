@@ -1,0 +1,17 @@
+import std.task;
+import std.option;
+
+fn score = item: ref Option (Owned i32) -> i32 {
+    match item { Some _ => { return 40; } None => { return 2; } }
+}
+
+fn main = () -> i32 {
+    let a: Option (Owned i32) = None;
+    let tmp = heap.new 1;
+    let b: Option (Owned i32) = Some tmp;
+    let x = task.spawn score a;
+    let y = task.spawn score b;
+    let first = task.result x;
+    let second = task.result y;
+    first + second
+}

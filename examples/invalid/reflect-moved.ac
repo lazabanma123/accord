@@ -1,0 +1,16 @@
+import std.lang.reflect;
+
+struct Payload { value: Owned i32 }
+
+fn bad = T: Type -> Decl {
+    quote {
+        fn consume_twice = p: #T -> i32 {
+            let a = p;
+            let b = p;
+            0
+        }
+    }
+}
+
+bad! Payload;
+fn main = () -> i32 { 0 }

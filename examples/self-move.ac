@@ -1,0 +1,6 @@
+fn main = () -> i32 {
+    let a = heap.new 42;
+    let a = a;
+    a = a;
+    a.read ()
+}

@@ -1,0 +1,40 @@
+import std.dir;
+import std.net;
+
+// 主动丢弃已打开的游标、监听器和连接，检查错误出口中的作用域清理。
+fn run = () -> Result () IoError {
+    let path = io.arg 0 |?;
+    let cursor = dir.open path |?;
+    let listener = net_listen ();
+    let client = net_connect (net_port listener) 3000;
+    if net_status client != 0 { return Err OpenFailed; }
+    let peer = net_accept listener 3000;
+    if net_status peer != 0 { return Err OpenFailed; }
+    let byte = vec.try_push path 0;
+    match byte { Err _ => { return Err NoBuffer; } Ok _ => {} }
+    let bad = dir.open path |?;
+    Ok ()
+}
+
+fn main = () -> i32 {
+    let result = run ();
+    match result {
+        Ok _ => { return 1; }
+        Err e => {
+            match e {
+                InvalidPath => { return 2; }
+                InvalidArgument => { return 3; }
+                InvalidRange => { return 3; }
+                NoBuffer => { return 3; }
+                NotFound => { return 3; }
+                OpenFailed => { return 3; }
+                ReadFailed => { return 3; }
+                WriteFailed => { return 3; }
+                SyncFailed => { return 3; }
+                CloseFailed => { return 3; }
+                ReplaceFailed => { return 3; }
+                RemoveFailed => { return 3; }
+            }
+        }
+    }
+}

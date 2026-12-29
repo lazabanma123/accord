@@ -1,0 +1,19 @@
+import std.task;
+
+fn change = (a: Array i32 2, n: i32) -> Array i32 2 {
+    array_set a 0 n
+}
+
+fn main = () -> i32 {
+    let base: Array i32 2 = array_repeat 2 7;
+    let a = task.spawn change base 13;
+    let b = task.spawn change base 29;
+    base = array_set base 1 99;
+    let left = task.result a;
+    let right = task.result b;
+    if array_get base 0 != 7 { return -1; }
+    if array_get base 1 != 99 { return -2; }
+    if array_get left 1 != 7 { return -3; }
+    if array_get right 1 != 7 { return -4; }
+    add (array_get left 0) (array_get right 0)
+}

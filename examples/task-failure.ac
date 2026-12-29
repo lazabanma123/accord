@@ -1,0 +1,24 @@
+import std.task;
+
+fn analyze = x: i32 -> i32 { add x 1 }
+fn inspect = x: i32 -> i32 { add x 2 }
+
+extern "C" fn can_start: () -> i32 with Thread mock available;
+
+enum Started { Ok Task, Err i32 }
+
+pub fn try_spawn = audio: ref Owned i32 -> Started {
+    if (can_start ()) == 0 { return Err 1; }
+    let t = spawn inspect audio;
+    Ok t
+}
+
+fn main = () -> i32 {
+    let audio = heap.new 40;
+    let a = spawn analyze audio;
+    let r = try_spawn audio;
+    match r {
+        Ok t => { return result t; }
+        Err code => { return add (audio.read ()) code; }
+    }
+}

@@ -1,0 +1,8 @@
+fn main = () -> i32 {
+    let n = 7;
+    let initial = n;
+    let a = heap.new initial;
+    let b = clone a;
+    b.write 35;
+    add (a.read ()) (b.read ())
+}

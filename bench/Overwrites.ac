@@ -1,0 +1,25 @@
+import std.vec;
+
+struct Row { a: i32, b: u32, c: f64, d: i32, e: i64, f: i32, g: i32 }
+impl Copy for Row {}
+
+fn churn = () -> Result i32 AllocError {
+    let rows = vec.try_new Row 1 |?;
+    let n = vec.try_push rows (Row 0 1 2.5 3 4 5 6) |?;
+    let i: i32 = 0;
+    while i < 1000000 {
+        let row = Row i 1 2.5 3 4 5 6;
+        if vec.set rows 0 row == false { return Ok 1; }
+        i = i + 1;
+    }
+    let last = vec.get rows 0;
+    match last {
+        Some v => { return Ok v.a; }
+        None => { return Ok 2; }
+    }
+}
+
+fn main = () -> i32 {
+    let result = churn ();
+    match result { Ok n => { return n; } Err _ => { return -1; } }
+}

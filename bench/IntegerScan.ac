@@ -1,0 +1,45 @@
+// 2048 * 32768 checked increments. Expected checksum: 69204992.
+import std.vec;
+
+fn scan = () -> Result i32 AllocError {
+    let size: usize = 2048;
+    let xs = vec.try_new usize size |?;
+    let i: usize = 0;
+    while i < size {
+        let n = vec.try_push xs i |?;
+        i = i + 1;
+    }
+    let pass = 0;
+    while pass < 32768 {
+        i = 0;
+        while i < size {
+            let found = vec.get xs i;
+            match found {
+                Some x => {
+                    let next = x + 1;
+                    if vec.set xs i next == false { return Err InvalidLayout; }
+                }
+                None => { return Err InvalidLayout; }
+            }
+            i = i + 1;
+        }
+        pass = pass + 1;
+    }
+    i = 0;
+    let sum: usize = 0;
+    while i < size {
+        let found = vec.get xs i;
+        match found {
+            Some x => { sum = sum + x; }
+            None => { return Err InvalidLayout; }
+        }
+        i = i + 1;
+    }
+    let result = as_overflow i32 sum;
+    Ok result.value
+}
+
+fn main = () -> i32 {
+    let result = scan ();
+    match result { Ok n => { return n; } Err _ => { return -1; } }
+}

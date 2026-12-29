@@ -1,0 +1,163 @@
+import std.runtime;
+import std.option;
+
+// 复制 Gc 只复制编号，不会自动增加根。next 是所有权链，left/right 是图边。
+struct Gc { tag: i32, id: i32 }
+impl Copy for Gc {}
+struct GcNode {
+    id: i32, left: i32, right: i32, marked: Bool,
+    value: Owned i32, next: Option (Owned GcNode)
+}
+struct GcRuntime { tag: i32, last: i32, head: Option (Owned GcNode) }
+
+// 可能互传句柄的池必须共用同一个只增不回退的 serial。
+pub fn gc_runtime = serial: mut i32 -> GcRuntime {
+    let tag = runtime_id serial;
+    GcRuntime tag 0 None
+}
+
+fn gc_insert = pool: GcRuntime -> n: i32 -> GcRuntime {
+    let GcRuntime tag last head = pool;
+    let id = last + 1;
+    let item = GcNode id 0 0 false (heap.new n) head;
+    let node = heap.new item;
+    GcRuntime tag id (Some node)
+}
+
+pub fn gc_new = pool: mut GcRuntime -> n: i32 -> Gc {
+    pool = gc_insert pool n;
+    Gc pool.tag pool.last
+}
+
+struct GcVisit { id: i32, mark: Bool, dest: i32, second: Bool,
+                 found: Bool, value: i32, left: i32, right: i32 }
+
+// dest 为零时不改边。只在首次标记时返回后继，遇到环就在已访问节点停下。
+fn gc_visit = head: Option (Owned GcNode) -> q: mut GcVisit -> Option (Owned GcNode) {
+    match head {
+        None => { return None; }
+        Some node => {
+            let GcNode id left right marked value next = node;
+            if id == q.id {
+                q.found = true;
+                q.value = value.read ();
+                if q.dest != 0 {
+                    if q.second { right = q.dest; } else { left = q.dest; }
+                }
+                if q.mark {
+                    if marked == false {
+                        marked = true;
+                        q.left = left;
+                        q.right = right;
+                    }
+                }
+            } else {
+                next = gc_visit next q;
+            }
+            let item = GcNode id left right marked value next;
+            let saved = heap.new item;
+            return Some saved;
+        }
+    }
+}
+
+fn gc_update = pool: GcRuntime -> q: mut GcVisit -> GcRuntime {
+    let GcRuntime tag last head = pool;
+    head = gc_visit head q;
+    GcRuntime tag last head
+}
+
+pub fn gc_read = pool: mut GcRuntime -> h: Gc -> Option i32 {
+    if pool.tag != h.tag { return None; }
+    let q = GcVisit h.id false 0 false false 0 0 0;
+    pool = gc_update pool q;
+    if q.found { return Some q.value; }
+    None
+}
+
+pub fn gc_link = pool: mut GcRuntime -> src: Gc -> dst: Gc -> second: Bool -> Bool {
+    if src.tag != pool.tag { return false; }
+    let valid = gc_read pool dst;
+    match valid { None => { return false; } Some _ => {} }
+    let q = GcVisit src.id false dst.id second false 0 0 0;
+    pool = gc_update pool q;
+    q.found
+}
+
+fn gc_mark = pool: mut GcRuntime -> id: i32 -> Bool {
+    let q = GcVisit id true 0 false false 0 0 0;
+    pool = gc_update pool q;
+    if q.left != 0 { gc_mark pool q.left; }
+    if q.right != 0 { gc_mark pool q.right; }
+    q.found
+}
+
+fn gc_sweep = head: Option (Owned GcNode) -> freed: mut i32 -> Option (Owned GcNode) {
+    match head {
+        None => { return None; }
+        Some node => {
+            let GcNode id left right marked value next = node;
+            let rest = gc_sweep next freed;
+            if marked {
+                let item = GcNode id left right false value rest;
+                let saved = heap.new item;
+                return Some saved;
+            }
+            freed = freed + 1;
+            return rest;
+        }
+    }
+}
+
+fn gc_clean = pool: GcRuntime -> freed: mut i32 -> GcRuntime {
+    let GcRuntime tag last head = pool;
+    head = gc_sweep head freed;
+    GcRuntime tag last head
+}
+
+// 无根显式传 None。传错池或过期根时拒绝本轮清扫，不能当成空根。
+pub fn gc_collect = pool: mut GcRuntime -> root: Option Gc -> Option i32 {
+    match root {
+        Some h => {
+            if pool.tag != h.tag { return None; }
+            if gc_mark pool h.id {} else { return None; }
+        }
+        None => {}
+    }
+    let freed = 0;
+    pool = gc_clean pool freed;
+    Some freed
+}
+
+// 每次收集消费一条根链，句柄本身仍可复制和使用。
+struct GcRoot { handle: Gc, next: Option (Owned GcRoot) }
+
+pub fn gc_root = h: Gc -> rest: Option (Owned GcRoot) -> Option (Owned GcRoot) {
+    let entry = GcRoot h rest;
+    let node = heap.new entry;
+    Some node
+}
+
+// 递归进入时只验证，返回时才标记。任一根无效时，所有层都跳过标记。
+fn gc_mark_roots = pool: mut GcRuntime -> roots: Option (Owned GcRoot) -> Bool {
+    match roots {
+        None => { return true; }
+        Some node => {
+            let GcRoot h rest = node;
+            let valid = gc_read pool h;
+            match valid { None => { return false; } Some _ => {} }
+            let ready = gc_mark_roots pool rest;
+            if ready { return gc_mark pool h.id; }
+            return false;
+        }
+    }
+}
+
+// 空链会清空池。重复根和共享的后继沿用同一轮标记。
+pub fn gc_collect_many = pool: mut GcRuntime -> roots: Option (Owned GcRoot) -> Option i32 {
+    let ready = gc_mark_roots pool roots;
+    if ready == false { return None; }
+    let freed = 0;
+    pool = gc_clean pool freed;
+    Some freed
+}

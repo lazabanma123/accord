@@ -1,0 +1,13 @@
+import std.task;
+
+fn analyze = x: i32 -> i32 { add x 1 }
+fn inspect = x: i32 -> i32 { add x 2 }
+
+fn main = () -> i32 {
+    let audio = heap.new 40;
+    let a = spawn analyze audio;
+    let b = spawn inspect audio;
+    let n = result b;
+    audio.write n;
+    result a
+}

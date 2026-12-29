@@ -1,0 +1,10 @@
+pub fn bump = x: Owned i32 -> Owned i32 {
+    x.write (add (x.read ()) 35);
+    return x;
+}
+
+fn main = () -> i32 {
+    let a = heap.new 7;
+    a = bump a;
+    a.read ()
+}

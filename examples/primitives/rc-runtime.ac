@@ -1,0 +1,148 @@
+import std.lang.oop;
+import std.arena;
+import std.option;
+import std.release;
+
+// 每个 Runtime 同时持有至多一份载荷。tag 由调用者分配，必须互异。
+// 凭证存在本实例的 Arena 中，载荷在堆中，可以先于 Arena 回收。
+struct RcRuntime { tickets: Arena, tag: i32, data: Option (Owned i32), count: i32 }
+struct Rc T { token: Owned i32 }
+
+// 这里故意只观察自动清理拿到的凭证。Self 没有父对象的写回端口。
+impl Release for Rc i32 {
+    fn release = self: Rc i32 -> () {
+        let Rc token = self;
+        let key = token.read ();
+        ()
+    }
+}
+
+fn issue = pool: mut Arena -> n: i32 -> Result (Owned i32) AllocError {
+    pool.try_new n
+}
+
+pub fn new = rt: mut RcRuntime -> value: i32 -> Result (Rc i32) AllocError {
+    if rt.count != 0 { return Err InvalidLayout; }
+    let payload = heap.try_new value;
+    match payload {
+        Ok x => {
+            let made = issue rt.tickets rt.tag;
+            match made {
+                Ok token => {
+                    rt.data = Some x;
+                    rt.count = 1;
+                    let h: Rc i32 = Rc token;
+                    return Ok h;
+                }
+                Err e => { return Err e; }
+            }
+        }
+        Err e => { return Err e; }
+    }
+}
+
+fn share = rt: mut RcRuntime -> h: ref (Rc i32) -> Result (Rc i32) AllocError {
+    if h.token.read () != rt.tag { return Err InvalidLayout; }
+    if rt.count == 0 { return Err InvalidLayout; }
+    if rt.count == 2147483647 { return Err OutOfMemory; }
+    let made = issue rt.tickets rt.tag;
+    match made {
+        Ok token => {
+            rt.count = rt.count + 1;
+            let other: Rc i32 = Rc token;
+            return Ok other;
+        }
+        Err e => { return Err e; }
+    }
+}
+
+// 归还给错误的池时必须交回原句柄。
+fn give_back = rt: mut RcRuntime -> h: Rc i32 -> Option (Rc i32) {
+    if h.token.read () != rt.tag { return Some h; }
+    if rt.count == 0 { return Some h; }
+    rt.count = rt.count - 1;
+    if rt.count == 0 { rt.data = None; }
+    None
+}
+
+// 成功时只返回副本。即使第二张凭证分配失败，原句柄也在这里归还。
+fn keep = rt: mut RcRuntime -> h: Rc i32 -> Result (Rc i32) AllocError {
+    let copy = rt.share h;
+    let rejected = rt.give_back h;
+    match rejected { Some _ => { return Err InvalidLayout; } None => {} }
+    copy
+}
+
+fn load = data: ref Option (Owned i32) -> Option i32 {
+    match data { Some x => { return Some (x.read ()); } None => { return None; } }
+}
+
+fn read = rt: ref RcRuntime -> h: ref (Rc i32) -> Option i32 {
+    if h.token.read () != rt.tag { return None; }
+    load rt.data
+}
+
+// 两池载荷相等，拒绝读错池和还错池后仍须能读回原对象。
+fn use_copy = left: mut RcRuntime -> right: mut RcRuntime -> h: Rc i32 -> i32 {
+    let wrong = right.read h;
+    match wrong { Some _ => { return -4; } None => {} }
+    let refused = right.give_back h;
+    match refused {
+        Some back => {
+            if right.count != 1 { return -5; }
+            let val = left.read back;
+            let rest = left.give_back back;
+            match rest { Some _ => { return -7; } None => {} }
+            match val { Some n => { return n; } None => { return -6; } }
+        }
+        None => { return -8; }
+    }
+}
+
+fn run = a: Arena -> b: Arena -> i32 {
+    let left = RcRuntime a 11 None 0;
+    let right = RcRuntime b 22 None 0;
+    let one = left.new 32;
+    let two = right.new 32;
+    match one {
+        Ok first => {
+            let copy = keep left first;
+            match copy {
+                Ok h => {
+                    if left.count != 1 { return -3; }
+                    let n = use_copy left right h;
+                    if n != 32 { return n; }
+                }
+                Err _ => { return -9; }
+            }
+        }
+        Err _ => { return -10; }
+    }
+    if left.count != 0 { return -11; }
+    let empty = load left.data;
+    match empty { Some _ => { return -12; } None => {} }
+    match two {
+        Ok h => {
+            let val = right.read h;
+            let rest = right.give_back h;
+            match rest { Some _ => { return -13; } None => {} }
+            if right.count != 0 { return -14; }
+            match val { Some n => { return n; } None => { return -18; } }
+        }
+        Err _ => { return -15; }
+    }
+}
+
+fn main = () -> i32 {
+    let a = arena.try_new 8;
+    let b = arena.try_new 4;
+    match a {
+        Ok x => {
+            match b {
+                Ok y => { return run x y; }
+                Err _ => { return -16; }
+            }
+        }
+        Err _ => { return -17; }
+    }
+}

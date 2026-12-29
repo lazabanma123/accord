@@ -1,0 +1,12 @@
+import std.rc;
+
+fn main = () -> i32 {
+    let made = rc.try_new i32 42;
+    match made {
+        Ok a => {
+            let key = a.ticket;
+            return 0;
+        }
+        Err _ => { return -1; }
+    }
+}

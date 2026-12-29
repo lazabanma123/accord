@@ -1,0 +1,19 @@
+import std.arena;
+import std.task;
+
+fn worker = x: Owned i32 -> i32 { x.read () }
+
+fn run = () -> Result i32 AllocError {
+    let pool = arena.try_new 8 |?;
+    let x = pool.try_new 42 |?;
+    let job = task.spawn_owned worker x;
+    let another = arena.try_new 8 |?;
+    let n = task.result job;
+    pool = another;
+    Ok n
+}
+
+fn main = () -> i32 {
+    let r = run ();
+    match r { Ok n => { return n; } Err _ => { return -1; } }
+}

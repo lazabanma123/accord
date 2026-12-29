@@ -1,0 +1,8 @@
+// 溢出由调用者处理。
+enum CheckedI32 { Sum i32, Overflow }
+
+pub fn checked_add = (x: i32, y: i32) -> CheckedI32 {
+    let r = add_overflow x y;
+    if r.overflow { return Overflow; }
+    Sum r.value
+}

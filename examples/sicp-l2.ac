@@ -1,0 +1,253 @@
+// SICP · L2。同一份求值器在编译期运行，结果成为静态长度。
+// 在仓库根目录运行 lake env lean --run Main.lean --l2-steps 1000000 examples/sicp-l2.ac
+// 从文件末尾的 demo 往上读。输入是 S 表达式树，数字是符号的内部编码。
+
+// (i64 -> i32) 表示一棵树。路径 1 读根，最低位 0 走 car，1 走 cdr。
+// cons 捕获左右两棵树。car 和 cdr 只给查询路径追加一位。
+// 整数 >= -100。-101 是 pair，-102 是 nil，-103 是闭包，-104 是错误。
+// quote lambda if 用 -110..-112。+ - * = cons car cdr atom? 用 -120..-127。
+// 符号从 -200 递减，同一个名字始终使用同一个编号。
+fn atom = value: i32 -> path: i64 -> i32 { value }
+fn node = (tag: i32, a: (i64 -> i32), d: (i64 -> i32)) -> path: i64 -> i32 {
+    if path == 1 { return tag; }
+    if path % 2 == 0 { return a (path / 2); }
+    d (path / 2)
+}
+fn cons = (a: (i64 -> i32), d: (i64 -> i32)) -> (i64 -> i32) { node (-101) a d }
+fn car = p: (i64 -> i32) -> path: i64 -> i32 { p (path * 2) }
+fn cdr = p: (i64 -> i32) -> path: i64 -> i32 { p (path * 2 + 1) }
+fn nil = path: i64 -> i32 { -102 }
+fn one = a: (i64 -> i32) -> (i64 -> i32) { cons a nil }
+fn two = (a: (i64 -> i32), b: (i64 -> i32)) -> (i64 -> i32) { cons a (one b) }
+fn three = (a: (i64 -> i32), b: (i64 -> i32), c: (i64 -> i32)) -> (i64 -> i32) {
+    cons a (two b c)
+}
+fn four = (a: (i64 -> i32), b: (i64 -> i32), c: (i64 -> i32), d: (i64 -> i32)) -> (i64 -> i32) {
+    cons a (three b c d)
+}
+fn second = xs: (i64 -> i32) -> (i64 -> i32) { car (cdr xs) }
+fn third = xs: (i64 -> i32) -> (i64 -> i32) { second (cdr xs) }
+fn fourth = xs: (i64 -> i32) -> (i64 -> i32) { third (cdr xs) }
+
+// 闭包也有两个分量。左边是 lambda 表达式，右边是定义时的环境。
+fn error = path: i64 -> i32 { -104 }
+fn procedure = (form: (i64 -> i32), env: (i64 -> i32)) -> (i64 -> i32) {
+    node (-103) form env
+}
+
+// 环境是 ((name . value) ...)。从最近的一层开始查。
+fn lookup = (name: i32, env: (i64 -> i32)) -> (i64 -> i32) {
+    let xs = env;
+    while xs 1 == -101 {
+        let binding = car xs;
+        if car binding 1 == name {
+            let v = cdr binding;
+            if v 1 == -101 { return v; }
+            if v 1 == -103 { return v; }
+            return atom (v 1);
+        }
+        xs = cdr xs;
+    }
+    error
+}
+
+fn extend = (names: (i64 -> i32), args: (i64 -> i32), env: (i64 -> i32)) -> (i64 -> i32) {
+    if names 1 == -102 {
+        if args 1 == -102 { return env; }
+        return error;
+    }
+    if names 1 != -101 { return error; }
+    if args 1 != -101 { return error; }
+    if car names 1 > -200 { return error; }
+    extend (cdr names) (cdr args) (cons (cons (atom (car names 1)) (car args)) env)
+}
+
+fn truth = b: Bool -> (i64 -> i32) {
+    if b { return atom 1; }
+    atom 0
+}
+
+fn number = n: i32 -> (i64 -> i32) {
+    if n < -100 { return error; }
+    atom n
+}
+
+fn primitive = (op: i32, args: (i64 -> i32)) -> (i64 -> i32) {
+    if args 1 != -101 { return error; }
+    let a = car args;
+    let x = a 1;
+    if cdr args 1 == -102 {
+        if op == -127 { return truth (x != -101); }
+        if x != -101 { return error; }
+        if op == -125 { return car a; }
+        if op == -126 { return cdr a; }
+        return error;
+    }
+    if cdr (cdr args) 1 != -102 { return error; }
+    let b = second args;
+    let y = b 1;
+    if op == -124 { return cons a b; }
+    if op == -123 {
+        if x == -101 { return atom 0; }
+        if x == -103 { return atom 0; }
+        return truth (x == y);
+    }
+    if x < -100 { return error; }
+    if y < -100 { return error; }
+    if op == -120 { return number (x + y); }
+    if op == -121 { return number (x - y); }
+    if op == -122 { return number (x * y); }
+    error
+}
+
+fn apply = (proc: (i64 -> i32), args: (i64 -> i32)) -> (i64 -> i32) {
+    if proc 1 != -103 { return primitive (proc 1) args; }
+    let form = car proc;
+    let env = extend (second form) args (cdr proc);
+    if env 1 == -104 { return error; }
+    eval (third form) env
+}
+
+fn operands = (forms: (i64 -> i32), env: (i64 -> i32)) -> (i64 -> i32) {
+    if forms 1 == -102 { return nil; }
+    if forms 1 != -101 { return error; }
+    let x = eval (car forms) env;
+    if x 1 == -104 { return error; }
+    let xs = operands (cdr forms) env;
+    if xs 1 == -104 { return error; }
+    cons x xs
+}
+
+// 只重建语法树，缩短选择器链。含环境的过程值不能这样重建。
+fn materialize = exp: (i64 -> i32) -> (i64 -> i32) {
+    let t = exp 1;
+    if t != -101 { return atom t; }
+    cons (materialize (car exp)) (materialize (cdr exp))
+}
+
+fn exact = (xs: (i64 -> i32), count: i32) -> Bool {
+    let path: i64 = 1;
+    let i = 0;
+    while i < count {
+        if xs path != -101 { return false; }
+        path = path * 2 + 1;
+        i = i + 1;
+    }
+    xs path == -102
+}
+
+// 普通过程从左到右求实参。quote 不求值，if 只求选中的分支。
+fn eval = (exp: (i64 -> i32), env: (i64 -> i32)) -> (i64 -> i32) {
+    let t = exp 1;
+    if t <= -200 { return lookup t env; }
+    if t != -101 { return atom t; }
+
+    let op = car exp 1;
+    if op == -110 {
+        if exact exp 2 == false { return error; }
+        return materialize (second exp);
+    }
+    if op == -111 {
+        if exact exp 3 == false { return error; }
+        return procedure (materialize exp) env;
+    }
+    if op == -112 {
+        if exact exp 4 == false { return error; }
+        let test = eval (second exp) env;
+        if test 1 == -104 { return error; }
+        if test 1 == 0 { return eval (fourth exp) env; }
+        return eval (third exp) env;
+    }
+    let proc = eval (car exp) env;
+    if proc 1 == -104 { return error; }
+    let args = operands (cdr exp) env;
+    if args 1 == -104 { return error; }
+    apply proc args
+}
+
+// 这段 Lisp 自己实现了一个一元子集的求值器。ev 作为实参传给自己，
+// env 是一个函数。构造 lambda 时捕获它，应用时只覆盖形参对应的符号。
+//
+// (lambda (ev e env)
+//   (if (atom? e) (env e)
+//       (if (= (car e) (quote quote)) (car (cdr e))
+//           (if (= (car e) (quote lambda))
+//               (lambda (arg)
+//                 (ev ev (car (cdr (cdr e)))
+//                     (lambda (k)
+//                       (if (= k (car (car (cdr e)))) arg (env k)))))
+//               ((ev ev (car e) env) (ev ev (car (cdr e)) env))))))
+//
+// 用 one / two / three / four 构造相应长度的 S 表达式。
+// 下面的 let 只给重复的子树取名，真正选分支和查环境的工作都在 eval 中。
+fn evaluator = () -> (i64 -> i32) {
+    let lit = atom (-110);
+    let lambda = atom (-111);
+    let cond = atom (-112);
+    let equal = atom (-123);
+    let head = atom (-125);
+    let tail = atom (-126);
+    let isAtom = atom (-127);
+    let ev = atom (-200);
+    let e = atom (-201);
+    let env = atom (-202);
+    let arg = atom (-203);
+    let k = atom (-204);
+
+    let op = two head e;
+    let operand = two head (two tail e);
+    let body = two head (two tail (two tail e));
+    let param = two head operand;
+    let bind = three lambda (one k) (four cond (three equal k param) arg (two env k));
+    let closure = three lambda (one arg) (four ev ev body bind);
+    let invoke = two (four ev ev op env) (four ev ev operand env);
+    let compound = four cond (three equal op (two lit lambda)) closure invoke;
+    let special = four cond (three equal op (two lit lit)) operand compound;
+    three lambda (three ev e env) (four cond (two isAtom e) (two env e) special)
+}
+
+// ((lambda (me) (me me (quote program) (lambda (key) key))) evaluator)
+fn meta = program: (i64 -> i32) -> i32 {
+    let me = atom (-205);
+    let key = atom (-206);
+    let lit = atom (-110);
+    let lambda = atom (-111);
+    let initial = three lambda (one key) key;
+    let run = four me me (two lit program) initial;
+    let driver = three lambda (one me) run;
+    eval (two driver (evaluator ())) nil 1
+}
+
+// 在 L2 运行 Lisp 的 if。没有选中的分支含未绑定符号，不能被求值。
+// (if (= 6 6) (* 6 7) missing)
+fn make_answer = () -> (i64 -> i32) {
+    let cond = atom (-112);
+    let equal = atom (-123);
+    let times = atom (-122);
+    let missing = atom (-210);
+    let test = three equal (atom 6) (atom 6);
+    let yes = three times (atom 6) (atom 7);
+    eval (four cond test yes missing) nil
+}
+
+// 用类型位置触发 L2。负数和错误码单独返回，不把它们当作数组长度。
+fn extent = n: i32 -> i32 {
+    if n < 0 { return 0; }
+    n
+}
+
+// ((lambda (x) x) (car (quote (42 99))))
+fn demo = () -> i32 {
+    let x = atom (-211);
+    let identity = three (atom (-111)) (one x) x;
+    let data = two (make_answer ()) (atom 99);
+    let pick = two (atom (-125)) (two (atom (-110)) data);
+    meta (two identity pick)
+}
+
+fn main = () -> i32 {
+    let result = demo ();
+    let Witness = Array i32 (extent result);
+    if result < 0 { return result; }
+    array_len Witness
+}

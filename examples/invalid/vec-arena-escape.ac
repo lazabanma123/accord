@@ -1,0 +1,19 @@
+import std.arena;
+import std.vec;
+
+fn bad = v: mut Vec (Owned i32) -> () {
+    let r = arena.try_new 16;
+    match r {
+        Ok a => {
+            let o = a.try_new 42;
+            match o {
+                Ok x => { let result = vec.try_push v x; }
+                Err _ => {}
+            }
+        }
+        Err _ => {}
+    }
+    ()
+}
+
+fn main = () -> i32 { 0 }

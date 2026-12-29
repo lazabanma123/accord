@@ -1,0 +1,237 @@
+import Accord.Interpreter
+import Accord.Source
+import Tests.RuntimeChecks
+
+/-! 对最终 Procedure 复查资源投影。按程序统计，同名的库过程在不同程序中分别计入。
+    运行 lake env lean --run Tests/Checks/CheckProjection.lean。拒绝类别和原生对照由 CheckC11 检查。 -/
+open Accord
+
+-- 枚举计算指令，新增构造时必须显式决定是否直接产生整槽操作。
+-- 对没有直接映射的指令，只统计出现情况，不推断它没有资源影响。
+private def mapping : Op → String × Bool
+  | .mem .. => ("mem",true)
+  | .port .. => ("port",true)
+  | .acquire .. => ("acquire",true)
+  | .vacant .. => ("vacant",true)
+  | .fresh .. => ("fresh",true)
+  | .duplicate .. => ("duplicate",true)
+  | .retire .. => ("retire",true)
+  | .push .. => ("push",false)
+  | .get .. => ("get",false)
+  | .set .. => ("set",false)
+  | .binary .. => ("binary",false)
+  | .floating .. => ("floating",false)
+  | .convert .. => ("convert",false)
+  | .pack .. => ("pack",false)
+  | .field .. => ("field",false)
+  | .drop => ("drop",false)
+  | .function .. => ("function",false)
+  | .apply .. => ("apply",false)
+  | .invoke _ args .. => ("invoke",args.any (·.1.heap))
+  | .ret => ("ret",false)
+  | .seal .. => ("seal",false)
+  | .openCell .. => ("openCell",false)
+  | .inactive .. => ("inactive",false)
+  | .gather .. => ("gather",false)
+  | .host .. => ("host",false)
+  | .worker .. => ("worker",false)
+  | .launch .. => ("launch",false)
+  | .available => ("available",false)
+  | .storage .. => ("storage",false)
+  | .elements .. => ("elements",false)
+
+private def collectOps (seen : List String) (ops : List Op) :=
+  ops.foldl (fun acc op => acc.insert (mapping op).1) seen
+
+private def collect (seen : List String) : Code → List String
+  | .block ops => collectOps seen ops
+  | .seq a b | .branch a b => collect (collect seen a) b
+  | .loop test body => collect (collectOps seen test) body
+  | .exit _ => seen
+
+private structure Counts where
+  seen : List String := []
+  direct : Nat := 0
+  returns : Nat := 0
+  loops : Nat := 0
+  replay : Nat := 0
+
+private def Counts.total (s : Counts) := s.direct + s.returns + s.loops + s.replay
+
+private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO Counts := do
+  let mut s := init
+  for p in ps do
+    unless p.code.allOps (fun op => (mapping op).2 == !op.effects.isEmpty) do
+      throw (IO.userError s!"{file}/{p.name}: unexpected instruction mapping")
+    s := {s with seen := collect s.seen p.code}
+    let q := p.code.project
+    unless q.check do throw (IO.userError s!"{file}/{p.name}: projection failed")
+    if q.strict?.isSome then s := {s with direct := s.direct + 1}
+    else if q.routesReturns then s := {s with returns := s.returns + 1}
+    else if q.routesExits then s := {s with loops := s.loops + 1}
+    else
+      IO.println s!"replay {file}/{p.name}"
+      s := {s with replay := s.replay + 1}
+  return s
+
+-- 直接检查代表程序的端口。只依赖名字之间的关系，不固定降解器的编号。
+private def proc (ps : Array Procedure) (name : String) : IO Projection := do
+  let some p := ps.find? (·.name == name) | throw (IO.userError s!"missing {name}")
+  return p.code.project
+
+open SHITalgebra.Owner in
+private def linear : Projection → Option (List Instr)
+  | .block xs => some xs
+  | .seq a b => List.append <$> linear a <*> linear b
+  | .exit .returned => some []
+  | _ => none
+
+private def sample (name : String) (ps : Array Procedure) : IO Unit := do
+  let some ops := linear (← proc ps "main") | throw (IO.userError name)
+  let ok := match name, ops with
+    | "move", [.create 0 ..,.create a ..,.move x y,.read r,.write w _,.read z,.free f,.free 0] =>
+      a == x && [r,w,z,f].all (· == y)
+    | "clone", [.create 0 ..,.create a ..,.read r,.create b ..,.write w _,.read s,.read t,.free x,.free y,.free 0] =>
+      a != b && [r,s,y].all (· == a) && [w,t,x].all (· == b)
+    | "capture", [.create 0 ..,.create a ..,.move x y,.write w _,.move u v,.read r,.free f,.free 0] =>
+      [x,v,r,f].all (· == a) && y == w && y == u
+    | "resource-calls", [.create 0 ..,.create a ..,.write w _,.read x,.read y,.free f,.free 0] =>
+      [w,x,y,f].all (· == a)
+    | "tasks", [.create 0 ..,.create a ..,.read r,.create b ..,.move x y,.read s,.create c ..,
+        .move u v,.free f,.move m n,.free g,.write w _,.read z,.free h,.free 0] =>
+      [r,s,w,z,h].all (· == a) && b == x && y == m && n == g && c == u && v == f
+    | _,_ => false
+  unless ok do throw (IO.userError s!"{name}: unexpected projection {repr ops}")
+  if name == "move" then
+    -- 减掉目标清理会被拒绝。减掉读仍可闭合，因此上面的读端口断言不可省略。
+    let missingFree := ops.filter fun i => match i with | .free x => x == 0 | _ => true
+    let missingRead := ops.eraseP fun i => i matches .read _
+    let closed := fun xs => Projection.check (.seq (.block xs) (.exit .returned))
+    if closed missingFree || !closed missingRead then throw (IO.userError "unexpected mutation result")
+
+private def split? : Projection → Option (Projection × Projection)
+  | .branch yes no => some (yes,no)
+  | .seq a b => split? a <|> split? b
+  | _ => none
+
+-- 同一源码经默认入口和显式配置后，只有成功臂新增对池的写回。
+private def route (src : SourceText) (original : Array Procedure) : IO Unit := do
+  let .ok routed := ScopedRelease.checkSource src ⟨"sample","issue","settle"⟩ ["Audio"]
+    | throw (IO.userError "route failed")
+  let _ ← classify "release-route (opt-in)" routed {}
+  for (ps,auto) in [(original,false),(routed,true)] do
+    let some (yes,no) := split? (← proc ps "sample")
+      | throw (IO.userError "unexpected release-route branch")
+    let some ok := linear yes | throw (IO.userError "success arm")
+    let some err := linear no | throw (IO.userError "error arm")
+    let correct := match ok,err with
+      | [.create h ..,.move a b,.write rt _,.free f],
+        [.create _ ..,.free _,.free pool,.free 0] => auto && a == h && b == f && rt == pool
+      | [.create h ..,.move a b,.free f], [.create _ ..,.free _,.free _,.free 0] =>
+        !auto && a == h && b == f
+      | _,_ => false
+    unless correct do throw (IO.userError s!"release-route {auto}: {repr ok} {repr err}")
+
+open RuntimeChecks
+
+-- 槽表复用向量元素与分配原语。除 std.task 平台入口外，不能调用宿主或旧计数池。
+private def poolOps (ps : Array Procedure) : Bool :=
+  ps.all fun p => p.code.allOps fun op =>
+    match op with
+    | .host spec _ => spec.caps == ["Thread"] &&
+        ["spawn","spawn_owned","result","wait_task"].contains spec.symbol
+    | .apply .. => ["spawn","spawn_owned"].contains p.name
+    | .storage .valid | .storage .request | .storage .size | .storage .alignment |
+      .storage (.packValue _) | .storage (.unpackValue _) | .elements .. |
+      .available | .acquire .. | .worker .. | .launch .. | .convert .. |
+      .mem .. | .port .. | .vacant .. | .fresh .. | .push .. | .get .. | .set .. |
+      .binary .. | .pack .. | .field .. | .drop | .invoke .. | .ret | .seal .. |
+      .openCell .. | .inactive .. | .gather .. => true
+    | _ => false
+
+private def runtimeSample (src : SourceText) (name : String) : IO Unit := do
+  let limit := if name == "rc" then 6 else if name == "gc" then 12 else 4
+  let out ← runSample src name limit
+  if name == "mixed" then
+    -- 额外对照：显式传参和 Iteration 28 的两项注入必须给出同一条轨迹。
+    let some (_,header) := src.header | throw (IO.userError "missing runtime definitions")
+    let body := (src.body.replace "tracer: mut GcRuntime -> counts: mut RcRuntime -> " "").replace
+      "combine tracer counts 35" "combine 35"
+    let injected := "import std.lang.di;\n" ++ header ++
+      "\ninject! (counts,RcRuntime); inject! (tracer,GcRuntime);\n" ++ body
+    let .ok generated := checkSource injected | throw (IO.userError "runtime injection failed")
+    unless primitiveOnly generated && (interpret generated true 1000000 (some limit)).toOption == some out do
+      throw (IO.userError "injected runtime differs from explicit handoff")
+    IO.println "mixed: explicit = injected"
+  else
+    let rc := name == "rc"
+    let counts ← freedPerCall out.events (if rc then "rc_return" else "gc_collect")
+    unless counts == (if rc then [0,0,1,1,1,1] else [0,2,0,4]) do
+      throw (IO.userError s!"{name}: unexpected release counts {counts}")
+    IO.println s!"{name}: payload releases {counts}"
+
+def main : IO Unit := do
+  let floats := "Tests/fixtures/f64-cell.ac"
+  let fp ← IO.ofExcept (checkSource (← IO.FS.readFile floats) (grants := ["Thread"]))
+  let mut tally ← classify floats fp {}
+  unless tally.seen.contains "floating" do throw (IO.userError "缺少浮点计算指令")
+  let mut accepted := 0
+  let mut rejected := 0
+  let mut probes := 0
+  for dir in ["examples","examples/primitives","examples/invalid","examples/modules/src","examples/runtimes"] do
+    for file in (← System.FilePath.readDir dir).qsort (·.fileName < ·.fileName) do
+      unless file.fileName.endsWith ".ac" do continue
+      let src ← SourceText.load file.path
+      let .ok ps := checkSource src (limits := {steps := 1000000}) (grants := ["Audio","Thread","IO"]) |
+        rejected := rejected + 1
+        continue
+      tally ← classify file.path.toString ps tally
+      accepted := accepted + 1
+      let name := (file.fileName.dropEnd 3).toString
+      if dir == "examples" && name == "try-bind" then
+        -- 第一次失败后不再求值。此前取得的每个缓冲区都要在相应出口释放。
+        for limit in [:5] do
+          let out ← IO.ofExcept (interpret ps true (heapLimit := some limit))
+          let calls := out.events.countP (·.startsWith "Call vec.try_new[")
+          let frees := out.events.countP (fun e => e.startsWith "F " && e != "F heap")
+          unless out.value == (if limit < 4 then -1 else 42) &&
+              calls == min (limit + 1) 4 && frees == limit do
+            throw (IO.userError s!"try-bind: limit={limit}, calls={calls}, frees={frees}, value={out.value}")
+        probes := probes + 1
+      if dir == "examples/runtimes" then
+        runtimeSample src name
+        probes := probes + 1
+      if dir == "examples" && name == "multi-root" then
+        let out ← runSample src name 13
+        unless (← freedPerCall out.events "gc_collect_many") == [1,0,0,4] do
+          throw (IO.userError "multi-root: invalid collection or leaked marks")
+        probes := probes + 1
+      if dir == "examples" && name == "counted-weak" then
+        let out ← runSample src name 4
+        unless (← freedPerCall out.events "rc_return") == [0,0,0,1,1,1] do
+          throw (IO.userError "counted-weak: invalid counts")
+        probes := probes + 1
+      if dir == "examples" && name == "godhood" then
+        let out ← runSample src name 10
+        unless (← freedPerCall out.events "gc_collect") == [4] do
+          throw (IO.userError "godhood: expected four unreachable payloads")
+        probes := probes + 1
+      if dir == "examples" && name == "parallel-pool" then
+        unless poolOps ps do throw (IO.userError "parallel-pool: unexpected backend support")
+        let out ← IO.ofExcept (interpret ps true 1000000 none ["Thread"])
+        unless out.value == 42 && out.events.count "FFI spawn" == 2 &&
+            out.events.count "FFI result" == 2 && out.events.count "Call slotmap.remove" == 2 do
+          throw (IO.userError "parallel-pool: missing worker or removal")
+        probes := probes + 1
+      if dir == "examples" && name == "rc" && (primitiveOnly ps || poolOps ps) then
+        throw (IO.userError "primitive audit failed to reject std.rc")
+      if dir == "examples" && name == "release-route" then
+        route src ps
+        probes := probes + 1
+      if dir == "examples" && ["move","clone","capture","resource-calls","tasks"].contains name then
+        sample name ps
+        probes := probes + 1
+  IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
+  IO.println s!"checked={accepted} rejected={rejected} procedures={tally.total} direct={tally.direct} returns={tally.returns} loops={tally.loops} replay={tally.replay} probes={probes}"
+  unless accepted == 84 && rejected == 41 && probes == 14 && tally.seen.length == 30 do
+    throw (IO.userError "样例覆盖变化，请与 CheckC11 的清单核对")

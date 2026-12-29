@@ -1,0 +1,18 @@
+import std.result;
+
+struct Failure T { code: i32, original: T }
+
+pub fn update = (x: Owned i32, fail: Bool) -> Result (Owned i32) (Failure (Owned i32)) {
+    if fail { return Err (Failure 9 x); }
+    x.write 42;
+    Ok x
+}
+
+fn main = () -> i32 {
+    let a = heap.new 7;
+    let r = update a false;
+    match r {
+        Ok current => { return current.read (); }
+        Err e => { return e.original.read (); }
+    }
+}

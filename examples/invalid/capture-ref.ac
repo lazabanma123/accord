@@ -1,0 +1,9 @@
+fn greater = a: ref Owned i32 -> b: ref Owned i32 -> Bool {
+    (a.read ()) > (b.read ())
+}
+
+fn main = () -> i32 {
+    let a = heap.new 42;
+    let f = greater a;
+    0
+}

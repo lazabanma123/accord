@@ -1,0 +1,39 @@
+import std.vec;
+
+struct Machine {
+    ram: Vec i32, screen: Vec i32, regs: Vec i32, stack: Vec i32
+}
+
+fn machine = () -> Result Machine AllocError {
+    let request = vec.try_new i32 4096;
+    let ram = request |?;
+    let screen = vec.try_new i32 2048 |?;
+    let regs = vec.try_new i32 16 |?;
+    let stack = vec.try_new i32 16 |?;
+    let vm = Machine ram screen regs stack;
+    Ok vm
+}
+
+fn run = () -> Result i32 AllocError {
+    let vm = machine () |?;
+    let size = vec.try_push vm.regs 42 |?;
+    if size != 1 { return Ok 0; }
+    let item = vec.get vm.regs 0;
+    match item {
+        Some n => { return Ok n; }
+        None => { return Ok 0; }
+    }
+}
+
+fn main = () -> i32 {
+    let result = run ();
+    match result {
+        Ok n => { return n; }
+        Err e => {
+            match e {
+                OutOfMemory => { return -1; }
+                InvalidLayout => { return -2; }
+            }
+        }
+    }
+}

@@ -1,0 +1,918 @@
+import Accord.Frontend.Foreign
+
+/-! 将局部复合值展开为词法绑定。标记保留源名字的可用性，真实资源只在叶子上。
+    生成名包含源码标识符无法拼写的 #，复用普通移交、写回和作用域检查。 -/
+namespace Accord.Expand
+
+abbrev Check := Except String
+
+private def record? (m : Module) (name : String) := m.records.find? (·.name.text == name)
+private def enum? (m : Module) (name : String) := m.enums.find? (·.name.text == name)
+private def function? (m : Module) (name : String) := m.funcs.find? (·.name.text == name)
+private def alt? (m : Module) (name : String) :=
+  m.enums.find? fun e => e.variants.any (fun v => e.name.text ++ "." ++ v.1.text == name)
+
+-- 数据特化已消去类型应用，只有 Owned 允许保留间接的具名目标。
+def inlineNames (m : Module) (field : Token) (ty : Ty) : Check (List String) := do
+  match ty with
+  | .applied n [.named child] =>
+    unless n == Stdlib.cellName do throw (field.error s!"TYPE: 未解析的类型构造器 {n}")
+    unless (record? m child).isSome || (enum? m child).isSome do
+      throw (field.error s!"TYPE: 未知 Owned 目标类型 {child}")
+    return []
+  | .applied n _ => throw (field.error s!"TYPE: 未解析的类型构造器 {n}")
+  | .named n => return [n]
+  | .arrow .. => throw (field.error "COPY: 暂不支持函数字段")
+  | _ => return []
+
+-- 在展开前拒绝按值递归。构造器与函数共用名字空间。
+private partial def visit (m : Module) (n : Token) (path done : List String) :
+    Check (List String) := do
+  if done.contains n.text then return done
+  if path.contains n.text then throw (n.error "COPY: 按值递归")
+  let fields ← match record? m n.text, enum? m n.text with
+    | some d, _ => pure d.fields
+    | _, some e => pure e.variants
+    | _, _ => throw (n.error "TYPE: 未知字段类型")
+  let mut seen := done
+  for (field,ty) in fields do
+    for child in ← inlineNames m field ty do
+      seen ← visit m {field with text := child} (n.text :: path) seen
+  return n.text :: seen
+
+private def hook? (m : Module) (ty : Ty) : Option Func :=
+  m.funcs.find? fun f => f.isRelease && f.params[0]?.any (·.2 == ty)
+
+def validate (m : Module) : Check Unit := do
+  let mut names := m.funcs.toList.map (·.name.text) ++ m.records.toList.map (·.name.text)
+  for e in m.enums do
+    if names.contains e.name.text then throw (e.name.error "DUPLICATE: 类型或函数重名")
+    names := e.name.text :: names
+    let mut tags := []
+    for (t,_) in e.variants do
+      if tags.contains t.text then throw (t.error "DUPLICATE: 变体重名")
+      tags := t.text :: tags
+  let mut done := []
+  for n in m.records.map (·.name) ++ m.enums.map (·.name) do
+    done ← visit m n [] done
+
+inductive Layout where
+  | leaf (t : Token) (ty : Ty)
+  | product (n : String) (fields : Array (String × Layout))
+  | choice (n : String) (tag : Token) (payloads : Array Layout)
+  | closure (fnName : Token) (ty : Ty) (captures : Array Layout)
+  deriving Inhabited
+
+def Layout.ty : Layout → Ty
+  | .leaf _ t | .closure _ t _ => t
+  | .product n _ | .choice n .. => .named n
+
+partial def Layout.leaves : Layout → List (Token × Ty)
+  | .leaf t ty => [(t,ty)]
+  | .product _ fs => fs.toList.flatMap fun (_,f) => f.leaves
+  | .choice _ t vs => (t,Ty.i32) :: vs.toList.flatMap Layout.leaves
+  | .closure _ _ xs => xs.toList.flatMap Layout.leaves
+
+def Layout.owners (v : Layout) :=
+  v.leaves.filterMap fun (x,ty) => if ty.resource then some x else none
+
+structure Local where
+  value : Layout
+  -- 普通叶子由下层检查。聚合值另有一个源名字，模式别名只在臂内可见。
+  marker : Option Token := none
+  locked : Bool := false
+  releasing : Bool := false
+  intent : Intent := .byValue
+  deriving Inhabited
+
+abbrev Env := List (String × Option Local)
+
+private structure InstanceKey where
+  callee : String
+  index : Nat
+  target : String
+  layout : List Ty
+  deriving Inhabited, BEq
+
+structure Job where
+  key : InstanceKey
+  fn : Func
+  env : Env := []
+  deriving Inhabited
+
+structure State where
+  privateFields : List (String × String) := []
+  privateClone : List (String × String) := []
+  serial : Nat := 0
+  code : Array Stmt := #[]
+  extra : Array Job := #[]
+  result : Ty := .unit
+  releases : List ReleasePlan := []
+  restores : List String := []
+
+abbrev Gen := StateT State (Except String)
+
+private def emit (s : Stmt) : Gen Unit := modify fun st => {st with code := st.code.push s}
+
+private def fresh (t : Token) (label : String) : Gen Token := do
+  let i := (← get).serial
+  if i ≥ 65536 then throw (t.error "LIMIT: 展开的字段或特化过多")
+  modify fun s => {s with serial := i+1}
+  return {t with text := s!"#{i}.{label}"}
+
+private def isolate (run : Gen Unit) : Gen (Array Stmt) := do
+  let outer := (← get).code
+  modify fun s => {s with code := #[]}
+  run
+  let inner := (← get).code
+  modify fun s => {s with code := outer}
+  return inner
+
+private def requireType (x : Token) (expected : Option Ty) (got : Ty) : Gen Unit := do
+  if let some t := expected then
+    if got != t then throw (x.error s!"TYPE: 需要 {t}，实际为 {got}")
+
+private def lookup (env : Env) (x : Token) := (env.lookup x.text).join
+
+private def mark (l : Local) (t : Token) (consume := false) : Gen Unit := do
+  if consume && l.value.owners.isEmpty && l.intent != .byValue then
+    throw (t.error "BALANCE: ref 或 mut 不能移交整个形参")
+  if consume && l.releasing then
+    throw (t.error "RELEASE: 不能再次移交正在清理的整体，请解构后移交字段")
+  if l.locked then throw (t.error "MATCH: 分支内只能通过模式访问载荷")
+  if let some k := l.marker then emit (.mark {t with text := k.text} consume)
+
+-- 仅所属模块可以构造或拆开这些资源。含类型实参的记录使用同一条规则。
+private def checkFields (x : Token) (n : String) : Gen Unit := do
+  requireFields (← get).privateFields x n
+
+private def select (env : Env) (x : Token) : Gen (Option Layout) := do
+  let root :: keys := x.text.splitOn "." | return none
+  let some l := lookup env {x with text := root} | return none
+  mark l x
+  let mut v := l.value
+  for k in keys do
+    let .product n fs := v | throw (x.error "FIELD: 需要结构体，枚举请用 match")
+    checkFields x n
+    let some (_,field) := fs.find? (·.1 == k) | throw (x.error s!"FIELD: 未知字段 {k}")
+    v := field
+  return some v
+
+private def place (env : Env) (x : Token) : Gen Token := do
+  let some v ← select env x | return x
+  let .leaf k _ := v | throw (x.error "TYPE: 需要单个字段")
+  return {x with text := k.text}
+
+private def argsOf (v : Layout) : Array Expr :=
+  v.leaves.toArray.map fun (t,_) => .var t
+
+-- 只特化一个已知回调。把其环境作为额外形参，交回原来的调用契约推导。
+private def specialize (callee : Func) (idx : Nat) (v : Layout) (atCall : Token) :
+    Gen Token := do
+  if callee.ffi.any (!·.callback) then throw (atCall.error "FFI: 未声明回调契约")
+  let .closure target ty _ := v | throw (atCall.error "CALL: 需要闭包")
+  let (key,want) := callee.params[idx]!
+  requireType atCall (some want) ty
+  -- 先登记再展开。递归边复用过程名，实参、环境所有者与调用帧仍在各次调用时传入。
+  let instanceKey : InstanceKey := ⟨callee.name.text,idx,target.text,v.leaves.map Prod.snd⟩
+  if let some prior := (← get).extra.find? (·.key == instanceKey) then
+    return {atCall with text := prior.fn.name.text}
+  let n ← fresh atCall callee.name.text
+  let mut caps := #[]
+  let mut ps := #[]
+  for (arg,t) in v.leaves do
+    let a ← fresh arg "capture"
+    caps := caps.push (Layout.leaf a t)
+    ps := ps.push (a,t)
+  let params := callee.params.extract 0 idx ++ ps ++ callee.params.extract (idx+1) callee.params.size
+  let fn := {callee with name := n, exported := false, groups := [params.toList]}
+  let cb : Local := ⟨.closure target ty caps,none,false,false,.byValue⟩
+  let env := (key.text,some cb) :: params.toList.map fun (x,_) => (x.text,none)
+  if (← get).extra.size ≥ 256 then throw (atCall.error "LIMIT: 闭包特化过多")
+  modify fun s => {s with extra := s.extra.push ⟨instanceKey,fn,env⟩}
+  return n
+
+private def compound (m : Module) : Ty → Bool
+  | .named n => (record? m n).any (!·.copyable) || (enum? m n).isSome
+  | _ => false
+
+-- 值布局按字段对齐。枚举只为最大载荷留空间，间接字段在此截断递归。
+private def roundTo (n alignment : Nat) := (n + alignment - 1) / alignment * alignment
+
+partial def ownedLayout (m : Module) (p : Token) (ty : Ty) : Check (Nat × Nat) := do
+  if (hook? m ty).isSome then
+    throw (p.error "RELEASE: Owned 载荷尚不能保存自定义清理义务")
+  if let some w := ty.byteWidth? m.target then return (w,w)
+  match ty with
+  | .unit => return (0,1)
+  | .cell _ | .storage =>
+    let w := (Ty.byteWidth? m.target (.integer .usize)).getD 0
+    return (w,w)
+  | .named n =>
+    if let some d := record? m n then
+      if d.copyable then
+        let l ← Foreign.valueLayout m d
+        return (l.size,l.alignment)
+      let mut size := 0
+      let mut alignment := 1
+      for (k,a) in d.fields do
+        let (w,b) ← ownedLayout m k a
+        size := roundTo size b + w
+        alignment := max alignment b
+      return (roundTo size alignment,alignment)
+    if let some d := enum? m n then
+      let mut size := 0
+      let mut alignment := 4
+      for (k,a) in d.variants do
+        let (w,b) ← ownedLayout m k a
+        size := max size w
+        alignment := max alignment b
+      return (roundTo 4 alignment + roundTo size alignment,alignment)
+    throw (p.error "TYPE: 未知载荷类型")
+  | _ => throw (p.error s!"TYPE: Owned 暂不支持载荷字段 {ty}")
+
+-- 只打包已有完整布局的值。外部句柄的清理与任务依赖不能藏进普通堆对象。
+private def packTree? (m : Module) (env : Env) (pos x : Token) (storage : Option Token) :
+    Gen (Option Expr) := do
+  let some l := lookup env x | return none
+  unless compound m l.value.ty do return none
+  mark l x true
+  let dst ← fresh pos "owned"
+  emit (.seal dst storage l.value.ty l.value.leaves)
+  return some (.var dst)
+
+private def fieldPath (x key : Token) := {x with text := x.text ++ "." ++ key.text}
+
+private partial def rewrite (m : Module) (ms : Modes) (env : Env) (e : Expr)
+    (fill : Option String := none) (allowField := false) : Gen Expr := do
+  match e with
+  | .var x =>
+    if let some l := lookup env x then
+      mark l x
+      if l.value matches .closure .. then
+        let targets := (← get).restores
+        if l.value.leaves.any (fun (k,_) => targets.contains k.text) then
+          throw (x.error "CAPTURE_ESCAPE: 带 mut 归还义务的闭包不能离开原绑定")
+      let .leaf t _ := l.value | throw (x.error "TYPE: 复合值需要整体绑定或解构")
+      return .var {x with text := t.text}
+    return e
+  | .field x k =>
+    if let some l := lookup env x then
+      mark l x
+      let mut v := l.value
+      let keys := k.text.splitOn "."
+      for key in keys, i in [:keys.length] do
+        if let .leaf t (.named _) := v then
+          return .field t {k with text := String.intercalate "." (keys.drop i)}
+        let .product n fs := v | throw (x.error "FIELD: 需要结构体")
+        checkFields x n
+        let some (_,field) := fs.find? (·.1 == key) | throw (k.error "FIELD: 未知字段")
+        v := field
+      let .leaf t ty := v | throw (x.error "PARTIAL: 请整体解构")
+      if ty.resource && !allowField then throw (x.error "PARTIAL: 取走资源字段请整体解构")
+      return .var {x with text := t.text}
+    return e
+  | .read x => return .read (← place env x)
+  | .clone x => return .clone (← place env x)
+  | .alloc t init => return .alloc t (← rewrite m ms env init)
+  | .binary op a b => return .binary op (← rewrite m ms env a) (← rewrite m ms env b)
+  | .call name args =>
+    if (function? m name.text).any Func.isRelease then
+      throw (name.error "RELEASE: release 仅由编译器调用")
+    if (env.lookup name.text).isNone && (function? m name.text).isNone then
+      if ["value_size","value_align"].contains name.text then
+        if let #[.var x] := args then
+          if let some l := lookup env x then
+            if compound m l.value.ty then
+              mark l x
+              let (size,alignment) ← ownedLayout m x l.value.ty
+              return .num name (if name.text == "value_size" then size else alignment)
+    let mut t := name
+    let mut cooked := #[]
+    let mut bound := 0
+    if let some l := lookup env t then
+      let .closure fnName _ _ := l.value | throw (t.error "TYPE: 目标不是函数")
+      let captures := ((ms.lookup fnName.text).getD []).take l.value.leaves.length
+      if (env.lookup fnName.text).isSome then throw (t.error "CALL: 捕获的目标函数已被遮蔽")
+      t := {name with text := fnName.text}
+      cooked := argsOf l.value
+      let some target := function? m fnName.text | throw (t.error "CALL: 缺少闭包目标")
+      -- 用未绑定的函数类型定位原参数组。特化后的捕获字段已经压平。
+      let mut rest := target.signature
+      for group in target.groups do
+        if rest == l.value.ty then break
+        let .arrow _ tail := rest | throw (t.error "CALL: 闭包签名不匹配")
+        bound := bound + group.length
+        rest := tail
+      -- 只有标量叶子的 Move 结构也会被按值调用消耗。特化后仍须看源参数组。
+      let moveValue := (target.params.extract 0 bound).any fun (p,ty) =>
+        compound m ty && target.intents.lookup p.text == some .byValue
+      if moveValue && l.marker.isNone && l.value.owners.isEmpty then
+        throw (name.error "CALL: 暂不支持将只含普通值的 Move 捕获交给高阶函数")
+      mark l name (moveValue || captures.contains .taken)
+    let mut special := none
+    let callee := if (env.lookup t.text).isSome then none else function? m t.text
+    let signature := callee.map (fun f => f.params.extract bound f.params.size) |>.getD #[]
+    if let some f := callee then
+      if args.size < signature.size then
+        for (p,_) in signature.extract 0 args.size do
+          if f.intents.lookup p.text == some .readOnly then
+            throw (name.error "CAPTURE_REF: 闭包不能保存 ref，请给齐实参或传入拥有的共享句柄")
+    let modes := (ms.lookup t.text).getD []
+    let packed := signature.any fun (_,ty) => compound m ty
+    if packed && args.size != signature.size then throw (t.error "ARITY: 复合形参必须给齐")
+    for a in args, i in [:args.size] do
+      if let some (formal,ty) := signature[i]? then
+        if compound m ty then
+          let x ← match a with
+            | .var x => pure x
+            | .field x k => pure (fieldPath x k)
+            | _ => throw (name.error "ARG: 复合实参请先绑定")
+          let some v ← select env x | throw (x.error s!"TYPE: 需要 {ty}")
+          requireType x (some ty) v.ty
+          let used := (modes.drop cooked.size).take v.leaves.length
+          let byValue := callee.any fun f => f.intents.lookup formal.text == some .byValue
+          if (byValue || used.contains .taken) && fill != some x.text then
+            if x.text.contains "." then
+              throw (x.error "PARTIAL: 取走整个子结构请先解构")
+            if let some l := lookup env x then mark l x true
+          cooked := cooked ++ argsOf v
+          continue
+      if let .var x := a then
+        if let some l := lookup env x then
+          if let .closure .. := l.value then
+            let some f := function? m t.text | throw (x.error "CALL: 闭包需要已知的接收函数")
+            unless !packed && args.size == f.params.size && special.isNone && (env.lookup t.text).isNone do
+              throw (x.error "ARITY: 特化需要给齐参数且仅传一个资源闭包")
+            let key ← specialize f i l.value t
+            let modes := ((ms.lookup key.text).getD []).drop cooked.size
+            mark l x ((modes.take l.value.leaves.length).contains .taken)
+            special := some key
+            cooked := cooked ++ argsOf l.value
+            continue
+      let mode := modes[cooked.size]?
+      let bufferArg := i == 0 &&
+        (t.text == "#slice" || t.text.startsWith "#element_" || t.text.startsWith "#pool_" || t.text == "buffer_size")
+      -- heap 是无状态的根分配器值。给泛型 mut 分配器形参一个独立的空绑定。
+      if mode == some .update && (a matches .var ⟨"heap",_,_,_⟩) && m.libraries.contains "alloc" then
+        let root ← fresh name "allocator"
+        emit (.bind root (some (.named "HeapAlloc")) a)
+        cooked := cooked.push (.var root)
+        continue
+      let arg ← rewrite m ms env a none ((mode.isSome && callee.isSome) || bufferArg)
+      if let .field .. := a then
+        if let .var x := arg then
+          if mode == some .taken && fill != some x.text then
+            throw (x.error "PARTIAL: 接管字段须整体解构或在本条赋值内补齐")
+      -- 单参回调 f (f x) 的内层调用先求值，移交后外层仍须检查环境。
+      if let .call inner _ := arg then
+        if (lookup env name).isSome then
+          if inner.text == t.text && i == 0 && args.size == 1 &&
+             ((ms.lookup t.text).getD []).contains .taken then
+            let k ← fresh name "arg"
+            emit (.bind k none arg)
+            cooked := cooked.push (.var k)
+            continue
+      cooked := cooked.push arg
+    return .call (special.getD t) cooked
+  | _ => return e
+
+-- 只有整条右值可以发出额外语句。不能把循环条件或嵌套调用中的分配提前。
+private def rewriteRhs (m : Module) (ms : Modes) (env : Env) (e : Expr)
+    (fill : Option String := none) : Gen Expr := do
+  match e with
+  | .alloc t (.var x) =>
+    if let some packed ← packTree? m env t x none then return packed
+  | .call name #[.var raw,.var x] =>
+    if name.text == "init_buffer" && (env.lookup name.text).isNone &&
+        (function? m name.text).isNone && (record? m name.text).isNone then
+      if let some packed ← packTree? m env name x (some (← place env raw)) then return packed
+  | _ => pure ()
+  rewrite m ms env e fill
+
+-- 每个叶子使用独立的内部名，整树移交和 clone 只在叶子上的操作不同。
+private partial def transfer (v : Layout) (atUse : Token) (label : String) (clone := false) :
+    Gen Layout := do
+  match v with
+  | .leaf x ty =>
+    let y ← fresh atUse label
+    let src := {atUse with text := x.text}
+    emit (.bind y (some ty) (if clone then .clone src else .var src))
+    return .leaf y ty
+  | .product n fs =>
+    if clone then requireFields (← get).privateClone atUse n
+    let fields ← fs.mapM fun (k,c) => do
+      return (k,← transfer c atUse (label ++ "." ++ k) clone)
+    return .product n fields
+  | .choice n tag vs =>
+    let t ← fresh atUse (label ++ ".tag")
+    emit (.bind t (some .i32) (.var tag))
+    return .choice n t (← vs.mapM fun c => transfer c atUse label clone)
+  | .closure target ty caps =>
+    if clone then throw (atUse.error "CLONE: 暂不支持克隆闭包")
+    return .closure target ty (← caps.mapM fun c => transfer c atUse label)
+
+private def leaf (t : Token) (label : String) (ty : Ty) (rhs : Option Expr) : Gen Layout := do
+  let k ← fresh t label
+  if let some e := rhs then emit (.bind k (some ty) e)
+  else emit (.vacant k ty)
+  return .leaf k ty
+
+private def construction : Expr → Option (Token × Array Expr)
+  | .var t => some (t,#[])
+  | .call t args => some (t,args)
+  | _ => none
+
+-- payload 为 none 表示不活跃的变体。其资源位置只保留投影形状，不分配堆内存。
+private partial def build (m : Module) (ms : Modes) (env : Env) (pos : Token)
+    (label : String) (ty : Ty) (payload : Option Expr) : Gen Layout := do
+  if ty matches .applied .. then
+    throw (pos.error s!"TYPE: {ty} 目前仅支持字段布局检查，尚不能展开为运行期值")
+  if let some (.var x) := payload then
+    if let some l := lookup env x then
+      requireType x (some ty) l.value.ty
+      mark l x true
+      return ← transfer l.value x label
+  if let .named n := ty then
+    if let some d := record? m n then
+      if !d.copyable then
+        let mut args := #[]
+        if let some rhs := payload then
+          checkFields pos n
+          let some (ctor,xs) := construction rhs | throw (pos.error s!"TYPE: 需要 {n}")
+          if ctor.text != n || (env.lookup n).isSome then throw (pos.error s!"TYPE: 需要构造 {n}")
+          if xs.size != d.fields.size then throw (pos.error "ARITY: 构造器需要完整字段")
+          args := xs
+        let mut fs := #[]
+        for (key,a) in d.fields, i in [:d.fields.size] do
+          let v ← build m ms env pos (label ++ "." ++ key.text) a args[i]?
+          fs := fs.push (key.text,v)
+        return .product n fs
+    if let some d := enum? m n then
+      unless d.parameters.isEmpty do throw (pos.error s!"TYPE: {n} 需要具体的枚举实例")
+      let mut tag := 0
+      let mut arg := none
+      if let some rhs := payload then
+        let some (ctor,xs) := construction rhs | throw (pos.error s!"TYPE: 需要 {n} 的变体")
+        let some i := d.variants.findIdx? (fun v =>
+            v.1.text == ctor.text || n ++ "." ++ v.1.text == ctor.text)
+          | throw (ctor.error s!"TYPE: 需要 {n} 的变体")
+        tag := i
+        if (env.lookup ctor.text).isSome then throw (ctor.error "TYPE: 变体已被遮蔽")
+        if d.nullary.contains d.variants[i]!.1.text then
+          unless rhs matches .var .. do throw (ctor.error "ARITY: 空变体不接收参数")
+          arg := some Expr.unit
+        else if let #[x] := xs then arg := some x
+        else throw (ctor.error "ARITY: 枚举变体载荷数量不匹配")
+      let k ← fresh pos (label ++ ".tag")
+      emit (.bind k (some .i32) (.num pos tag))
+      let mut vs := #[]
+      for (name,a) in d.variants, i in [:d.variants.size] do
+        vs := vs.push (← build m ms env pos (label ++ "." ++ name.text) a
+          (if i == tag then arg else none))
+      return .choice n k vs
+  let val ← payload.mapM fun e => rewriteRhs m ms env e
+  leaf pos label ty val
+
+-- 按返回类型计算端口布局，不执行占位初始化。
+private def layout (m : Module) (t : Token) (ty : Ty) : Gen Layout := do
+  let before := (← get).code
+  let v ← build m [] [] t t.text ty none
+  modify fun s => {s with code := before}
+  return v
+
+private def receive (m : Module) (ms : Modes) (env : Env) (t : Token) (e : Expr)
+    (ty : Ty) (fill : Option Token := none) (restore : List Token := []) : Gen (Layout × Array Expr) := do
+  let .call target args ← rewrite m ms env e (fill.map (·.text))
+    | throw (t.error "CALL: 需要直接调用")
+  let v ← layout m t ty
+  emit (.scatter target args v.leaves restore)
+  return (v,args)
+
+private def make? (m : Module) (ms : Modes) (env : Env) (t : Token) (expr : Expr) :
+    Gen (Option Layout) := do
+  match expr with
+  | .var x | .clone x =>
+    if let some l := lookup env x then
+      if l.value matches .leaf .. then return none
+      let clone := expr matches .clone ..
+      mark l x (!clone)
+      -- 移动局部闭包只换名字。环境和它唯一的归还义务保持绑定。
+      if !clone && (l.value matches .closure ..) then return some l.value
+      return some (← transfer l.value x t.text clone)
+  | _ => pure ()
+  let some (ctor,args) := construction expr | return none
+  if (env.lookup ctor.text).isSome then return none
+  if (record? m ctor.text).any (!·.copyable) then
+    return some (← build m ms env t t.text (.named ctor.text) (some expr))
+  if let some e := alt? m ctor.text then
+    return some (← build m ms env t t.text (.named e.name.text) (some expr))
+  let some f := function? m ctor.text | return none
+  if compound m f.result && args.size == f.params.size then
+    return some (← receive m ms env t expr f.result).1
+  if args.isEmpty || args.size ≥ f.params.size then return none
+  for (p,_) in f.params.extract 0 args.size do
+    if f.intents.lookup p.text == some .readOnly then
+      throw (ctor.error "CAPTURE_REF: 闭包不能保存 ref，请给齐实参或传入拥有的共享句柄")
+  if !f.resource && !f.params.any (compound m ·.2) && !f.intents.any (·.2 != .byValue) then return none
+  let mut ty := f.signature
+  let mut i := 0
+  while i < args.size do
+    let .arrow group result := ty | throw (ctor.error "ARITY: 无法部分应用")
+    if group.isEmpty || i + group.length > args.size then
+      throw (ctor.error "ARITY: 参数组须一次给齐")
+    i := i + group.length
+    ty := result
+  if (f.params.extract i f.params.size).any (·.2.resource) then
+    throw (ctor.error "ARITY: 须先捕获所有堆参数")
+  let mut caps := #[]
+  for e in args, (p,a) in f.params do
+    let label := t.text ++ "." ++ p.text
+    if f.intents.lookup p.text == some .writeback then
+      let x ← match e with
+        | .var x => pure x
+        | .field x k => pure (fieldPath x k)
+        | _ => throw (t.error "ARG: mut 捕获需要可写绑定")
+      let v ← if let some src ← select env x then do
+          requireType x (some a) src.ty
+          transfer src x label
+        else leaf t label a (some (.var x))
+      modify fun s => {s with restores := v.leaves.map (·.1.text) ++ s.restores}
+      caps := caps.push v
+    else
+      caps := caps.push (← build m ms env t label a (some e))
+  return some (.closure ctor ty caps)
+
+-- 在布局被压平之前关联唯一的清理入口。父对象接管后，由其方法体负责子对象。
+private partial def plans (m : Module) (v : Layout)
+    (tags : List (Token × Nat) := []) : List ReleasePlan :=
+  match hook? m v.ty with
+  | some f => [⟨f.name,v.leaves.map Prod.fst,tags⟩]
+  | none => match v with
+    | .product _ fields => fields.toList.flatMap fun (_,child) => plans m child tags
+    | .closure _ _ caps => caps.toList.flatMap fun child => plans m child tags
+    | .choice _ tag vs =>
+      vs.toList.zipIdx.flatMap fun (child,i) => plans m child ((tag,i) :: tags)
+    | .leaf .. => []
+
+private def track (m : Module) (v : Layout) : Gen Unit := do
+  modify fun s => {s with releases := plans m v ++ s.releases}
+
+-- 把临时值交给独立的清理作用域，先前的实参移交留在外层。
+private def discardValue (m : Module) (t : Token) (v : Layout) : Gen Unit := do
+  track m v
+  unless v.owners.isEmpty do
+    emit (.ports v.owners false)
+    emit (.scope t #[.ports v.owners true])
+
+private def install (m : Module) (env : Env) (x : Token) (v : Layout) : Gen Env := do
+  if let .leaf t ty := v then
+    emit (.bind x (some ty) (.var t))
+    return (x.text,none) :: env
+  track m v
+  emit (.bind x (some .unit) .unit)
+  return (x.text,some ⟨v,some x,false,false,.byValue⟩) :: env
+
+private def unpack (m : Module) (env : Env) (ctor src : Token) (names : Array Token) : Gen Env := do
+  let value ← match lookup env src with
+    | some l@⟨.product ..,_,_,_,_⟩ => do
+      if !l.releasing && (hook? m l.value.ty).isSome then
+        throw (src.error "RELEASE: 请在 release 内解构受管理的对象")
+      mark {l with releasing := false} src true
+      pure l.value
+    | _ => do
+      -- 对 Owned S 整体解构时只展开 S 一层。内部 Owned 字段仍是一个所有者。
+      let ty := Ty.named ctor.text
+      unless (record? m ctor.text).any (!·.copyable) do throw (ctor.error "TYPE: 需要 Move 结构体")
+      let v ← layout m ctor ty
+      emit (.openCell (← place env src) ty v.leaves)
+      pure v
+  let .product n fs := value | throw (src.error "TYPE: 需要结构体")
+  checkFields ctor n
+  if ctor.text != n || names.size != fs.size then throw (ctor.error "PATTERN: 整体解构须匹配所有字段")
+  let mut next := env
+  for x in names, (_,v) in fs do
+    let moved ← transfer v src x.text
+    if x.text != "_" then next ← install m next x moved
+    else track m moved
+  return next
+
+private def replace (m : Module) (ms : Modes) (env : Env) (t : Token) (e : Expr) :
+    Gen Unit := do
+  let dst ← select env t
+  if let some v := dst then
+    if !(v matches .leaf ..) then
+      if v matches .closure .. then throw (t.error "TYPE: 不支持替换闭包目标")
+      if let .var x := e then
+        if x.text == t.text then return
+      if (lookup env t).any (·.releasing) then
+        throw (t.error "RELEASE: 不能整体替换正在清理的 self")
+      let direct : Bool := match e with
+        | .call k _ => (env.lookup k.text).isNone && (function? m k.text).any (·.result == v.ty)
+        | _ => false
+      let mut consumed := false
+      let src ← if direct then do
+          let (src,args) ← receive m ms env t e v.ty (some t) v.owners
+          if let .call k _ := e then
+            for arg in args, mode in (ms.lookup k.text).getD [] do
+              if let .var x := arg then
+                if mode == .taken && v.owners.any (·.text == x.text) then consumed := true
+          pure src
+        else do
+          let some src ← make? m ms env t e | throw (t.error "TYPE: 需要完整的复合值")
+          pure src
+      requireType t (some v.ty) src.ty
+      if consumed || (plans m v).isEmpty then
+        for (a,_) in v.leaves, (b,_) in src.leaves do emit (.assign a (.var b))
+      else
+        -- 先整体换入新值，再让旧值进入单独的清理作用域。
+        let old ← layout m t v.ty
+        for (a,_) in v.leaves, (b,_) in src.leaves, (tmp,ty) in old.leaves do
+          emit (.bind tmp (some ty) (.call {t with text := "#exchange"} #[.var a,.var b]))
+        discardValue m t old
+      return
+  let x ← place env t
+  emit (.assign x (← rewriteRhs m ms env e (some x.text)))
+
+private def dispatch (m : Module) (ms : Modes) (env : Env) (p src : Token)
+    (arms : Array (Token × Option Token × Array Stmt))
+    (lower : Env → Array Stmt → Gen Unit) : Gen Unit := do
+  let some l := lookup env src | throw (src.error "TYPE: 需要枚举绑定")
+  let .choice n tag vs := l.value | throw (src.error "TYPE: 需要枚举")
+  let some d := enum? m n | throw (src.error "TYPE: 未知枚举")
+  if arms.size != vs.size then throw (p.error "MATCH: 必须覆盖所有变体")
+  let mut consume := false
+  let mut blocks := #[]
+  let owners := l.value.owners
+  for (variant,_) in d.variants, payload in vs do
+    let some (_,binder,body) := arms.find? (·.1.text == variant.text)
+      | throw (p.error s!"MATCH: 缺少 {variant.text}")
+    let mut inner := (src.text,some {l with locked := true}) :: env
+    let mut marker := none
+    if let some x := binder then
+      if d.nullary.contains variant.text then throw (x.error "PATTERN: 空变体没有载荷")
+      if x.text != "_" then
+        if !(payload matches .leaf ..) then marker := some x
+        inner := (x.text,some ⟨payload,marker,false,false,.byValue⟩) :: inner
+    else if !d.nullary.contains variant.text then throw (p.error "PATTERN: 请绑定载荷或用 _ 忽略")
+    let arm ← isolate do
+      if let some x := marker then emit (.bind x (some .unit) .unit)
+      lower inner body
+    -- 无堆字段的 Move 载荷也有交接义务。跳过本臂刚建立的模式绑定，
+    -- 让扫描从已有名字开始，内层同名声明仍会遮蔽它。
+    let moved := match marker with
+      | some x => Modes.takes ms (x :: owners) (arm.extract 1 arm.size)
+      | none => Modes.takes ms owners arm
+    consume := consume || moved
+    -- 只有实际选中的变体可能持有任务。运行期同时校验非活动槽。
+    let absent := owners.filter fun x => !(payload.owners.any (·.text == x.text))
+    blocks := blocks.push (if absent.isEmpty then arm else #[Stmt.inactive absent] ++ arm)
+  mark l src consume
+  -- 消费时先将所有者交给分派点。每条臂接回同一批名字作为本臂局部对象。
+  if consume then emit (.ports owners false)
+  let mut tail := #[]
+  for i in [:blocks.size] do
+    let j := blocks.size - i - 1
+    let arm := if consume then #[Stmt.ports owners true] ++ blocks[j]! else blocks[j]!
+    if i == 0 then tail := arm
+    else
+      let test := Expr.binary {p with text := "=="} (.var tag) (.num p j)
+      tail := #[.branch p test arm tail]
+  emit (.scope p tail)
+
+private def finish (m : Module) (ms : Modes) (env : Env) (t : Token) (e : Expr) : Gen Unit := do
+  let ty := (← get).result
+  if !compound m ty then
+    emit (.ret t (← rewriteRhs m ms env e))
+    return
+  let v ← if let .call k _ := e then do
+      if let some f := function? m k.text then
+        if (env.lookup k.text).isNone && compound m f.result then
+          requireType t (some ty) f.result
+          pure (← receive m ms env t e ty).1
+        else build m ms env t "return" ty (some e)
+      else build m ms env t "return" ty (some e)
+    else build m ms env t "return" ty (some e)
+  emit (.gather t v.leaves)
+
+private def resultIndices (m : Module) (p : Token) (n : String) : Gen (Nat × Nat) := do
+  let some d := enum? m n | throw (p.error "RESULT: 需要枚举")
+  let some i := d.variants.findIdx? (·.1.text == "Ok") | throw (p.error "RESULT: 缺少 Ok")
+  let some j := d.variants.findIdx? (·.1.text == "Err") | throw (p.error "RESULT: 缺少 Err")
+  unless d.variants.size == 2 do throw (p.error "RESULT: 只允许 Ok 和 Err")
+  return (i,j)
+
+-- 具体 Result 约定：成功载荷是新值，失败载荷为错误码或 (错误码, 归还值)。
+-- 写回发生在传播之前。消费输入却不提供归还值的接口只能由用户显式 match。
+private def propagate (m : Module) (ms : Modes) (env : Env) (p dst : Token) (e : Expr) :
+    Gen Unit := do
+  let .call name _ := e | throw (p.error "RESULT: 需要返回枚举的调用")
+  let some f := function? m name.text | throw (name.error "RESULT: 需要已知目标")
+  let .named n := f.result | throw (p.error "RESULT: 需要 Ok / Err")
+  let (i,j) ← resultIndices m p n
+  let target ← place env dst
+  let (v,args) ← receive m ms env p e f.result (some target) [target]
+  let .choice _ tag arms := v | throw (p.error "RESULT: 需要枚举")
+  let .leaf ok .ownedI32 := arms[i]! | throw (p.error "RESULT: 需要 Owned i32 成功载荷")
+  let xs := v.owners
+  let yes := #[Stmt.ports xs true, .assign target (.var ok)]
+  let no ← isolate do
+    emit (.ports xs true)
+    let err ← match arms[j]! with
+      | .product _ #[(_, .leaf code (.integer .i32)), (_, .leaf value .ownedI32)] => do
+        emit (.assign target (.var value))
+        pure code
+      | .leaf code (.integer .i32) => do
+        for a in args, mode in (ms.lookup name.text).getD [] do
+          if let .var x := a then
+            if x.text == target.text && mode == .taken then
+              throw (p.error "BALANCE: Err 未归还已移出的字段，请先整体解构")
+        pure code
+      | _ => throw (p.error "RESULT: 需要错误码或错误码与归还值")
+    if compound m (← get).result then
+      finish m ms env p (.call {p with text := "Err"} #[.var err])
+    else finish m ms env p (.var err)
+  emit (.ports xs false)
+  emit (.branch p (.binary {p with text := "=="} (.var tag) (.num p i)) yes no)
+
+-- let 的成功路径继续使用原来的词法作用域。只给提前返回的一臂建立局部环境。
+private def bindOk (m : Module) (ms : Modes) (env : Env) (p x : Token)
+    (ann : Option Ty) (rhs : Expr) : Gen Env := do
+  unless m.libraries.contains "result" do throw (p.error "RESULT: |? 需要 std.result")
+  let some (.choice n tag arms) ← make? m ms env x rhs
+    | throw (p.error "RESULT: |? 需要 Result 绑定或直接调用")
+  let (i,j) ← resultIndices m p n
+  let ok := arms[i]!
+  let err := arms[j]!
+  requireType x ann ok.ty
+  let .named dst := (← get).result | throw (p.error "RESULT: 需要返回 Result")
+  let failed ← isolate do
+    unless ok.owners.isEmpty do emit (.inactive ok.owners)
+    let key ← fresh p "err"
+    let inner := (key.text,some ({value := err} : Local)) :: env
+    finish m ms inner p (.call {p with text := dst ++ ".Err"} #[.var key])
+  emit (.branch p (.binary {p with text := "=="} (.var tag) (.num p j)) failed #[])
+  unless err.owners.isEmpty do emit (.inactive err.owners)
+  -- 清理计划按字段名查找。带 Release 的值只在成功后移入新名字，
+  -- 以免提前返回时为未激活的 Ok 占位调用用户清理方法。
+  let value ← if (plans m ok).isEmpty then pure ok else transfer ok x x.text
+  install m env x value
+
+private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array Stmt) : Gen Unit := do
+  let mut env := start
+  for s in body do
+    match s with
+    | .bind x ann e =>
+      if let some ty := ann then
+        if x.text == "#element_layout" then
+          let (size,_) ← ownedLayout m x ty
+          if size == 0 then throw (x.error "LAYOUT: 空载荷")
+          continue
+        if let .call k _ := e then
+          if k.text == "#element_take" && compound m ty then
+            -- 取出完整的槽后再拆箱。未激活的枚举载荷仍保留空位。
+            let box ← fresh x "element"
+            let v ← layout m x ty
+            emit (.bind box (some (.cell ty)) (← rewrite m ms env e))
+            emit (.openCell box ty v.leaves)
+            env ← install m env x v
+            continue
+      -- 查询现有复合绑定只需验证其活性，无须将借来的字段移入临时对象。
+      if x.text == "#query" then
+        if let .var src := e then
+          if let some l := lookup env src then
+            requireType x ann l.value.ty
+            mark l src
+            continue
+      if let some v ← make? m ms env x e then
+        requireType x ann v.ty
+        env ← install m env x v
+      else
+        let rhs ← rewriteRhs m ms env e
+        emit (.bind x ann rhs)
+        env := (x.text,none) :: env
+    | .bindOk p x ann rhs => env ← bindOk m ms env p x ann rhs
+    | .unpack ctor names src => env ← unpack m env ctor src names
+    | .assign x e => replace m ms env x e
+    | .propagate p dst e => propagate m ms env p dst e
+    | .write x e => emit (.write (← place env x) (← rewrite m ms env e))
+    | .discard t e =>
+      if let .call k _ := e then
+        if let some f := function? m k.text then
+          if compound m f.result && (env.lookup k.text).isNone then
+            let (v,_) ← receive m ms env t e f.result
+            discardValue m t v
+            continue
+      emit (.discard t (← rewrite m ms env e))
+    | .ret t e => finish m ms env t e
+    | .cases p src arms => dispatch m ms env p src arms (block m ms)
+    | .attempt t init x a b =>
+      -- 两条路径都接管初值。成功时移入原槽，失败时由该臂清理。
+      if let .var src := init then
+        if let some l := lookup env src then
+          if compound m l.value.ty then
+            mark l src true
+            let raw ← fresh t "storage"
+            let v := l.value
+            let (size,alignment) ← ownedLayout m t v.ty
+            if size == 0 then throw (src.error "LAYOUT: 空载荷")
+            let request := Expr.call {t with text := "#storage"} #[.num t size,.num t alignment]
+            let owners := v.owners
+            emit (.ports owners false)
+            let yes ← isolate do
+              emit (.ports owners true)
+              emit (.seal x (some raw) v.ty v.leaves)
+              block m ms ((x.text,none) :: env) a
+            let no ← isolate do
+              emit (.ports owners true)
+              block m ms env b
+            emit (.attempt t request raw yes no)
+            continue
+      emit (.attempt t (← rewrite m ms env init) x
+        (← isolate (block m ms ((x.text,none) :: env) a)) (← isolate (block m ms env b)))
+    | .branch p test a b =>
+      emit (.branch p (← rewrite m ms env test)
+        (← isolate (block m ms env a)) (← isolate (block m ms env b)))
+    | .loop p test xs => emit (.loop p (← rewrite m ms env test) (← isolate (block m ms env xs)))
+    | .scope p xs => emit (.scope p (← isolate (block m ms env xs)))
+    | .jump .. => emit s
+    | _ => throw "内部错误：重复展开"
+
+private def lower (m : Module) (ms : Modes) (env : Env) (f : Func) : Gen Func := do
+  modify fun s => {s with
+    result := f.result
+    releases := []
+    restores := []
+    privateFields := m.hiddenFields f
+    privateClone := (m.hiddenFields f).filter fun (_,lib) => lib.startsWith "#" || m.privateClone.contains lib}
+  let mut names := env
+  let mut intents := f.intents
+  let mut widths := #[]
+  let mut params := #[]
+  let mut prologue := #[]
+  for (x,ty) in f.params do
+    if compound m ty then
+      let v ← layout m x ty
+      if f.isRelease && v.owners.isEmpty then throw (x.error "RELEASE: 需要至少一个资源字段")
+      widths := widths.push v.leaves.length
+      params := params ++ v.leaves.toArray
+      if let some intent := f.intents.lookup x.text then
+        intents := v.leaves.map (fun (k,_) => (k.text,intent)) ++ intents
+      prologue := prologue.push (Stmt.bind x (some .unit) .unit)
+      let mut localValue := v
+      if f.isRelease then
+        -- 把形参移入清理帧。普通 Move 推导出 taken，剩余字段沿正常出口清理。
+        let before := (← get).code
+        modify fun s => {s with code := #[]}
+        localValue ← transfer v x "self"
+        prologue := prologue ++ (← get).code
+        modify fun s => {s with code := before}
+        let .product _ fs := localValue | throw (x.error "RELEASE: 需要结构体")
+        for (_,child) in fs do track m child
+      else track m v
+      names := (x.text,some ⟨localValue,some x,false,f.isRelease,(f.intents.lookup x.text).getD .byValue⟩) :: names
+    else
+      params := params.push (x,ty)
+      widths := widths.push 1
+  if f.isRelease && !params.any (·.2.resource) then
+    throw (f.name.error "RELEASE: 需要至少一个资源字段")
+  let body ← isolate (block m ms names f.body)
+  let f := if prologue.isEmpty then f else {f with groups := [params.toList], widths := widths.toList}
+  let outputs ← if compound m f.result then do
+      let v ← layout m f.name f.result
+      pure (some (v.leaves.map Prod.snd))
+    else pure none
+  return {f with body := prologue ++ body,outputs,intents,releases := (← get).releases, restores := (← get).restores}
+
+private def pass (m : Module) (ms : Modes) : Gen Module := do
+  let mut fs := #[]
+  for f in m.funcs do
+    let env := f.params.toList.map fun (x,_) => (x.text,none)
+    fs := fs.push (← lower m ms env f)
+  let mut i := 0
+  while i < (← get).extra.size do
+    let j := (← get).extra[i]!
+    fs := fs.push (← lower m ms j.env j.fn)
+    i := i + 1
+  return {m with funcs := fs}
+
+def run (m : Module) : Check Module := do
+  validate m
+  let mut ms := Modes.infer m
+  -- 构造器和回调展开后，形参可能从只读变为移交。用最后的实参契约复核字段访问。
+  for _ in [:m.funcs.size + 3] do
+    let (out,_) ← (pass m ms).run {}
+    let actual := Modes.infer out
+    if actual == ms then
+      for f in out.funcs do
+        let mut modes := (actual.lookup f.name.text).getD []
+        for width in f.widths do
+          let group := (modes.take width).filter Passing.heap
+          if group.contains .taken && !group.all (· == .taken) then
+            throw (f.name.error "BALANCE: 复合形参必须整体归还或整体移交")
+          modes := modes.drop width
+      return out
+    ms := actual
+  throw "MODE: 复合参数未收敛"
+
+end Accord.Expand

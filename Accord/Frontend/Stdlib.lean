@@ -1,0 +1,150 @@
+import Accord.Frontend.StdSources
+import Accord.Frontend.Syntax
+import Accord.Frontend.Imports
+import Accord.IR.ByteView
+
+/-! 仅解析文件头的标准库导入。库源码随解释器构建，不按用户输入查找文件。 -/
+namespace Accord.Stdlib
+open Parse
+
+def split (ts : Array Token) : Except String (Array Token × Array Token) := do
+  let (locals,libs,body) ← Imports.split ts
+  if let some k := locals[0]? then throw (k.error s!"IMPORT: 本地模块 {k.text} 需要文件入口")
+  return (libs,body)
+
+-- 语法库只给显式导入它的模块提供模板。用户和各个库分别展开。
+def withTemplates (imports body : Array Token) : Except String (Array Token × Array Token) := do
+  let mut prefixTokens := #[]
+  let mut libs := #[]
+  for t in imports do
+    if let some src := templates? t.text then
+      let ts ← (lex src).mapError fun e => s!"std.{t.text}:{e}"
+      prefixTokens := prefixTokens ++ ts.pop
+    else libs := libs.push t
+  return (libs,prefixTokens ++ body)
+
+private def topNames (m : Module) : Array Token :=
+  m.funcs.map (·.name) ++ m.records.map (·.name) ++ m.handles.map (·.name) ++
+  m.enums.map (·.name) ++
+  m.interfaces.flatMap (fun d => #[d.name] ++ d.methods.map Prod.fst)
+
+private def variants (m : Module) := m.enums.flatMap (fun d => d.variants.map Prod.fst)
+
+private def checkNames (m part : Module) (name : String) (primitives : List String := []) :
+    Except String Unit := do
+  let reserved := (topNames part).toList.map (·.text) ++ primitives
+  for n in topNames m do
+    if reserved.contains n.text || (variants part).any (·.text == n.text) then
+      throw (n.error s!"IMPORT: {n.text} 与 std.{name} 的声明或原语重名")
+  for n in variants m do
+    if reserved.contains n.text then
+      throw (n.error s!"IMPORT: {n.text} 与 std.{name} 的声明或原语重名")
+
+-- 多文件检查需要知道哪些标准库名字属于哪条导入链。复用解析结果，不重复加载库。
+structure Scope where
+  name : String
+  deps : List String
+  symbols : List String
+
+private def scopeOf (name : String) (part : Module) (deps primitives : List String := []) : Scope :=
+  let tags := part.enums.toList.flatMap fun d =>
+    d.variants.toList.map fun (tag,_) => d.name.text ++ "." ++ tag.text
+  -- 带类型的任务调用由特化阶段识别，没有对应的外部函数声明。
+  let extra := if name == "task" then ["task.spawn","task.spawn_owned","task.result"] else []
+  {name, deps, symbols := ((topNames part ++ variants part).toList.map (·.text)) ++ tags ++ primitives ++ extra}
+
+-- 库与用户代码分开解析，避免用户语法模板改写库体。合并后共同特化、检查和执行。
+private def attachParts (imports : Array Token) (user : Module) (track : Bool) :
+    Except String (Module × Array Scope) := do
+  let mut scopes := #[]
+  let mut m := user
+  let mut pending := imports.toList
+  let mut seen := []
+  while !pending.isEmpty do
+    let t :: rest := pending | break
+    pending := rest
+    if seen.contains t.text then continue
+    seen := t.text :: seen
+    let some lib := library? t.text | throw (t.error s!"IMPORT: 未知标准库 std.{t.text}")
+    let origin := fun (e : String) => s!"std.{t.text}:{e}"
+    let (deps,body) ← (lex lib.source >>= split).mapError origin
+    let (deps,body) ← (withTemplates deps body).mapError origin
+    let body ← (Stage.Syntax.expand body {}).mapError origin
+    pending := pending ++ deps.toList.map (fun dep => {t with text := dep.text})
+    let handles := match t.text with
+      | "io" => m.handles.filter (fun h => ["ProcessFile","ProcessPath"].contains h.name.text)
+      | "dir" => m.handles.filter (fun h => h.name.text == "DirCursor")
+      | _ => #[]
+    let part ← (tokens body m.target (some t.text) handles).mapError origin
+    unless part.handles.isEmpty && part.layouts.isEmpty && part.funcs.all (·.ffi.isNone) do
+      throw (t.error s!"IMPORT: std.{t.text} 不能引入外部声明")
+    checkNames m part t.text lib.primitives
+    if track then
+      let names := deps.toList.map (·.text)
+      let names := match t.text with
+        | "io" => "process" :: names
+        | "dir" => "dir_host" :: names
+        | _ => names
+      scopes := scopes.push (scopeOf t.text part names lib.primitives)
+    for imp in user.implementations do
+      if !["Copy","Release"].contains imp.name.text then continue
+      match imp.receiver with
+      | .named name | .applied name _ =>
+        if lib.privateFields.contains name then
+          throw (imp.name.error s!"PRIVATE: {name} 的 {imp.name.text} 由 std.{t.text} 定义")
+      | _ => pure ()
+    m := {m with
+      privateFields := lib.privateFields.map (·,t.text) ++ m.privateFields
+      privateClone := if lib.privateClone then t.text :: m.privateClone else m.privateClone
+      funcs := m.funcs ++ part.funcs.map fun f =>
+        {f with exported := false, library := some t.text, libraryPrivate := !f.exported}
+      interfaces := m.interfaces ++ part.interfaces
+      implementations := m.implementations ++ part.implementations
+      enums := m.enums ++ part.enums
+      records := m.records ++ part.records}
+  return ({m with libraries := seen},scopes)
+
+def attach (imports : Array Token) (user : Module) : Except String Module := do
+  return (← attachParts imports user false).1
+
+-- 只有内置平台声明可引入 FFI。先解析句柄，让用户签名和反射快照都认识它们。
+-- 导入只引入契约，不授予能力。平台源码也不经过用户宏。
+def platformsFor (imports : Array Token) (target : IntTarget) : Except String (Array (String × Module)) := do
+  let mut platforms := #[]
+  if imports.any (·.text == "bytes") then
+    let source ← lex (include_str "../../stdlib/bytes.ac")
+    let handles := #[ByteView.handle]
+    let part ← tokens source target (imported := handles)
+    platforms := platforms.push ("bytes", {part with handles})
+  if imports.any (·.text == "task") then
+    platforms := platforms.push ("task", ← program (include_str "../../stdlib/task.ac") target)
+  if imports.any (fun t => ["process","io","dir"].contains t.text) then
+    platforms := platforms.push ("process", ← program (include_str "../../stdlib/process.ac") target)
+  if imports.any (·.text == "dir") then
+    platforms := platforms.push ("dir_host", ← program (include_str "../../stdlib/dir_host.ac") target)
+  if imports.any (·.text == "net") then
+    platforms := platforms.push ("net", ← program (include_str "../../stdlib/net.ac") target)
+  return platforms
+
+def link (imports : Array Token) (platforms : Array (String × Module)) (user : Module)
+    (track := false) : Except String (Module × Array Scope) := do
+  let mut m := user
+  for (lib,part) in platforms do
+    checkNames m part lib
+    m := {m with
+      handles := m.handles ++ part.handles
+      records := m.records ++ part.records
+      layouts := m.layouts ++ part.layouts
+      implementations := m.implementations ++ part.implementations
+      funcs := m.funcs ++ part.funcs.map fun f => {f with exported := false, library := some lib}}
+  let names := platforms.toList.map Prod.fst
+  let (linked,scopes) ← attachParts (imports.filter fun t => !names.contains t.text) m track
+  let scopes := if track then scopes ++ platforms.map (fun (n,p) => scopeOf n p) else scopes
+  return ({linked with libraries := names ++ linked.libraries},scopes)
+
+def parseWithImports (imports ts : Array Token) (target : IntTarget) : Except String Module := do
+  let platforms ← platformsFor imports target
+  let m ← tokens ts target (imported := platforms.flatMap (·.2.handles))
+  return (← link imports platforms m).1
+
+end Accord.Stdlib

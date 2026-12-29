@@ -1,0 +1,29 @@
+import std.tracing;
+
+interface As { fn as_gc: mut GcRuntime -> Self -> Gc; }
+impl As for i32 {
+    fn as_gc = pool: mut GcRuntime -> value: i32 -> Gc {
+        gc_new pool value
+    }
+}
+
+interface Add { fn add: mut GcRuntime -> Self -> Self -> Option Self; }
+impl Add for Gc {
+    fn add = pool: mut GcRuntime -> a: Gc -> b: Gc -> Option Gc {
+        let first = gc_read pool a;
+        match first {
+            None => { return None; }
+            Some x => {
+                let second = gc_read pool b;
+                match second {
+                    None => { return None; }
+                    Some y => {
+                        let value = x + y;
+                        let result = as_gc pool value;
+                        return Some result;
+                    }
+                }
+            }
+        }
+    }
+}

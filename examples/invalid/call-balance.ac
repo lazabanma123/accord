@@ -1,0 +1,13 @@
+fn choose = (x: mut Owned i32, flag: Bool) -> () {
+    if flag {
+        let y = x;
+        return ();
+    }
+    return ();
+}
+
+fn main = () -> i32 {
+    let a = heap.new 7;
+    choose a false;
+    a.read ()
+}

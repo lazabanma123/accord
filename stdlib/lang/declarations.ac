@@ -1,0 +1,52 @@
+// 只在读入模块声明序列的 L2 生成器中提供。
+struct Decls { key: i32 }
+struct Declarations { source: Decls, len: usize }
+struct FunctionDecl {
+    raw: SyntaxValue, name: Identifier, head: SyntaxValue, params: SyntaxValue,
+    result: SyntaxValue, body: SyntaxValue, empty: Bool
+}
+impl Copy for Decls {}
+impl Copy for Declarations {}
+impl Copy for FunctionDecl {}
+
+enum Decl { Function FunctionDecl, Other SyntaxValue }
+
+// 只读视图。表达式按求值顺序给出，args 引用先前步骤的 target。
+struct Parameters { key: i32, len: usize }
+struct Statements { key: i32, len: usize }
+struct Expressions { key: i32, len: usize }
+struct Parameter { name: Identifier, ty: SyntaxValue }
+struct Statement { binding: SyntaxValue, result: Identifier, steps: Expressions, returns: Bool }
+struct Expression { target: Identifier, op: SyntaxValue, args: SyntaxValue, literal: Bool, call: Bool }
+impl Copy for Parameters {}
+impl Copy for Statements {}
+impl Copy for Expressions {}
+impl Copy for Parameter {}
+impl Copy for Statement {}
+impl Copy for Expression {}
+
+fn expressions_of = stmt: Statement -> Expressions { stmt.steps }
+
+interface SyntaxCompiler {
+    fn parameters_of: SyntaxValue -> Parameters;
+    fn parameter_at: Parameters -> usize -> Parameter;
+    fn statements_of: SyntaxValue -> Statements;
+    fn statement_at: Statements -> usize -> Statement;
+    fn expression_at: Expressions -> usize -> Expression;
+    fn syntax_is: SyntaxValue -> SyntaxValue -> Bool;
+    fn declarations_of: Decls -> Declarations;
+    fn raw_decl_at: Declarations -> usize -> SyntaxValue;
+    fn is_function: SyntaxValue -> Bool;
+    fn function_info: SyntaxValue -> FunctionDecl;
+    fn name_is: Identifier -> SyntaxValue -> Bool;
+    fn prepend_calls: SyntaxValue -> SyntaxValue -> Identifier -> SyntaxValue;
+}
+
+fn decl_at = view: Declarations -> index: usize -> Decl {
+    let raw = raw_decl_at view index;
+    if is_function raw {
+        let info = function_info raw;
+        return Function info;
+    }
+    Other raw
+}

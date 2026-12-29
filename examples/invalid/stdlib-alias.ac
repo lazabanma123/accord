@@ -1,0 +1,7 @@
+import std.mem;
+
+fn main = () -> i32 {
+    let a = heap.new 7;
+    let old = exchange a a;
+    old.read ()
+}

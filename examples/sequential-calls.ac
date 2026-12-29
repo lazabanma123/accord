@@ -1,0 +1,13 @@
+fn put_sum = (dst: mut Owned i32, x: ref Owned i32, y: ref Owned i32) -> () {
+    dst.write (add (x.read ()) (y.read ()));
+    return ();
+}
+
+fn main = () -> i32 {
+    let a = heap.new 70;
+    let b = heap.new 80;
+    let x = heap.new 21;
+    put_sum a x x;
+    put_sum b a x;
+    b.read ()
+}

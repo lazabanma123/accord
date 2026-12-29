@@ -1,0 +1,19 @@
+import std.mem;
+import std.task;
+
+fn inspect = n: i32 -> i32 { n }
+
+struct Slot T { item: T }
+
+pub fn swap = (slot: mut Slot (Owned i32), next: Owned i32) -> Owned i32 {
+    exchange slot.item next
+}
+
+fn main = () -> i32 {
+    let slot: Slot (Owned i32) = Slot (heap.new 12);
+    let next = heap.new 42;
+    let reader = spawn inspect slot.item;
+    let old = swap slot next;
+    if old.read () == 12 { return slot.item.read (); }
+    0
+}

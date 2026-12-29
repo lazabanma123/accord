@@ -1,0 +1,301 @@
+import std.vec;
+
+// 输入仅在 [start, stop) 内读取。调用者先检查区间，None 不代表合法的零字节。
+fn decimalByte = (bytes: ref Vec u8, i: usize) -> u8 {
+    let found = vec.get bytes i;
+    match found {
+        Some c => { return c; }
+        None => { return 0; }
+    }
+}
+
+// 慢路径把绝对值写成整数比。每个字存 32 位，乘加的中间结果能放进 u64。
+// 有效数字最多保留 800 位，分母最大为 10^1123。对齐后二者相差不到一位，
+// 包括余数加倍也只需 3733 位。120 个字留足进位空间。
+struct FloatNat { words: Array u64 120, len: usize }
+impl Copy for FloatNat {}
+
+fn decimalScale = (n: mut FloatNat, factor: u64, extra: u64) -> () {
+    let carry = extra;
+    let i: usize = 0;
+    while i < n.len {
+        let part = (array_get n.words i) * factor + carry;
+        n.words = array_set n.words i (part & 0xffffffff);
+        carry = part >> 32;
+        i = i + 1;
+    }
+    if carry != 0 {
+        n.words = array_set n.words i carry;
+        n.len = i + 1;
+    }
+    ()
+}
+
+fn decimalPower10 = (n: mut FloatNat, count: i32) -> () {
+    let left = count;
+    while left >= 9 {
+        decimalScale n 1000000000 0;
+        left = left - 9;
+    }
+    if left > 0 {
+        let factor: u64 = 1;
+        while left > 0 { factor = factor * 10; left = left - 1; }
+        decimalScale n factor 0;
+    }
+    ()
+}
+
+fn decimalPower2 = (n: mut FloatNat, count: i32) -> () {
+    let left = count;
+    while left >= 31 {
+        decimalScale n 2147483648 0;
+        left = left - 31;
+    }
+    if left > 0 {
+        let shift = as_overflow u64 left;
+        let one: u64 = 1;
+        decimalScale n (one << shift.value) 0;
+    }
+    ()
+}
+
+fn decimalWidth = n: ref FloatNat -> i32 {
+    let i = n.len - 1;
+    let last = array_get n.words i;
+    let blocks = as_overflow i32 i;
+    let width = blocks.value * 32;
+    while last != 0 { width = width + 1; last = last >> 1; }
+    width
+}
+
+fn decimalOrder = (n: ref FloatNat, d: ref FloatNat) -> i32 {
+    if n.len < d.len { return -1; }
+    if n.len > d.len { return 1; }
+    let i = n.len;
+    while i > 0 {
+        i = i - 1;
+        let a = array_get n.words i;
+        let b = array_get d.words i;
+        if a > b { return 1; }
+        if a < b { return -1; }
+    }
+    0
+}
+
+// 仅当 n >= d 时相减。零保留一个字。
+fn decimalSubtract = (n: mut FloatNat, d: ref FloatNat) -> () {
+    let borrow: u64 = 0;
+    let i: usize = 0;
+    while i < n.len {
+        let a = array_get n.words i;
+        let b = borrow;
+        if i < d.len { b = b + (array_get d.words i); }
+        borrow = 0;
+        if a < b { borrow = 1; a = a + 4294967296; }
+        n.words = array_set n.words i (a - b);
+        i = i + 1;
+    }
+    while n.len > 1 {
+        if array_get n.words (n.len - 1) != 0 { break; }
+        n.len = n.len - 1;
+    }
+    ()
+}
+
+// 对齐到 [1,2)，次正规数允许更小。取 53 位后按余数舍入到最近偶数。
+fn decimalRound = (n: mut FloatNat, d: mut FloatNat, sticky: Bool, sign: u64) -> Option f64 {
+    let e = (decimalWidth n) - (decimalWidth d);
+    if e < -1022 { e = -1022; }
+    if e < 0 { decimalPower2 n (0 - e); }
+    else { decimalPower2 d e; }
+    if e > -1022 {
+        if decimalOrder n d < 0 {
+            e = e - 1;
+            decimalScale n 2 0;
+        }
+    }
+    if e > 1023 { return None; }
+    let m: u64 = 0;
+    let i = 0;
+    while i < 53 {
+        m = m * 2;
+        if decimalOrder n d >= 0 {
+            decimalSubtract n d;
+            m = m + 1;
+        }
+        decimalScale n 2 0;
+        i = i + 1;
+    }
+    let cmp = decimalOrder n d;
+    if cmp > 0 { m = m + 1; }
+    if cmp == 0 {
+        if sticky { m = m + 1; }
+        else { if m % 2 == 1 { m = m + 1; } }
+    }
+    let biased = as_overflow u64 (e + 1022);
+    let bits = (biased.value << 52) + m;
+    if bits == 0 { return None; }
+    if bits >= 0x7ff0000000000000 { return None; }
+    Some (f64_from_bits (bits | sign))
+}
+
+// 每个相邻 binary64 中点均可写作不超过 54 位的整数乘 2 的幂，
+// 最低幂为 -1075。其十进制有效位数至多 768（54 位整数乘 5^1075）。
+// 因此保留前 800 位就能定位中点，后续非零数字仅影响恰在中点时的方向。
+fn decimalExact = (bytes: ref Vec u8, start: usize, stop: usize, magnitude: i32, sign: u64) -> Option f64 {
+    let zero: Array u64 120 = array_repeat 120 0;
+    let n = FloatNat zero 1;
+    let d = FloatNat (array_set zero 0 1) 1;
+    let i = start;
+    let kept = 0;
+    let sticky = false;
+    let group: u64 = 0;
+    let factor: u64 = 1;
+    while i < stop {
+        let c = decimalByte bytes i;
+        i = i + 1;
+        if c == 46 { continue; }
+        if kept == 0 { if c == 48 { continue; } }
+        if kept == 800 {
+            if c != 48 { sticky = true; break; }
+            continue;
+        }
+        let digit = as_overflow u64 (c - 48);
+        group = group * 10 + digit.value;
+        factor = factor * 10;
+        kept = kept + 1;
+        if factor == 1000000000 {
+            decimalScale n factor group;
+            group = 0;
+            factor = 1;
+        }
+    }
+    if factor > 1 { decimalScale n factor group; }
+    if kept < magnitude { decimalPower10 n (magnitude - kept); }
+    else { decimalPower10 d (kept - magnitude); }
+    decimalRound n d sticky sign
+}
+
+// 按完整 ASCII 十进制区间解析，支持可选符号、小数点和 e/E 指数。
+// 允许负零、次正规数。空串、超过 4096 字节、非零下溢到零或溢出均返回 None。
+pub fn float.parse = (bytes: ref Vec u8, start: usize, stop: usize) -> Option f64 {
+    if start >= stop { return None; }
+    if stop > (vec.len bytes) { return None; }
+    if stop - start > 4096 { return None; }
+    let i = start;
+    let sign: u64 = 0;
+    let first = decimalByte bytes i;
+    if first == 45 { sign = 0x8000000000000000; i = i + 1; }
+    if first == 43 { i = i + 1; }
+    let begin = i;
+    let seen = false;
+    let point = false;
+    let places = 0;
+    let digits = 0;
+    let n: i64 = 0;
+    while i < stop {
+        let c = decimalByte bytes i;
+        if c == 69 { break; }
+        if c == 101 { break; }
+        i = i + 1;
+        if c == 46 {
+            if point { return None; }
+            point = true;
+            continue;
+        }
+        if c < 48 { return None; }
+        if c > 57 { return None; }
+        seen = true;
+        if point { places = places + 1; }
+        if digits == 0 { if c == 48 { continue; } }
+        digits = digits + 1;
+        if digits <= 18 {
+            let digit = as_overflow i64 (c - 48);
+            n = n * 10 + digit.value;
+        }
+    }
+    if seen == false { return None; }
+    let end = i;
+    let shift = 0 - places;
+    if i < stop {
+        i = i + 1;
+        if i == stop { return None; }
+        let marker = decimalByte bytes i;
+        let down = marker == 45;
+        if down { i = i + 1; }
+        if marker == 43 { i = i + 1; }
+        if i == stop { return None; }
+        let power = 0;
+        while i < stop {
+            let c = decimalByte bytes i;
+            if c < 48 { return None; }
+            if c > 57 { return None; }
+            if power < 5000 {
+                let digit = as_overflow i32 (c - 48);
+                power = power * 10 + digit.value;
+            }
+            i = i + 1;
+        }
+        if down { shift = shift - power; }
+        else { shift = shift + power; }
+    }
+    if digits == 0 { return Some (f64_from_bits sign); }
+    let magnitude = digits + shift;
+    if magnitude < -323 { return None; }
+    if magnitude > 309 { return None; }
+
+    // 2^53 以内的整数和 10^0 到 10^22 都能精确表示。此时只在最终乘除舍入。
+    let small = n <= 9007199254740992;
+    if digits > 18 { small = false; }
+    if shift < -22 { small = false; }
+    if shift > 22 { small = false; }
+    if small {
+        let x = i64_to_f64 n;
+        let scale = 1.0;
+        let left = shift;
+        if left < 0 { left = 0 - left; }
+        while left > 0 { scale = scale * 10.0; left = left - 1; }
+        if shift < 0 { x = x / scale; }
+        else { x = x * scale; }
+        if sign != 0 { x = 0.0 - x; }
+        return Some x;
+    }
+    decimalExact bytes begin end magnitude sign
+}
+
+fn decimalEmit = (out: mut Vec u8, digit: i64) -> Result () AllocError {
+    let c = as_overflow u8 digit;
+    let pushed = vec.try_push out c.value |?;
+    Ok ()
+}
+
+fn decimalDigits = (out: mut Vec u8, n: i64) -> Result () AllocError {
+    if n >= 10 { let prefix = decimalDigits out (n / 10) |?; }
+    decimalEmit out ((n % 10) + 48)
+}
+
+// 追加最多六位小数，去掉尾零。按 v1 的运算顺序计算小数部分，避免先把
+// 整个大数放大而丢失低位。超出显示范围时不修改 out，分配失败可能留下前缀。
+pub fn float.format6 = (out: mut Vec u8, value: f64) -> Result () AllocError {
+    if f64_is_finite value == false { return Err InvalidLayout; }
+    let x = value;
+    if x < 0.0 { x = 0.0 - x; }
+    if x >= 1000000000000000.0 { return Err InvalidLayout; }
+    let whole = f64_to_i64 x;
+    let frac = f64_to_i64 (((x - (i64_to_f64 whole)) * 1000000.0) + 0.5);
+    if frac == 1000000 { whole = whole + 1; frac = 0; }
+    if value < 0.0 {
+        if whole + frac != 0 { let sign = decimalEmit out 45 |?; }
+    }
+    let written = decimalDigits out whole |?;
+    if frac != 0 {
+        let point = decimalEmit out 46 |?;
+        let unit: i64 = 100000;
+        while frac != 0 {
+            let byte = decimalEmit out ((frac / unit) + 48) |?;
+            frac = frac % unit;
+            unit = unit / 10;
+        }
+    }
+    Ok ()
+}

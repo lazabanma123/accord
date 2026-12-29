@@ -1,0 +1,24 @@
+import std.lang.di;
+
+struct Counter { cell: Owned i32 }
+
+inject! (counter, Counter);
+
+fn bump = n: i32 -> i32 {
+    counter.cell.write (add (counter.cell.read ()) n);
+    counter.cell.read ()
+}
+
+fn step = () -> i32 { bump 1 }
+
+fn main = () -> i32 {
+    let counter = Counter (heap.new 39);
+    let first = step ();
+    {
+        let counter = Counter (heap.new 6);
+        let inner = step ();
+        if inner != 7 { return -1; }
+    }
+    if first != 40 { return -2; }
+    bump 2
+}

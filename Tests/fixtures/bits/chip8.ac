@@ -1,0 +1,23 @@
+// Decode the four nibbles of an 8xy3 instruction, then XOR the registers.
+fn down = keys: u16 -> key: u16 -> Bool {
+    bit_and keys (shl 1 key) != 0
+}
+
+fn main = () -> i32 {
+    let instruction: u16 = 0X8aB3;
+    let opcode = shr instruction 12;
+    let x = bit_and (shr instruction 8) 0xf;
+    let y = bit_and 0xF (shr instruction 4);
+    if opcode != 8 { return -1; }
+    if x != 0xA { return -2; }
+    if y != 0xb { return -3; }
+    if bit_and instruction 0xF != 3 { return -4; }
+    if down 0x8001 14 { return -5; }
+    if down 0x8001 15 {
+        let vx: u8 = 0xaf;
+        let vy: u8 = 0x85;
+        let answer = as_overflow i32 (bit_xor vx vy);
+        return answer.value;
+    }
+    return -6;
+}

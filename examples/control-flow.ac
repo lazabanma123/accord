@@ -1,0 +1,20 @@
+fn main = () -> i32 {
+    let a = heap.new 0;
+    while a.read () < 10 {
+        let tmp = heap.new 1;
+        if a.read () == 0 {
+            let b = tmp;
+            a = heap.new (b.read ());
+            continue;
+        }
+        if a.read () == 2 {
+            break;
+        }
+        a = heap.new (add (a.read ()) (tmp.read ()));
+    }
+    if a.read () == 2 {
+        let answer = a;
+        return add (answer.read ()) 40;
+    }
+    a.read ()
+}

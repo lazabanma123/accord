@@ -1,0 +1,6 @@
+fn main = () -> i32 {
+    match heap.try_new 42 {
+        Ok a => { return a.read (); }
+        Err _ => { return -1; }
+    }
+}
