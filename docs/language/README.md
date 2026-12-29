@@ -105,6 +105,7 @@ fn main = () -> i32 {
 - [UTF-8 文本](string.md)。`std.text.str` 借读字面量，`std.text.string` 管理可增长的 UTF-8 字符串，`std.text.utf8` 校验字节区间。
 - [十进制格式化与解析](format.md)。`std.text.fmt` 提供整数 `Display`、十进制输出和有界解析。
 - [哈希表与集合](hashmap.md)。`std.core.hash`、`std.collections.hashmap` 和 `std.collections.set` 支持自定义键、查找、删除和扩容。
+- [迭代器与闭包](iter.md)。`std.collections.iter` 提供范围、枚举、折叠和可失败的向量映射。
 - [std.numeric.math](../../stdlib/numeric/math.ac) 提供 `math.abs`、`math.floor`、`math.sqrt`、`math.atan2`、`math.tan_reduced`、`math.exp` 和 `math.log`。这些纯标量函数可在工作线程使用。近似函数不保证正确舍入。`math.tan_reduced` 的输入为绝对值不超过 `1.0471975511965979` 的弧度，超出范围返回 NaN。见[工作线程示例](../../Tests/fixtures/math-task.ac)和[浮点误差对照](../../Tests/Checks/CheckMath.lean)。
 - [std.numeric.int](../../stdlib/numeric/int.ac) 的 `checked_add` 接受两个 `i32`，返回 `CheckedI32`。溢出得到 `Overflow`，成功得到 `Sum n`。调用者要在取值时覆盖两种结果。
 - [std.memory.mem](../../stdlib/memory/mem.ac) 的 `let old = exchange a b;` 接受两个已绑定的 `Owned i32`。b 移入 a，原对象交给 old。此后原名 b 失效。`exchange a a` 报 `ALIAS`。要[交换两个对象](../../examples/mut-swap.ac)，可以写 `b = exchange a b;`，在同一条语句中补齐 b。见[组合示例](../../examples/stdlib.ac)。

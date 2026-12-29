@@ -46,6 +46,7 @@ def library? : String → Option Library
       source := include_str "../../stdlib/collections/hashmap.ac",
       privateFields := ["HashMap","HashBucket","HashProbe"]}
   | "collections.set" => some {source := include_str "../../stdlib/collections/set.ac", privateFields := ["Set"]}
+  | "collections.iter" => some {source := include_str "../../stdlib/collections/iter.ac", privateFields := ["Iterator"]}
   | "collections.vec" => some {source := include_str "../../stdlib/collections/vec.ac", privateFields := ["Vec"]}
   | "memory.arena" => some {source := include_str "../../stdlib/memory/arena.ac"}
   | "memory.alloc" => some {source := include_str "../../stdlib/memory/alloc.ac", primitives := ["valid_layout","buffer_size","buffer_align","buffer_byte"]}

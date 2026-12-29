@@ -1,0 +1,13 @@
+import std.collections.iter;
+
+fn main = () -> i32 {
+    let made = vec.try_new (Owned i32) 1;
+    match made {
+        Ok v => {
+            let it = iter.indices v;
+            let item = iter.enumerate it v;
+            match item { Some x => { return x.value.read (); } None => { return 0; } }
+        }
+        Err _ => { return -1; }
+    }
+}
