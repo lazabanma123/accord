@@ -14,7 +14,7 @@ def templates? : String → Option String
   | _ => none
 
 def generators? : String → Option String
-  | "lang.java" => some (include_str "../../stdlib/lang/java.ac")
+  | "forbidden.gc" => some (include_str "../../stdlib/forbidden/gc.ac")
   | "lang.lift" => some (include_str "../../stdlib/lang/lift.ac")
   | "lang.di" => some (include_str "../../stdlib/lang/di.ac")
   | "lang.reflect" => some (include_str "../../stdlib/lang/derive.ac")

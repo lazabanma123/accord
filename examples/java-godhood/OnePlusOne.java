@@ -12,7 +12,7 @@ public class OnePlusOne {
         return x + 1;
     }
 
-    // 操作数栈上只放 Accord 表达式。真正的加法交给神域。
+    // 操作数栈上只放 Accord 表达式。真正的加法交给 Accord 的 GC 宏。
     static String translate(List<Opcode> code) {
         var stack = new ArrayDeque<String>();
         for (int pc = 0; pc < code.size(); pc++) {
@@ -45,8 +45,8 @@ public class OnePlusOne {
                 .map(Instruction::opcode).toList();
             System.err.println("javac -> " + code);
             Files.writeString(Path.of(args[0]), """
-                import std.lang.java;
-                enter_java_godhood!;
+                import std.forbidden.gc;
+                summon_garbage_collector!;
 
                 fn plus_one = x: i32 -> i32 { %s }
                 fn program = () -> i32 { plus_one 1 }

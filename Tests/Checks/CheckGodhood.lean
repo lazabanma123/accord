@@ -38,8 +38,8 @@ fn main = () -> i32 {
 }" ++ program
 
 -- main 在 inject! 前，必须显式把池交给 program。只有后续声明接受注入。
-private def godhood := "
-fn enter_java_godhood = source: Decls -> Decls {
+private def generatedEntry := "
+fn summon_garbage_collector = source: Decls -> Decls {
     quote {
         fn main = () -> i32 {
             let serial = 0;
@@ -51,7 +51,7 @@ fn enter_java_godhood = source: Decls -> Decls {
     }
 }
 
-enter_java_godhood!;" ++ program
+summon_garbage_collector!;" ++ program
 
 private def trace (name src : String) : IO (Array String) := do
   let out ← runSample src name 4
@@ -159,12 +159,12 @@ private def checkLift : IO Unit := do
     reject (lifted ++ src) "REFLECT"
   IO.println "lift_i32!: two increments, nested add, zero/multiple arguments, rejected unsupported forms"
 
-private def java := "import std.lang.java;\nenter_java_godhood!;\n"
+private def gcHeader := "import std.forbidden.gc;\nsummon_garbage_collector!;\n"
 
 private def checkRoot : IO Unit := do
   for (src,slots,freed) in [(plain,10,4), ("fn program = () -> i32 { 42 }",2,0),
       ("fn program = () -> i32 { let live = 42; let garbage = 7; live }",4,1)] do
-    let out ← runSample (java ++ src) "enter_java_godhood!" slots
+    let out ← runSample (gcHeader ++ src) "summon_garbage_collector!" slots
     unless (← freedPerCall out.events "gc_collect") == [freed] do
       throw (IO.userError s!"wrong root or sweep count for {src}")
     let calls := out.events.filter fun e => ["Return program","Call gc_collect",
@@ -176,9 +176,9 @@ private def checkRoot : IO Unit := do
     unless child.endsWith " child depth=1" && !before.any (·.contains " child depth=") do
       throw (IO.userError s!"wrong final cleanup {calls}")
   -- 刻意漏根。资源检查仍能通过，读回必须失败，不能拿常量 42 冒充。
-  let template ← IO.FS.readFile "stdlib/lang/java.ac"
+  let template ← IO.FS.readFile "stdlib/forbidden/gc.ac"
   let broken := template.replace "let root: Option Gc = Some h;" "let root: Option Gc = None;"
-  let lost ← IO.ofExcept (runSource (broken ++ "\nenter_java_godhood!;\n" ++ plain) true)
+  let lost ← IO.ofExcept (runSource (broken ++ "\nsummon_garbage_collector!;\n" ++ plain) true)
   unless lost.value == -3 && (← freedPerCall lost.events "gc_collect") == [5] do
     throw (IO.userError "missing-root control should lose all five payloads")
   IO.println "automatic result root: 4/0/1 swept, exactly one retained, missing root detected"
@@ -186,7 +186,7 @@ private def checkRoot : IO Unit := do
 def main (args : List String) : IO Unit := do
   let runtime ← IO.FS.readFile "examples/runtimes/default.ach"
   let withDI := "import std.lang.di;\n" ++ runtime
-  let generated := withDI ++ godhood
+  let generated := withDI ++ generatedEntry
   if args == ["--source"] then
     IO.println generated
     return
@@ -194,10 +194,10 @@ def main (args : List String) : IO Unit := do
   checkLift
   checkRoot
   let reference ← trace "manual" (runtime ++ manual)
-  for (name,src) in [("inject!",withDI ++ injected), ("enter_java_godhood!",generated)] do
+  for (name,src) in [("inject!",withDI ++ injected), ("summon_garbage_collector!",generated)] do
     unless (← trace name src) == reference do
       throw (IO.userError s!"{name}: trace differs from manual handoff")
   reject (generated.replace "program runtime" "program ()") "ARITY"
   reject (generated.replace "let garbage" "let stolen = gc; let garbage") "MOVED"
-  IO.println "manual = inject! = enter_java_godhood!: 42, sweep 1, exit 1, 4 slots, OOM with 3"
+  IO.println "manual = inject! = summon_garbage_collector!: 42, sweep 1, exit 1, 4 slots, OOM with 3"
   IO.println "Rejected missing runtime (ARITY) and use after move (MOVED)"

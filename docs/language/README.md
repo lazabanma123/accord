@@ -252,7 +252,17 @@ fn main = () -> i32 {
 
 ### 用模块宏管理整数对象
 
-[std.lang.java](../../stdlib/lang/java.ac) 提供实验性的 `enter_java_godhood!;`。把它放在私有函数组前，定义 `fn program = () -> i32 { ... }` 作为入口。只导入库不会启动收集。宏负责生成 main、改写字面量和 add、传递池并在 program 返回后保留结果。当前限于按值 i32、无标注 let、直接调用和末尾返回。请避免使用注入名 gc。见[可运行示例](../../examples/godhood.ac)和[入口与回收测试](../../Tests/Checks/CheckGodhood.lean)。
+[std.forbidden.gc](../../stdlib/forbidden/gc.ac) 提供实验性的整数对象管理。只导入模块不会启动收集。把 `summon_garbage_collector!;` 放在私有函数组前，提供 `program` 作为入口。
+
+```accord
+import std.forbidden.gc;
+
+summon_garbage_collector!;
+
+fn program = () -> i32 { add 40 2 }
+```
+
+宏生成 `main`，改写整数字面量和 `add`，并传递名为 `gc` 的池。`program` 返回后，生成的入口以返回值为唯一的根收集一次，读出结果后随作用域清理池。当前限于按值 `i32`、无标注 `let`、直接调用和末尾返回。请避免使用注入名 `gc`。见[可运行示例](../../examples/godhood.ac)和[入口与回收测试](../../Tests/Checks/CheckGodhood.lean)。
 
 ## 参数组与调用
 

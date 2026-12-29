@@ -1,6 +1,6 @@
-import std.lang.java;
+import std.forbidden.gc;
 
-enter_java_godhood!;
+summon_garbage_collector!;
 
 fn increment = x: i32 -> i32 { add x 1 }
 fn program = () -> i32 {

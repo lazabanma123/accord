@@ -96,7 +96,7 @@ def main : IO Unit := IO.FS.withTempDir fun tmp => do
   let program := "fn increment = x: i32 -> i32 { add x 1 }
 fn program = () -> i32 { increment (increment 40) }"
   IO.FS.writeFile file program
-  IO.FS.writeFile hdr "import std.lang.java;\nenter_java_godhood!;"
+  IO.FS.writeFile hdr "import std.forbidden.gc;\nsummon_garbage_collector!;"
   expect #["--heap-limit","10",path] 0 ["42"]
   expect #["--heap-limit","9",path] 1 ["OOM:"]
   let value ← run #["--trace",path] 0 [] ["Call #impl[Add,Gc].add","Call gc_collect","F heap"]
