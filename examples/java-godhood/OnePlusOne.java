@@ -22,7 +22,7 @@ public class OnePlusOne {
                 case IADD -> {
                     var right = stack.pop();
                     var left = stack.pop();
-                    stack.push("(add " + left + " " + right + ")");
+                    stack.push("add(" + left + ", " + right + ")");
                 }
                 case IRETURN -> {
                     if (pc != code.size() - 1 || stack.size() != 1)
@@ -46,10 +46,10 @@ public class OnePlusOne {
             System.err.println("javac -> " + code);
             Files.writeString(Path.of(args[0]), """
                 import std.forbidden.gc;
-                summon_garbage_collector!;
+                summon_garbage_collector!();
 
                 fn plus_one = x: i32 -> i32 { %s }
-                fn program = () -> i32 { plus_one 1 }
+                fn program = () -> i32 { plus_one(1) }
                 """.formatted(translate(code)));
             System.out.println(plusOne(1));
         }
