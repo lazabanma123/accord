@@ -41,12 +41,9 @@ private def staticInt (ctx : Context) (env : Env) (p : Token) (a : Ty) (e : Expr
       let some val := v.value | throw (p.error s!"L2: {n} 依赖运行期的值")
       let x := {p with text := n}
       args := args.push (.bind x (some v.ty) (.num x val))
-  let s ← get
-  match evaluate ctx.m ctx.needs p a e args s.steps ctx.limits.heap with
-  | .error err => throw (p.error s!"L2: 静态整数求值失败，{err}")
-  | .ok (v,left) =>
-    set {s with steps := left}
-    return v
+  withStepBudget fun steps =>
+    (evaluate ctx.m ctx.needs p a e args steps ctx.limits.heap).mapError fun err =>
+      p.error s!"L2: 静态整数求值失败，{err}"
 
 private def specialize (ctx : Context) (env : Env) (p : Token) (f : Func)
     (args : Array (Expr × Ty)) (caller : Types := []) (expected : Option Ty := none) : Gen (Expr × Ty) := do

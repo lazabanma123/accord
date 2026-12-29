@@ -14,12 +14,6 @@ private structure Pending where
 private def missing (f : Func) (env : Types) :=
   f.inferred.filter fun x => (env.lookup x.text).isNone
 
-private def expandInput (ctx : Context) (p : Token) (vars : List String) (a : Ty) :
-    Gen (List Candidate) := do
-  let (rows,left) ← ofExcept (TypeFlow.candidates ctx.m p vars a (← get).steps)
-  modify fun s => {s with steps := left}
-  return rows
-
 -- 给选项逐个试填独立的表。尚未决出的条件要保留，不能靠遍历顺序解决歧义。
 private def narrow (ctx : Context) (p : Token) (f : Func) (env : Types)
     (item : Pending) : Gen (Option Types) := do
@@ -32,9 +26,7 @@ private def narrow (ctx : Context) (p : Token) (f : Func) (env : Types)
     -- 只用已经有具体实参的接口限制淘汰候选。值契约留给实例的 LIR。
     if f.constraints.any (fun (d,x) =>
         (trial.lookup x.text).any fun a => !Interfaces.satisfies ctx.m d.text a) then continue
-    let (ok,left) ← ofExcept (TypeFlow.decide ctx.m p trial ((missing f trial).map Token.text)
-      row.guards (← get).steps)
-    modify fun s => {s with steps := left}
+    let ok ← withStepBudget (TypeFlow.decide ctx.m p trial ((missing f trial).map Token.text) row.guards)
     if ok.isNone then waiting := true
     if ok == some true then choices := trial :: choices
   if waiting || choices.length > 1 then return none
@@ -88,7 +80,7 @@ def inferInputs (ctx : Context) (p : Token) (f : Func) (args : Array (Expr × Ty
   for (pat,got,literal) in later do
     let unknown := (missing f env).map Token.text
     unless pat.inputNames.any unknown.contains do continue
-    let rows ← expandInput ctx p unknown (TypeFlow.subst env pat)
+    let rows ← withStepBudget (TypeFlow.candidates ctx.m p unknown (TypeFlow.subst env pat))
     if let [⟨ty,[]⟩] := rows then env ← ofExcept (inferFrom p f ty got env)
     else pending := pending.push (Pending.mk rows got literal)
   -- 每次重试必须至少补出一个形参。无进展就报告歧义或信息不足。

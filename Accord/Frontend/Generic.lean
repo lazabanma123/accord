@@ -4,7 +4,7 @@ import Accord.Frontend.TypeFlow
 /-! 将接口方法变成私有普通函数。类型构造器保持自己的名字，直到选定实现。 -/
 namespace Accord.Stage
 
-abbrev Types := List (String × Ty)
+abbrev Types := TypeFlow.Bindings
 abbrev Methods := List (String × String)
 
 def find? (m : Module) (n : String) := m.funcs.find? (·.name.text == n)
@@ -51,6 +51,12 @@ structure State where
 
 abbrev Gen := StateT State (Except String)
 
+-- 候选展开、条件判断和静态整数求值共用同一个剩余步数，不能在特化时重置。
+def withStepBudget (run : Nat → Check (α × Nat)) : Gen α := do
+  let (value,left) ← ofExcept (run (← get).steps)
+  modify fun s => {s with steps := left}
+  return value
+
 partial def resolve (m : Module) (types : Types) (p : Token) (a : Ty) : Gen Ty := do
   match a with
   | .named n => return (types.lookup n).getD a
@@ -63,9 +69,8 @@ partial def resolve (m : Module) (types : Types) (p : Token) (a : Ty) : Gen Ty :
       return Ty.owned arg
     if concrete m k then return .applied k args
     if (types.lookup n).isNone && (TypeFlow.function? m k).isSome then
-      let ([c],left) ← ofExcept (TypeFlow.candidates m p [] (.applied k args) (← get).steps)
+      let [c] ← withStepBudget (TypeFlow.candidates m p [] (.applied k args))
         | throw (p.error "TYPE: 类型函数没有唯一结果")
-      modify fun s => {s with steps := left}
       return c.ty
     let some t := constructor m k | throw (p.error s!"TYPE: 未知一元类型构造器 {k}")
     unless args == [.i32] do throw (p.error "TYPE: 当前构造器只接受 i32")

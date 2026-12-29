@@ -1471,6 +1471,12 @@ def typeFlow := include_str "../examples/type-flow.ac"
 #guard Aggregates.runs typeFlow 1 42 1
 #guard rejects (include_str "../examples/invalid/ambiguous-type.ac") "AMBIGUOUS"
 #guard denied typeFlow "LIMIT" {steps := 1}
+
+-- Id T 在推导入参和实例化签名时各用三步，后一次只能消耗前一次的余量。
+private def sharedSteps := "fn Id = T: Type -> Type { T }
+  fn check = x: Id T -> i32 { 42 } " ++ mainFn "check 7"
+#guard denied sharedSteps "LIMIT" {steps := 5}
+#guard (runSource sharedSteps (limits := {steps := 6})).toOption.map (·.value) == some 42
 #guard rejects (typeFlow.replace "let item = pass h;" "let bad = heap.new 2; let item = pass bad;")
   "没有符合条件"
 #guard rejects (typeFlow.replace "implements T Copy" "implements T Missing") "INTERFACE"
