@@ -1,8 +1,10 @@
 # Accord v2
 
+*Assisted by: Gemini Neon, GPT Astra*
+
 Accord 是一门使用 Lean 实现的实验性编程语言。编译器在运行前检查资源移交和借用，在作用域出口安排清理。可以直接解释执行，也可以将已支持的程序生成 C11，交给 Clang 编译。
 
-[快速入门](docs/Quickstart.md) · [语言手册](docs/language/README.md) · [示例](examples/README.md) · [资源模型与证明](docs/theory/README.md) · [实验与复现](bench/README.md)
+[快速入门](docs/Quickstart.md) · [语言手册](docs/language/README.md) · [示例](examples/README.md) · [资源模型与证明](docs/theory/README.md) · [实验与复现](bench/README.md) · [技术报告（EN）](docs/TechnicalReport.md) · [技术报告（中文）](docs/TechnicalReport.zh.md)
 
 ## 第一个程序
 

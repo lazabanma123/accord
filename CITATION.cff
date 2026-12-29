@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+title: "Accord v2 & SHITalgebra: Static Resource Safety, Library-Level Paradigms, and Proof-Guided C11 Optimization"
+message: "If you use Accord v2 or SHITalgebra in your work, please cite this snapshot."
+type: software
+version: "0.1.0"
+date-released: "2026-12-29"
+license: BSD-3-Clause
+repository-code: "https://github.com/lazabanma123/accord"
+authors:
+  - alias: "lazabanma"
+    family-names: "lazabanma"
+keywords:
+  - programming languages
+  - resource safety
+  - ownership
+  - static analysis
+  - Lean 4
+  - compiler optimization
+  - C11
+abstract: >-
+  Accord v2 is an experimental systems programming language written in Lean 4.
+  It checks ownership, borrowing, and scope-exit cleanup before execution, and
+  compiles supported programs to native C11 without a built-in garbage collector.
+  Its core resource model is formalized in SHITalgebra (Scoped Handoff and
+  Invariant Transformation Algebra), a standalone Lean 4 library (260 modules,
+  zero sorryAx, standard axioms only). Higher-level features—such as OOP
+  forwarding, contract macros, reference-counted pools, and tracing GC—are built
+  as standard-library modules whose expanded output passes the same static
+  checker. Lean proves local properties of the C11 optimizations under explicit
+  assumptions, while differential tests exercise the recognizers and generated C.
