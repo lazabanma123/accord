@@ -1,0 +1,93 @@
+import std.numeric.num;
+
+fn absent = T: Type -> value: Option T -> Bool {
+    match value {
+        Some n => { return false; }
+        None => { return true; }
+    }
+}
+
+fn main = () -> i32 {
+    let inf = f64_from_bits 0x7ff0000000000000;
+    let nan = f64_from_bits 0x7ff8000000000000;
+    let nz = f64_from_bits 0x8000000000000000;
+    if num.from_i32 (-2147483648) != (-2147483648.0) { return 1; }
+    if num.from_usize 123 != 123.0 { return 2; }
+    if num.from_u64 0xffffffffffffffff != 18446744073709551616.0 { return 3; }
+    if num.from_u64 0x0020000000000001 != 9007199254740992.0 { return 4; }
+    if num.from_u64 0x0020000000000003 != 9007199254740996.0 { return 5; }
+
+    let small = num.try_i32 (-2147483648.75);
+    match small {
+        Some n => { if n != (-2147483648) { return 6; } }
+        None => { return 7; }
+    }
+    let large = num.try_i64 (-9223372036854775808.0);
+    match large {
+        Some n => { if n != (-9223372036854775808) { return 8; } }
+        None => { return 9; }
+    }
+    let high = num.try_u64 (f64_from_bits 0x43efffffffffffff);
+    match high {
+        Some n => { if n != 0xfffffffffffff800 { return 10; } }
+        None => { return 11; }
+    }
+    let index = num.try_usize 42.875;
+    match index {
+        Some n => { if n != 42 { return 12; } }
+        None => { return 13; }
+    }
+    let above32 = num.try_i32 2147483648.0;
+    if absent i32 above32 == false { return 14; }
+    let below32 = num.try_i32 (-2147483649.0);
+    if absent i32 below32 == false { return 15; }
+    let above64 = num.try_i64 9223372036854775808.0;
+    if absent i64 above64 == false { return 16; }
+    let below64 = num.try_i64 (f64_from_bits 0xc3e0000000000001);
+    if absent i64 below64 == false { return 17; }
+    let aboveU64 = num.try_u64 18446744073709551616.0;
+    if absent u64 aboveU64 == false { return 18; }
+    let fraction = num.try_u64 (-0.1);
+    if absent u64 fraction == false { return 19; }
+    let negativeZero = num.try_usize nz;
+    if absent usize negativeZero { return 20; }
+    let negativeIndex = num.try_usize (-1.0);
+    if absent usize negativeIndex == false { return 21; }
+    let infinite = num.try_i64 inf;
+    if absent i64 infinite == false { return 22; }
+    let invalidInt = num.try_i32 nan;
+    if absent i32 invalidInt == false { return 23; }
+    let invalidUnsigned = num.try_u64 nan;
+    if absent u64 invalidUnsigned == false { return 24; }
+    let invalidIndex = num.try_usize (-inf);
+    if absent usize invalidIndex == false { return 25; }
+
+    // binary32 的普通中点、次正规中点、最小正规数和溢出中点。
+    if num.round_f32 (f64_from_bits 0x3ff0000010000000) != 1.0 { return 26; }
+    if f64_to_bits (num.round_f32 (f64_from_bits 0x3ff0000030000000)) != 0x3ff0000040000000 { return 27; }
+    if f64_to_bits (num.round_f32 (f64_from_bits 0xb690000000000000)) != f64_to_bits nz { return 28; }
+    if f64_to_bits (num.round_f32 (f64_from_bits 0x3690000000000001)) != 0x36a0000000000000 { return 29; }
+    if f64_to_bits (num.round_f32 (f64_from_bits 0x380fffffffffffff)) != 0x3810000000000000 { return 30; }
+    if f64_to_bits (num.round_f32 (f64_from_bits 0x47efffffefffffff)) != 0x47efffffe0000000 { return 31; }
+    if num.round_f32 (f64_from_bits 0x47effffff0000000) != inf { return 32; }
+    if num.round_f32 (f64_from_bits 0xffefffffffffffff) != (-inf) { return 33; }
+    if num.round_f32 nan == num.round_f32 nan { return 34; }
+    if f64_to_bits (num.round_f32 nz) != f64_to_bits nz { return 35; }
+    let firstHigh = num.try_u64 9223372036854775808.0;
+    match firstHigh {
+        Some n => { if n != 0x8000000000000000 { return 36; } }
+        None => { return 37; }
+    }
+    // 2^32 对 32 位目标越界，对 64 位目标可以往返。
+    let wide: u64 = 4294967296;
+    let width = as_overflow usize wide;
+    let platform = num.try_usize 4294967296.0;
+    match platform {
+        Some n => {
+            if width.overflow { return 38; }
+            if num.from_usize n != 4294967296.0 { return 39; }
+        }
+        None => { if width.overflow == false { return 40; } }
+    }
+    42
+}

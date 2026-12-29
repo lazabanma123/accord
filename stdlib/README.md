@@ -7,7 +7,7 @@
 | 目录 | 导入名 | 用途 |
 | --- | --- | --- |
 | [core](core/) | `core.eq`、`core.hash`、`core.option`、`core.result`、`core.release` | 相等比较与哈希、可选值、结果和作用域清理 |
-| [numeric](numeric/) | `numeric.int`、`numeric.float`、`numeric.math` | 受检的 i32 加法、浮点解析与格式化、标量数学 |
+| [numeric](numeric/) | `numeric.int`、`numeric.float`、`numeric.math`、`numeric.num` | 受检的 i32 加法、浮点解析与格式化、[数学与数值转换](../docs/language/math89.md) |
 | [text](text/) | `text.str`、`text.string`、`text.utf8`、`text.fmt` | [UTF-8 文本](../docs/language/string.md)、[整数显示与解析](../docs/language/format.md) |
 | [memory](memory/) | `memory.alloc`、`memory.owned`、`memory.arena`、`memory.mem` | 分配、初始化、区域分配与交换。当前 `exchange` 只接收 `Owned i32` |
 | [collections](collections/) | `collections.vec`、`collections.hashmap`、`collections.set`、`collections.iter` | 向量、[哈希表与集合](../docs/language/hashmap.md)、[范围和迭代器](../docs/language/iter.md) |

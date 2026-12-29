@@ -1,0 +1,44 @@
+import std.numeric.math;
+
+fn close = (x: f64, expected: f64) -> Bool { math.abs (x - expected) <= 2e-15 }
+
+fn main = () -> i32 {
+    let nz = f64_from_bits 0x8000000000000000;
+    let inf = f64_from_bits 0x7ff0000000000000;
+    let nan = f64_from_bits 0x7ff8000000000000;
+    if f64_to_bits (math.ceil nz) != f64_to_bits nz { return 1; }
+    if f64_to_bits (math.ceil (-0.2)) != f64_to_bits nz { return 2; }
+    if math.ceil 2.1 != 3.0 { return 3; }
+    if math.round 2.5 != 3.0 { return 4; }
+    if math.round (-2.5) != (-3.0) { return 5; }
+    if math.round 0.49999999999999994 != 0.0 { return 6; }
+    if f64_to_bits (math.round (-0.25)) != f64_to_bits nz { return 7; }
+    if math.round inf != inf { return 8; }
+    if math.round nan == math.round nan { return 9; }
+    if math.clamp (-inf) 0.0 1.0 != 0.0 { return 10; }
+    if math.clamp 0.5 0.0 1.0 != 0.5 { return 11; }
+    if math.clamp 2.0 0.0 1.0 != 1.0 { return 12; }
+    if f64_to_bits (math.clamp 0.0 1.0 0.0) != f64_to_bits nan { return 13; }
+    if f64_to_bits (math.clamp 0.0 nan 1.0) != f64_to_bits nan { return 14; }
+    if f64_to_bits (math.sin nz) != f64_to_bits nz { return 15; }
+    if math.cos nz != 1.0 { return 16; }
+    if close (math.sin 0.7853981633974483) 0.7071067811865475 == false { return 17; }
+    if close (math.cos 1.5707963267948966) 0.0 == false { return 18; }
+    if close (math.cos 3.141592653589793) (-1.0) == false { return 19; }
+    if close (math.sin 4.0) (-0.7568024953079282) == false { return 20; }
+    if close (math.cos (-5.0)) 0.28366218546322625 == false { return 21; }
+    if close (math.sin (-1048576.0)) (-0.3304931400217347) == false { return 22; }
+    if close (math.cos 1048576.0) 0.943808393901312 == false { return 23; }
+    if f64_to_bits (math.sin 1048577.0) != f64_to_bits nan { return 24; }
+    if f64_to_bits (math.cos (-inf)) != f64_to_bits nan { return 25; }
+    if math.sin nan == math.sin nan { return 26; }
+    if math.cos nan == math.cos nan { return 27; }
+    if f64_to_bits (math.sin (f64_from_bits 1)) != 1 { return 28; }
+    if math.clamp 0.5 1.0 1.0 != 1.0 { return 29; }
+    if math.clamp nan 0.0 1.0 == math.clamp nan 0.0 1.0 { return 30; }
+    if math.round (-inf) != (-inf) { return 31; }
+    if math.ceil (-inf) != (-inf) { return 32; }
+    if math.ceil nan == math.ceil nan { return 33; }
+    if f64_to_bits (math.cos (f64_from_bits 0x4130000000000001)) != f64_to_bits nan { return 34; }
+    42
+}

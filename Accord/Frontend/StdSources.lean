@@ -28,6 +28,7 @@ def library? : String → Option Library
   | "text.utf8" => some {source := include_str "../../stdlib/text/utf8.ac"}
   | "text.str" => some {source := include_str "../../stdlib/text/str.ac", primitives := ["str.len","str_byte_at"]}
   | "text.string" => some {source := include_str "../../stdlib/text/string.ac", privateFields := ["String"]}
+  | "numeric.num" => some {source := include_str "../../stdlib/numeric/num.ac"}
   | "numeric.math" => some {source := include_str "../../stdlib/numeric/math.ac"}
   | "numeric.float" => some {source := include_str "../../stdlib/numeric/float.ac"}
   | "platform.io" => some {source := include_str "../../stdlib/platform/io.ac"}
