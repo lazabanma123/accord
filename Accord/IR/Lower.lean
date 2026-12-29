@@ -472,20 +472,20 @@ mutual
             let (ty,ops) ← scalar fs c arg (some src)
             requireTy t src ty
             return (dst,ops ++ op.toList.map (Op.floating t))
-          if t.text == "str.len" || t.text == "str_byte_at" then
+          if let some (dst,op) := textPrimitive t.text then
             unless fs.libraries.contains "text.str" do
               throw (t.error "IMPORT: 访问 Str 需要 import std.text.str; 或 import std.text.string;")
             let a :: rest := args.toList | throw (t.error "ARITY: 缺少 Str 实参")
             let (ty,ops) ← scalar fs c a (some .str)
             requireTy t .str ty
-            if t.text == "str.len" then
+            if let .length := op then
               unless rest.isEmpty do throw (t.error "ARITY: str.len 只接受一个 Str")
-              return (.integer .usize,ops ++ [.text .length])
+              return (dst,ops ++ [.text op])
             unless c.library == some "text.str" do throw (t.error "PRIVATE: 请用 std.text.str 的 str.get")
             let [i] := rest | throw (t.error "ARITY: 需要一个字节下标")
             let (kind,idx) ← scalar fs c i (some (.integer .usize))
             requireTy t (.integer .usize) kind
-            return (.integer .u8,ops ++ idx ++ [.text .byteAt])
+            return (dst,ops ++ idx ++ [.text op])
           if t.text == "array_repeat" then
             let #[.num _ n,init] := args | throw (t.error "ARRAY_LENGTH: 需要 array_repeat 正整数字面量 初值")
             let hint := expected.bind Ty.fixedArray?

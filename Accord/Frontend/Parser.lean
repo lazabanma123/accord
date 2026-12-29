@@ -168,6 +168,14 @@ inductive Ty where
   | arrow (params : List Ty) (result : Ty)
   deriving BEq, Inhabited, Repr
 
+-- 只收录单个名字就能确定的内置类型。Owned、Array 等另有参数语法。
+def Ty.builtin? : String → Option Ty
+  | "Bool" => some .bool
+  | "Str" => some .str
+  | "f64" => some .f64
+  | "Buffer" => some .storage
+  | n => Ty.integer <$> IntKind.parse n
+
 def Ty.resource : Ty → Bool
   | .cell .. | .storage | .handle .. => true
   | _ => false
@@ -467,8 +475,8 @@ def expect (s : String) : Parser Unit := do
     throw (t.error s!"需要 '{s}'，读到 '{t.text}'")
 
 def isName (s : String) :=
-  s.toList.head?.any first && (IntKind.parse s).isNone && s != "f64" &&
-    !["Type","Module","ref","mut","let","return","if","else","while","break","continue","fn","true","false","clone","heap","pub","struct","enum","match","Bool","Str",Stdlib.cellName,"Buffer","Heap","interface","impl","for","extern","with","mock","repr"].contains s
+  s.toList.head?.any first && (Ty.builtin? s).isNone &&
+    !["Type","Module","ref","mut","let","return","if","else","while","break","continue","fn","true","false","clone","heap","pub","struct","enum","match",Stdlib.cellName,"Heap","interface","impl","for","extern","with","mock","repr"].contains s
 
 def name : Parser Token := do
   let t ← next
@@ -491,7 +499,7 @@ partial def typeExpr (allowArgs : Bool) : Parser Ty := do
   if ["ref","mut"].contains t.text then
     throw (t.error "PARAM: ref 和 mut 只能修饰函数形参")
   if t.text == Stdlib.cellName then return Ty.owned (← typeExpr false)
-  if let some k := IntKind.parse t.text then return .integer k
+  if let some a := Ty.builtin? t.text then return a
   match t.text with
   | "Type" | "Module" => return .named t.text
   | "Array" =>
@@ -504,10 +512,6 @@ partial def typeExpr (allowArgs : Bool) : Parser Ty := do
     unless n > 0 && (target.range .usize).fits (n * width : Nat) do
       throw (size.error "ARRAY_LENGTH: 数组大小必须为正且不超出 usize")
     return .fixedArray k n
-  | "Str" => return .str
-  | "Bool" => return .bool
-  | "f64" => return .f64
-  | "Buffer" => return .storage
   | "Heap" => throw (t.error "TYPE: Heap T 已改名为 Owned T，分配仍用 heap.new")
   | _ =>
     if isName t.text then
@@ -522,7 +526,7 @@ partial def typeExpr (allowArgs : Bool) : Parser Ty := do
       repeat
         let a := (← peek).text
         if (← get).externalResult && ["depends","sync"].contains a then break
-        unless (IntKind.parse a).isSome || ["Bool","Str","f64",Stdlib.cellName,"Buffer","Heap","("].contains a || isName a do break
+        unless (Ty.builtin? a).isSome || [Stdlib.cellName,"Heap","("].contains a || isName a do break
         args := args.push (← typeExpr false)
       return if args.isEmpty then .named t.text else .applied t.text args.toList
     throw (t.error "需要类型")
@@ -600,8 +604,7 @@ mutual
       let _ ← next
       return .call {t with text := "#ownedType"} #[← atom false]
     if t.text.startsWith "\"" then return ← literalString (← next)
-    if t.text == "Str" || t.text == "Bool" || t.text == "f64" || t.text == "Buffer" || (IntKind.parse t.text).isSome then
-      return .var (← next)
+    if (Ty.builtin? t.text).isSome then return .var (← next)
     let heapCall := t.text == "heap" && (← peek 1).text == "." && (← peek 2).text == "try_new"
     if t.text == "heap" && !heapCall then
       expect "heap"
@@ -640,7 +643,7 @@ mutual
     -- 标量类型名只能在转换、布局或类型形参的位置消去。
     repeat
       let arg := (← peek).text
-      if arg == "Str" || arg == "Bool" || arg == "f64" || arg == "Buffer" || (IntKind.parse arg).isSome then args := args.push (.var (← next))
+      if (Ty.builtin? arg).isSome then args := args.push (.var (← next))
       else if argStart arg then args := args.push (← atom false)
       else break
     return if args.isEmpty then plain else .call x args

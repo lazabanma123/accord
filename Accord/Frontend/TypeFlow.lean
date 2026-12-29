@@ -10,13 +10,7 @@ def function? (m : Module) (name : String) : Option Func :=
   m.funcs.find? fun f => f.name.text == name && f.result == typeTy &&
     !f.params.isEmpty && f.params.all (·.2 == typeTy)
 
-def atom (n : String) : Ty :=
-  if let some k := IntKind.parse n then .integer k
-  else if n == "Bool" then .bool
-  else if n == "Str" then .str
-  else if n == "f64" then .f64
-  else if n == "Buffer" then .storage
-  else .named n
+def atom (n : String) : Ty := (Ty.builtin? n).getD (.named n)
 
 private def applyTy (n : String) (args : List Ty) : Ty :=
   if n == Stdlib.cellName then

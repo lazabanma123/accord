@@ -101,6 +101,17 @@ inductive TextOp where
   | byteAt
   deriving Inhabited
 
+def textPrimitive : String → Option (Ty × TextOp)
+  | "str.len" => some (.integer .usize,.length)
+  | "str_byte_at" => some (.integer .u8,.byteAt)
+  | _ => none
+
+-- 只提供推导所需的结果类型。导入、私有访问和实参检查仍在降级时执行。
+def fixedPrimitiveResult? (name : String) : Option Ty := do
+  if let some (result,_) := textPrimitive name then return result
+  let (_,result,_) ← floatPrimitive name
+  return result
+
 /-- create/write 的载荷在执行时从值栈取得。投影只需要位置和访问方式。 -/
 inductive Op where
   | host (spec : External) (live : Option Nat)
