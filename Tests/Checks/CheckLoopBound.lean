@@ -38,6 +38,11 @@ def result (v : View) (limit i : Nat) (fail := false) :=
 namespace Slots
 open Accord.C11.ResultSlot
 
+def mixed : Fields := [(0, .bool), (1, .ownedI32)]
+#guard layoutOK mixed (.gather [(7, .bool), (8, .ownedI32)])
+#guard !layoutOK mixed (.gather [(7, .ownedI32), (8, .bool)])
+#guard !layoutOK mixed (.gather [(7, .bool), (8, .cell .bool)])
+
 def fieldsA : Fields := [(0, .bool), (1, .bool)]
 def fieldsB : Fields := [(4, .bool), (4, .bool)]
 def one : Code := .block [.gather fieldsA,.push 0,.ret]

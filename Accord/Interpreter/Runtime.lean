@@ -580,7 +580,7 @@ def resume (caller child out : Frame) (ports handed : List Nat) : Check Frame :=
 
 def leave (caller child : Frame) (args : List (Passing × Nat))
     (output target : Option Nat) (outputs : Option (List (Nat × Ty))) : Check Frame := do
-  unless child.bundle.map (·.map Prod.snd) == outputs.map (·.map Prod.snd) do
+  unless ResultPorts.compatible child.bundle outputs do
     throw "RESOURCE: 复合返回布局不一致"
   let mut out := {caller with exec := child.exec}
   let cross := outputs.isSome || output.isSome || args.any (·.1.heap)

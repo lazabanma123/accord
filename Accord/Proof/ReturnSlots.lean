@@ -278,7 +278,7 @@ theorem leave_shared (src : a.env x = some s) (dst : a.env y = some t)
   have last : Std.Stream.next? (Std.toStream [1:2]) = some (1,Std.toStream [2:2]) := rfl
   have putBack (i z) (hit : a.env i = some z) : put a.env i (some z) = a.env := by
     funext j; by_cases eq : j = i <;> simp [put,eq,hit]
-  simp [leave,plain,src,dst,args,args',noneLeft,root,exit,stack,val,first,last,Passing.heap,
+  simp [leave,ResultPorts.compatible,plain,src,dst,args,args',noneLeft,root,exit,stack,val,first,last,Passing.heap,
     Passing.exclusive,show (Passing.shared == .update) = false by rfl,
     show (Passing.shared == .taken) = false by rfl,show (Passing.shared == .shared) = true by rfl,
     List.erase_of_not_mem vx,List.erase_of_not_mem vy,putBack _ _ src,putBack _ _ dst,
@@ -295,7 +295,7 @@ theorem shared_kept {out : Frame} (ha : Within a) (hb : Within b)
   have both : b.env 1 = some s ∧ b.env 2 = some t := by
     have first : Std.Stream.next? (Std.toStream [:2]) = some (0,Std.toStream [1:2]) := rfl
     have last : Std.Stream.next? (Std.toStream [1:2]) = some (1,Std.toStream [2:2]) := rfl
-    simp [leave,plain,src,dst,noneLeft,root,exit,stack,val,first,Passing.heap,
+    simp [leave,ResultPorts.compatible,plain,src,dst,noneLeft,root,exit,stack,val,first,Passing.heap,
       Passing.exclusive,show (Passing.shared == .update) = false by rfl,
       show (Passing.shared == .taken) = false by rfl,show (Passing.shared == .shared) = true by rfl,
       show (Exit.returned == .returned) = true by rfl] at ok
@@ -337,7 +337,7 @@ theorem leave_owned (src : a.env x = some s) (vx : x ∉ a.vacant)
       resume a b {a with exec := b.exec, env := put a.env x (some t), stack := v :: a.stack}
         [1,0] [s] := by
   have first : Std.Stream.next? (Std.toStream [:1]) = some (0,Std.toStream [1:1]) := rfl
-  simp [leave,plain,src,bound,noneLeft,root,exit,stack,val,first,Passing.heap,
+  simp [leave,ResultPorts.compatible,plain,src,bound,noneLeft,root,exit,stack,val,first,Passing.heap,
     Passing.exclusive,show (Passing.owned == .update) = false by rfl,
     show (Passing.owned == .shared) = false by rfl,
     show (Passing.owned == .taken) = false by rfl,List.erase_of_not_mem vx,
@@ -355,7 +355,7 @@ theorem leave_owned_pair {u w : Nat}
         [2,1,0] [t,s] := by
   have first : Std.Stream.next? (Std.toStream [:2]) = some (0,Std.toStream [1:2]) := rfl
   have last : Std.Stream.next? (Std.toStream [1:2]) = some (1,Std.toStream [2:2]) := rfl
-  simp [leave,plain,src,dst,left,right,noneLeft,root,exit,stack,val,first,last,Passing.heap,
+  simp [leave,ResultPorts.compatible,plain,src,dst,left,right,noneLeft,root,exit,stack,val,first,last,Passing.heap,
     Passing.exclusive,show (Passing.owned == .update) = false by rfl,
     show (Passing.owned == .taken) = false by rfl,show (Passing.owned == .shared) = false by rfl,
     List.erase_of_not_mem vx,List.erase_of_not_mem vy,
@@ -402,7 +402,7 @@ theorem leave_field {out : Frame} (bundle : b.bundle = some [(x,.ownedI32)])
   have first : Std.Stream.next? (Std.toStream [(y,Ty.ownedI32)]) =
       some ((y,Ty.ownedI32),Std.toStream ([] : List (Nat × Ty))) := rfl
   cases cmp : (Ty.ownedI32 == Ty.ownedI32) <;> rcases shape with ⟨vac,env⟩ | ⟨vac,env⟩ <;>
-    simp [leave,bundle,first,cmp,root,exit,stack,val,vac,env,Ty.resource,
+    simp [leave,ResultPorts.compatible,ResultPorts.sameTypes,bundle,first,cmp,root,exit,stack,val,vac,env,Ty.resource,
       show (Exit.returned == .returned) = true by rfl] at ok ⊢ <;> first | exact ok | contradiction
 
 -- 先从 leave 的两次遍历恢复移交集合和名字范围，再应用 resume_balanced。
@@ -474,7 +474,7 @@ private theorem prepare (ha : Within a)
     (cross : (outputs.isSome || output.isSome || args.any (·.1.heap)) = true)
     (ok : leave a b args output target outputs = .ok out) :
     ∃ f ps, ValidInput a f ∧ resume a b f ps (args.foldl (collect a) []) = .ok out := by
-  by_cases layout : (b.bundle.map (·.map Prod.snd) == outputs.map (·.map Prod.snd)) = true
+  by_cases layout : ResultPorts.compatible b.bundle outputs = true
   case neg => simp only [leave,layout] at ok; contradiction
   simp only [leave,layout,↓reduceIte] at ok
   obtain ⟨u,one,rest⟩ := bind_ok ok

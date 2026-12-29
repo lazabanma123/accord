@@ -1024,6 +1024,13 @@ private def rotated (b : Frame) := leave parent b [(.owned,5),(.owned,6)] none n
 #guard fails (rotated {rotate with env := put rotate.env 4 (some 2)}) "ALIAS: 重复归还同一对象"
 #guard fails (rotated {rotate with env := put rotate.env 4 none, vacant := [3,4]}) "LEAK: 调用结果未接管"
 
+-- 缺失、空复合结果、资源载荷不同均需在接管前区分。
+#guard fails (pairBack {swapped with bundle := some []}) "RESOURCE: 复合返回布局不一致"
+#guard fails (leave parent child [] none none (some [])) "RESOURCE: 复合返回布局不一致"
+#guard fails (rotated {rotate with bundle := some [(3,.ownedI32),(4,.cell .bool)]})
+  "RESOURCE: 复合返回布局不一致"
+#guard ResultPorts.compatible (some []) (some [])
+
 end CallReturns
 
 namespace LoanChecks

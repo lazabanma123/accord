@@ -7,7 +7,7 @@ namespace Accord.C11.ResultSlot
 abbrev Fields := List (Nat × Ty)
 
 def layoutOK (fields : Fields) : Op → Bool
-  | .gather actual => actual.map Prod.snd == fields.map Prod.snd
+  | .gather actual => ResultPorts.sameTypes actual fields
   | _ => true
 
 def gather? : Op → Option Fields

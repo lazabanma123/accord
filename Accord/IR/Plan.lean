@@ -112,6 +112,16 @@ def fixedPrimitiveResult? (name : String) : Option Ty := do
   let (_,result,_) ← floatPrimitive name
   return result
 
+-- 槽号只在各自帧内有意义。跨帧交接按列比较类型，包含资源载荷。
+def ResultPorts.sameTypes (actual expected : List (Nat × Ty)) : Bool :=
+  actual.map Prod.snd == expected.map Prod.snd
+
+-- 没有复合结果与返回零列是两种不同的调用约定。
+def ResultPorts.compatible : Option (List (Nat × Ty)) → Option (List (Nat × Ty)) → Bool
+  | none, none => true
+  | some actual, some expected => ResultPorts.sameTypes actual expected
+  | _, _ => false
+
 /-- create/write 的载荷在执行时从值栈取得。投影只需要位置和访问方式。 -/
 inductive Op where
   | host (spec : External) (live : Option Nat)

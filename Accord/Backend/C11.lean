@@ -893,9 +893,9 @@ private def startTask (ps : Array Procedure) (idx : Nat) (p : Procedure) (xs : L
   line "return ac_task_submit(&ctx->head, ac_new(ac_num(0, 0)));"
   let call := fun params => s!"ac_fn{i}(" ++ String.intercalate ", " params ++ ");"
   let submit ← if let some out := outputs then do
-      unless out == fields && worker.code.allOps (fun op => match op with
-        | .gather fs => fs.map Prod.snd == fields.map Prod.snd
-        | _ => true) do fail "TASK: 复合结果布局不一致"
+      -- 封包在同一帧内还要核对槽号，工作函数内部只比较列类型。
+      unless out == fields && worker.code.allOps (ResultSlot.layoutOK fields) do
+        fail "TASK: 复合结果布局不一致"
       pure (call (actual.push "fields").toList)
     else do
       let [(id,ty)] := fields | fail "TASK: 单结果布局不一致"
