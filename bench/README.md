@@ -2,6 +2,10 @@
 
 先按[构建说明](../README.md#构建与验证)准备工具。下列命令均在仓库根目录执行。只测资源检查器不需要外部项目。原生对照使用 Windows x64、PowerShell 7.4+、VS C++ 工具和 Windows SDK，在 x64 Developer PowerShell 中运行。历史环境为 Lean 4.36.0 自带的 Clang 23.1.1、C11、`-O2` 和 LLD。`.cjs` 脚本另用 Node.js 24。
 
+## 标准库迁移
+
+[HTTP 和音频对照](stdlib/README.md)使用外部 G4 源文件，对比手写代码与标准库的输出、代码量和计时。只用离线输入。
+
 ## 单仓基准
 
 ```powershell

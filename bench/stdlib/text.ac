@@ -1,0 +1,79 @@
+import std.collections.vec;
+import std.text.fmt;
+import std.text.string;
+import std.text.utf8;
+
+// 保留 G4 原 text 模块的全部入口和字面量，协议调用方只改 Text 的类型名。
+pub fn lit_get = () -> Str { "GET " }
+pub fn lit_post = () -> Str { "POST " }
+pub fn lit_version = () -> Str { " HTTP/1.1" }
+pub fn lit_health = () -> Str { "/health" }
+pub fn lit_echo = () -> Str { "/echo" }
+pub fn lit_files = () -> Str { "/static/" }
+pub fn lit_host = () -> Str { "host" }
+pub fn lit_encoding = () -> Str { "transfer-encoding" }
+pub fn lit_expect = () -> Str { "expect" }
+pub fn lit_length = () -> Str { "content-length" }
+pub fn lit_www = () -> Str { "www/" }
+pub fn lit_con = () -> Str { "con" }
+pub fn lit_aux = () -> Str { "aux" }
+pub fn lit_nul = () -> Str { "nul" }
+pub fn lit_prn = () -> Str { "prn" }
+pub fn lit_conin = () -> Str { "conin$" }
+pub fn lit_conout = () -> Str { "conout$" }
+pub fn lit_com = () -> Str { "com" }
+pub fn lit_lpt = () -> Str { "lpt" }
+pub fn lit_punct = () -> Str { "!#$%&'*+-.^_`|~" }
+pub fn lit_bad = () -> Str { "\\:?*\"<>|" }
+pub fn lit_ok = () -> Str { "200 OK" }
+pub fn lit_malformed = () -> Str { "400 Bad Request" }
+pub fn lit_forbidden = () -> Str { "403 Forbidden" }
+pub fn lit_missing = () -> Str { "404 Not Found" }
+pub fn lit_response = () -> Str { "HTTP/1.1 " }
+pub fn lit_type = () -> Str { "\r\nContent-Type: " }
+pub fn lit_size = () -> Str { "\r\nContent-Length: " }
+pub fn lit_close = () -> Str { "\r\nConnection: close\r\n\r\n" }
+pub fn lit_bin = () -> Str { "application/octet-stream" }
+pub fn lit_json = () -> Str { "application/json" }
+pub fn lit_plain = () -> Str { "text/plain" }
+pub fn lit_requests = () -> Str { "{\"requests\":" }
+pub fn lit_uptime = () -> Str { ",\"uptime_ms\":" }
+pub fn lit_brace = () -> Str { "}" }
+
+pub fn byte_at = (data: ref Vec u8, i: usize) -> u8 {
+    let v = vec.get data i;
+    match v { Some byte => { return byte; } None => { return 0; } }
+}
+
+pub fn ascii_lower = c: u8 -> u8 {
+    if c < 65 { return c; }
+    if c > 90 { return c; }
+    c + 32
+}
+
+pub fn includes = (text: Str, c: u8) -> Bool {
+    let i: usize = 0;
+    while i < str.len text {
+        let b = str.get text i;
+        match b { Some v => { if v == c { return true; } } None => { return false; } }
+        i = i + 1;
+    }
+    false
+}
+
+pub fn same = (data: ref Vec u8, first: usize, stop: usize, text: Str, fold: Bool) -> Bool {
+    if fold { return string.eq_ascii_ignore_case data first stop text; }
+    string.eq_range data first stop text
+}
+
+pub fn append_text = (out: mut Vec u8, text: Str) -> Result () AllocError {
+    string.try_append_bytes out text
+}
+
+pub fn append_decimal = (out: mut Vec u8, value: u64) -> Result () AllocError {
+    fmt.append_u64 out value
+}
+
+pub fn valid_utf8 = (data: ref Vec u8, first: usize, stop: usize) -> Bool {
+    utf8.valid data first stop
+}
