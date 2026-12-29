@@ -19,6 +19,7 @@ lake exe accord --check examples/invalid/moved.ac
 | --- | --- |
 | 静态 UTF-8 字节数、非法转义、私有字段 | `lake env lean --run Tests/Checks/CheckText.lean` |
 | 整数显示、十进制解析和 OOM 后的前缀 | `lake exe accord Tests/fixtures/format84.ac`（42），追加 `--heap-limit 1` 到文件名前得到 −2 |
+| 哈希碰撞、扩容失败与集合封装 | `lake env lean --run Tests/Checks/CheckHashMap.lean` |
 | 标准库目录、项目源码根和导入可见性 | `lake env lean --run Tests/Checks/CheckImports.lean` |
 | 模块别名、同名文件和旧路径拒绝 | `lake env lean --run Tests/Checks/CheckModuleValues.lean` |
 | 修改目录前缀后的增量检查与恢复 | `lake env lean --run Tests/Checks/CheckIncremental.lean` |

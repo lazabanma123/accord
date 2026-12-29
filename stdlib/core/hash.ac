@@ -1,0 +1,20 @@
+import std.core.eq;
+
+// 相等的键须有相同的哈希值。整数保留低 usize 位，碰撞由容器调用 equal 区分。
+interface Hash { fn hash: Self -> usize; }
+
+impl Hash for i8 { fn hash = x: i8 -> usize { let n = as_overflow usize x; n.value } }
+impl Hash for i16 { fn hash = x: i16 -> usize { let n = as_overflow usize x; n.value } }
+impl Hash for i32 { fn hash = x: i32 -> usize { let n = as_overflow usize x; n.value } }
+impl Hash for i64 { fn hash = x: i64 -> usize { let n = as_overflow usize x; n.value } }
+impl Hash for u8 { fn hash = x: u8 -> usize { let n = as_overflow usize x; n.value } }
+impl Hash for u16 { fn hash = x: u16 -> usize { let n = as_overflow usize x; n.value } }
+impl Hash for u32 { fn hash = x: u32 -> usize { let n = as_overflow usize x; n.value } }
+impl Hash for u64 { fn hash = x: u64 -> usize { let n = as_overflow usize x; n.value } }
+impl Hash for usize { fn hash = x: usize -> usize { x } }
+impl Hash for Bool {
+    fn hash = x: Bool -> usize {
+        if x { return 1; }
+        0
+    }
+}

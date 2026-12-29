@@ -1,0 +1,141 @@
+import std.collections.hashmap;
+import std.collections.set;
+
+// 所有键都落在最后一桶，迫使线性探测跨过表尾。相等性只看编号。
+struct Label { id: i32, revision: i32 }
+impl Copy for Label {}
+impl Eq for Label {
+    fn equal = a: Label -> b: Label -> Bool { a.id == b.id }
+}
+impl Hash for Label {
+    fn hash = x: Label -> usize { 3 }
+}
+
+struct Score { points: i32, active: Bool }
+impl Copy for Score {}
+
+fn expect_score = map: ref HashMap Label Score -> key: Label -> points: i32 -> Bool {
+    let found = hashmap.get map key;
+    match found {
+        None => { return false; }
+        Some value => {
+            if value.active { return value.points == points; }
+            return false;
+        }
+    }
+}
+
+fn exercise_map = () -> Result i32 AllocError {
+    let map = hashmap.try_new Label Score 4 |?;
+    let a = Label 1 0;
+    let b = Label 2 0;
+    let c = Label 3 0;
+    let d = Label 4 0;
+    let e = Label 5 0;
+    let first = hashmap.try_insert map a (Score 1 true) |?;
+    let second = hashmap.try_insert map b (Score 2 true) |?;
+    let third = hashmap.try_insert map c (Score 3 true) |?;
+    let fourth = hashmap.try_insert map d (Score 4 true) |?;
+    if first == false { return Ok (-1); }
+    if second == false { return Ok (-41); }
+    if third == false { return Ok (-42); }
+    if fourth == false { return Ok (-43); }
+    let old = hashmap.remove map a;
+    match old {
+        Some v => { if v.points != 1 { return Ok (-2); } }
+        None => { return Ok (-3); }
+    }
+    if (expect_score map d 4) == false { return Ok (-4); }
+    let overwritten = hashmap.try_insert map (Label 4 1) (Score 35 true) |?;
+    if overwritten { return Ok (-5); }
+    if (hashmap.len map) != 3 { return Ok (-6); }
+    if (expect_score map d 35) == false { return Ok (-7); }
+    let absent = hashmap.remove map a;
+    match absent { Some _ => { return Ok (-8); } None => {} }
+    let reused = hashmap.try_insert map e (Score 7 true) |?;
+    if reused == false { return Ok (-9); }
+    if (hashmap.capacity map) != 4 { return Ok (-10); }
+    let missing = hashmap.get map a;
+    match missing { Some _ => { return Ok (-11); } None => {} }
+
+    // 配额不足以建立第二张表时，核对旧容量、全部旧值与新键缺席。
+    let growth = hashmap.try_insert map a (Score 11 true);
+    match growth {
+        Err failure => {
+            match failure { InvalidLayout => { return Ok (-12); } OutOfMemory => {} }
+            if (hashmap.capacity map) != 4 { return Ok (-13); }
+            if (hashmap.len map) != 4 { return Ok (-14); }
+            let lost = hashmap.get map a;
+            match lost { Some _ => { return Ok (-15); } None => {} }
+            if (expect_score map b 2) == false { return Ok (-16); }
+            if (expect_score map c 3) == false { return Ok (-17); }
+            if (expect_score map d 35) == false { return Ok (-18); }
+            if (expect_score map e 7) == false { return Ok (-19); }
+            return Ok 43;
+        }
+        Ok inserted => { if inserted == false { return Ok (-20); } }
+    }
+    if (hashmap.capacity map) != 8 { return Ok (-21); }
+    if (hashmap.len map) != 5 { return Ok (-22); }
+    if (expect_score map a 11) == false { return Ok (-23); }
+    let removed = hashmap.remove map b;
+    match removed { None => { return Ok (-44); } Some _ => {} }
+    let max = as_overflow usize (-1);
+    let oversized = hashmap.try_reserve map max.value;
+    match oversized {
+        Ok _ => { return Ok (-45); }
+        Err reason => { match reason { InvalidLayout => {} OutOfMemory => { return Ok (-46); } } }
+    }
+    if (hashmap.capacity map) != 8 { return Ok (-47); }
+    let reserve = hashmap.try_reserve map 11 |?;
+    if reserve != 11 { return Ok (-24); }
+    let unchanged = hashmap.try_reserve map 5 |?;
+    if unchanged != 11 { return Ok (-55); }
+    if (hashmap.len map) != 4 { return Ok (-25); }
+    let gone = hashmap.get map b;
+    match gone { Some _ => { return Ok (-26); } None => {} }
+    if (expect_score map c 3) == false { return Ok (-27); }
+    if (expect_score map d 35) == false { return Ok (-28); }
+    if (expect_score map e 7) == false { return Ok (-29); }
+    Ok 42
+}
+
+fn exercise_set = () -> Result i32 AllocError {
+    let ids = set.try_new i32 1 |?;
+    let first = set.try_insert ids (-1) |?;
+    if first == false { return Ok (-48); }
+    let duplicate = set.try_insert ids (-1) |?;
+    if duplicate { return Ok (-30); }
+    if (set.capacity ids) != 1 { return Ok (-31); }
+    // 所有桶都标记为已删除时，查询仍会结束，下一次插入可直接复用。
+    if (set.remove ids (-1)) == false { return Ok (-51); }
+    if set.contains ids (-1) { return Ok (-52); }
+    let reused = set.try_insert ids (-1) |?;
+    if reused == false { return Ok (-53); }
+    if (set.capacity ids) != 1 { return Ok (-54); }
+    let more = set.try_insert ids 1 |?;
+    if more == false { return Ok (-49); }
+    if (set.remove ids (-1)) == false { return Ok (-32); }
+    if set.contains ids (-1) { return Ok (-33); }
+    if set.remove ids (-1) { return Ok (-34); }
+    let cap = set.try_reserve ids 4 |?;
+    if cap != 4 { return Ok (-50); }
+    if (set.len ids) != 1 { return Ok (-35); }
+    if (set.contains ids 1) == false { return Ok (-36); }
+    Ok 42
+}
+
+fn main = () -> i32 {
+    let empty = hashmap.try_new i32 i32 0;
+    match empty {
+        Ok _ => { return -37; }
+        Err e => { match e { InvalidLayout => {} OutOfMemory => { return -38; } } }
+    }
+    let result = exercise_map ();
+    match result {
+        Err reason => { match reason { OutOfMemory => { return 44; } InvalidLayout => { return -39; } } }
+        Ok status => { if status != 42 { return status; } }
+    }
+    let tested = exercise_set ();
+    match tested { Ok answer => { return answer; } Err _ => { return -40; } }
+}

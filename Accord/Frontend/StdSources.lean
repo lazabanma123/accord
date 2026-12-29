@@ -41,6 +41,11 @@ def library? : String → Option Library
       privateFields := ["Strong","Weak","RcRuntime","RcEntry","RcQuery"]}
   | "experiments.lang.managed" => some {source := include_str "../../stdlib/experiments/lang/managed.ac"}
   | "experiments.collections.graph" => some {source := include_str "../../stdlib/experiments/collections/graph.ac", privateFields := ["Graph"]}
+  | "core.hash" => some {source := include_str "../../stdlib/core/hash.ac"}
+  | "collections.hashmap" => some {
+      source := include_str "../../stdlib/collections/hashmap.ac",
+      privateFields := ["HashMap","HashBucket","HashProbe"]}
+  | "collections.set" => some {source := include_str "../../stdlib/collections/set.ac", privateFields := ["Set"]}
   | "collections.vec" => some {source := include_str "../../stdlib/collections/vec.ac", privateFields := ["Vec"]}
   | "memory.arena" => some {source := include_str "../../stdlib/memory/arena.ac"}
   | "memory.alloc" => some {source := include_str "../../stdlib/memory/alloc.ac", primitives := ["valid_layout","buffer_size","buffer_align","buffer_byte"]}
