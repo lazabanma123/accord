@@ -18,6 +18,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 要验证的行为 | 命令 |
 | --- | --- |
 | 实参顺序、部分应用、匿名函数与方法链 | `lake exe accord examples/calls.ac` 返回 42。[连续移交](fixtures/calls-owned.ac)由 `CheckC11` 对照返回值和清理次数 |
+| 匿名函数的提前返回、自然结束与捕获归还 | `lake exe accord --heap-limit 2 examples/lambda.ac` 返回 42。用 `lake exe accord --trace examples/lambda.ac` 检查两次 `F term` 和一次 `F total` |
 | 授权前的能力查看、严格授权、静态错误与缓存恢复 | `pwsh -NoProfile -File Tests/Checks/CheckInspect.ps1`（PowerShell 7.4 以上） |
 | Str 别名、泛型传参、静态 UTF-8 字节数、非法转义、私有字段 | `lake env lean --run Tests/Checks/CheckText.lean` |
 | 整数显示、十进制解析和 OOM 后的前缀 | `lake exe accord Tests/fixtures/format84.ac`（42），追加 `--heap-limit 1` 到文件名前得到 −2 |

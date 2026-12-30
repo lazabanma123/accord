@@ -244,6 +244,18 @@ private def packTree? (m : Module) (env : Env) (pos x : Token) (storage : Option
 
 private def fieldPath (x key : Token) := {x with text := x.text ++ "." ++ key.text}
 
+-- 有捕获时，构造闭包在前端写成只提供环境的调用。无捕获时保留函数名，
+-- 即使是零参函数，调用表达式也必须和函数值区分开。
+private def directLambda? (m : Module) (ms : Modes) (e : Expr) : Option Token := do
+  let (k,n) ← match e with
+    | .var k => some (k,0)
+    | .call k args => if args.isEmpty then none else some (k,args.size)
+    | _ => none
+  guard (k.text.startsWith "#lambda")
+  let f ← function? m k.text
+  guard (f.captures == n && f.direct ms)
+  return k
+
 private partial def rewrite (m : Module) (ms : Modes) (env : Env) (e : Expr)
     (fill : Option String := none) (allowField := false) : Gen Expr := do
   match e with
@@ -278,6 +290,8 @@ private partial def rewrite (m : Module) (ms : Modes) (env : Env) (e : Expr)
   | .alloc t init => return .alloc t (← rewrite m ms env init)
   | .binary op a b => return .binary op (← rewrite m ms env a) (← rewrite m ms env b)
   | .call name args =>
+    if (directLambda? m ms e).isSome then
+      throw (name.error "ARITY: 创建闭包不会调用函数，请用 let 绑定后调用或显式加上调用括号")
     if (function? m name.text).any Func.isRelease then
       throw (name.error "RELEASE: release 仅由编译器调用")
     if (env.lookup name.text).isNone && (function? m name.text).isNone then
@@ -785,12 +799,25 @@ private partial def bindReceiver (m : Module) (ms : Modes) (env : Env) (e : Expr
   let env ← install m env x v
   return (env,.call k (args.set! 0 (.var x)))
 
+-- 独立调用中，立即调用的闭包或首个回调先于其余实参求值。用一条语句的作用域
+-- 保存需要写回或移交的环境，让下一条语句能用归还的值。后续实参不能提前求值。
+private def scopeCallback (m : Module) (ms : Modes) (s : Stmt) : Gen Stmt := do
+  let .discard p (.call head args) := s | return s
+  let some base := args[0]? | return s
+  let some k := directLambda? m ms base | return s
+  let raw ← fresh k "callback"
+  let x := {raw with text := raw.text.replace "." "_"}
+  let call := if head.text == "#apply" then Expr.call x (args.extract 1 args.size)
+              else Expr.call head (args.set! 0 (.var x))
+  return .scope p #[.bind x none base, .discard p call]
+
 private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array Stmt) : Gen Unit := do
   let mut env := start
   for stmt in body do
     let prepare := fun (e : Expr) (wrap : Expr → Stmt) => do
       let (env,e) ← bindReceiver m ms env e
       pure (env,wrap e)
+    let stmt ← scopeCallback m ms stmt
     let (inner,s) ← match stmt with
       | .bind x ann e => prepare e (.bind x ann)
       | .bindOk p x ann e => prepare e (.bindOk p x ann)

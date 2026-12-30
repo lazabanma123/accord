@@ -163,7 +163,18 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
     if let some v := env.lookup x.text then
       if v.length.isSome then throw (x.error "L2: 类型不能作为运行期值")
       return (e,v.ty)
-    if let some f := find? ctx.m x.text then return (e,f.signature)
+    if let some f := find? ctx.m x.text then
+      -- 无值捕获的匿名函数直接以名字出现，签名仍可引用外层的类型实参。
+      if x.text.startsWith "#lambda" then
+        if (ctx.needs.lookup x.text).isSome then
+          throw (x.error "L2: 含静态形参的匿名函数不能直接作为值，请先给齐实参")
+        if f.needsTypes then
+          for param in f.inferred do
+            if (job.types.lookup param.text).isNone then
+              throw (param.error s!"TYPE: 无法确定匿名函数的类型参数 {param.text}，请给出具体类型")
+          let g ← enqueue ctx x f job.types []
+          return (.var {x with text := g.name.text},g.signature)
+      return (e,f.signature)
     return (e,.named x.text)
   | .field obj key =>
     let some owner := env.lookup obj.text | return (e,.unit)

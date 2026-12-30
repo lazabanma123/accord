@@ -757,6 +757,15 @@ private def handback (c : Context) (t : Token) : Check (List Nat) := do
   if c.externalHeap then keep := keep ++ [0]
   return keep
 
+-- 显式返回与 Unit 函数的自然结束都要交还形参，再清理跨出的作用域。
+private def lowerReturn (fs : Module) (c : Context) (t : Token) (e : Expr) (result : Ty)
+    (frames : List Boundary) : Check (Context × Code) := do
+  let (out,ops) ← returnValue fs c t e result
+  let keep ← handback out t
+  let tail ← exitCode out t frames .returned keep
+  -- 返回表达式中的调用也会绑定临时值。后续分支不得复用其逻辑编号。
+  return ({c with nextId := out.nextId, numbers := out.numbers}, .seq (.block ops) tail)
+
 private def declareValue (fs : Module) (c : Context) (t : Token) (ann : Option Ty)
     (rhs : Expr) : Check (Context × List Op) := do
   let p ← prepare fs c ann rhs
@@ -1231,13 +1240,10 @@ private partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos
         let l ← cellLayout fs t want
         pure (.block (ops ++ packOps l ++ [.mem (.write b.id 0) b.label]))
       | .ret t e => do
-        let (out,ops) ← returnValue fs c t e result
-        let keep ← handback out t
-        let tail ← exitCode out t frames .returned keep
-        -- return 表达式中的调用也会绑定临时值。后续分支不得复用其逻辑编号。
-        c := {c with nextId := out.nextId, numbers := out.numbers}
+        let (out,code) ← lowerReturn fs c t e result frames
+        c := out
         falls := false
-        pure (.seq (.block ops) tail)
+        pure code
       | .jump t => do
         let dest := if t.text == "break" then Exit.stop else Exit.again
         let tail ← exitCode c t frames dest
@@ -1273,6 +1279,12 @@ private partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos
     unless pieces.all (·.allOps (respects base.params base.readOnly)) do
       throw (pos.error "ACCESS: type_of 中的表达式超出形参权限")
     return ⟨.block [],true,#[],base.nextId,base.state,base.numbers⟩
+  -- 内层块会回到外层继续执行。只有函数体的可达末尾隐含 return ()。
+  if isRoot && falls && result == .unit then
+    let (out,code) ← lowerReturn fs c pos .unit result frames
+    c := out
+    pieces := pieces.push code
+    falls := false
   let (exitState,tail) ← if falls then closeScopes c pos frames none
     else pure (c.state, pieces.back!)
   if !falls then pieces := pieces.pop

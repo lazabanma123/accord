@@ -3946,4 +3946,47 @@ private def adjust := "fn adjust = x: mut i32 -> y: i32 -> () { x = x + y; () } 
 
 end ParenthesizedCalls
 
+namespace UnitReturns
+
+private def empty := "let f = fn x: i32 -> y: i32 -> () {}; "
+#guard result (mainFn (empty ++ "f(40, 2); let g = f(40); g(2); f(40)(2); 42")) == some 42
+#guard rejects (mainFn (empty ++ "f(40); 42")) "ARITY:"
+#guard rejects (mainFn "let f = fn (x: i32, y: i32) -> () {}; f(40)(2); 42") "ARITY:"
+#guard result ("fn invoke = op: (i32 -> (i32 -> ())) -> () { op(40)(2); } " ++
+  mainFn "invoke(fn x: i32 -> y: i32 -> () {}); 42") == some 42
+
+-- 具名函数和闭包都在函数体末尾归还。内层块、循环和提前返回各自保留原来的出口。
+#guard result ("fn bump = (n: mut i32, k: i32) -> () {
+    let i = 0;
+    while i < k { n = n + 1; i = i + 1; }
+  } " ++ mainFn "let n = 40; bump(n, 0); bump(n, 2); n") == some 42
+#guard Aggregates.runs (include_str "../examples/lambda.ac") 2 42 3
+#guard Aggregates.runs (mainFn
+  "let f = fn x: mut Owned(i32) -> () {}; let a = heap.new(42); f(a); a.read()") 1 42 1
+#guard rejects (mainFn
+  "let f = fn x: mut Owned(i32) -> () { let b = x; }; let a = heap.new(42); f(a); 42") "BALANCE:"
+#guard rejects (mainFn
+  "let f = fn x: Owned(i32) -> () {}; let a = heap.new(42); f(a); a.read()") "MOVED:"
+#guard rejects (mainFn "let f = fn x: i32 -> () { x }; f(42); 42") "需要 ()，实际为 i32"
+#guard rejects (mainFn "let f = fn x: i32 -> i32 {}; f(42)") "RETURN:"
+#guard rejects ("import std.core.result; fn run = () -> Result((), i32) {} " ++ mainFn "42") "RETURN:"
+
+-- 没有值捕获的匿名函数也能引用外层类型。没有来源时，错误指向形参。
+#guard result ("fn demo = x: T -> T { let f = fn a: T -> b: T -> () {}; f(x, x); x } " ++
+  mainFn "demo(42)") == some 42
+#guard rejects (mainFn "let f = fn x: T -> () {}; 42") "无法确定匿名函数的类型参数 T"
+
+-- 写回捕获的回调只独占到本次调用结束。其余参数仍从左到右求值。
+private def inlineCall := "fn tick = n: mut i32 -> i32 { n = n + 1; n }
+  fn apply = (f: (i32 -> (i32 -> ())), x: i32, y: i32) -> () { f(x, y); } " ++
+  mainFn "let i = 0; let n = 0;
+    apply(fn x: i32 -> y: i32 -> () { n = x*40+y; }, tick(i), tick(i)); n"
+#guard result inlineCall == some 42
+#guard rejects (inlineCall.replace "tick(i), tick(i)" "n, 2") "CAPTURE_BUSY:"
+#guard result (mainFn "let n = 42; { let f = fn () -> () { n = 0; }; } n") == some 42
+#guard rejects (mainFn "let n = 42; (fn () -> () { n = 0; }); n") "ARITY:"
+#guard result (mainFn "let n = 0; (fn () -> () { n = 42; })(); n") == some 42
+
+end UnitReturns
+
 end Accord.Tests

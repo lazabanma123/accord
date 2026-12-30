@@ -13,6 +13,8 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 [括号调用](calls.ac)用两次 `tick(n)` 检验实参的求值顺序，再组合部分应用、匿名函数和连续方法调用，结果为 42。
 
+[双参匿名函数](lambda.ac)捕获 `total`。两次调用分别提前返回和自然结束，每次都清理本次的 `term`。离开闭包作用域后读到 42。
+
 ## 标准库
 
 运行 `lake exe accord --allow Audio --trace examples/release.ac` 查看[自动清理](release.ac)。结果为 42，替换和退出时各调用一次 `release`，仅第二次执行 `handoff`。[手动清理](invalid/release-manual.ac)应报 `RELEASE`。

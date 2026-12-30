@@ -1,0 +1,13 @@
+fn main = () -> i32 {
+    let total = heap.new(40);
+    {
+        let add_product = fn x: i32 -> y: i32 -> () {
+            let term = heap.new(x);
+            if y == 0 { return (); }
+            total.write(total.read() + term.read() * y);
+        };
+        add_product(3, 0);
+        add_product(1, 2);
+    }
+    total.read()
+}

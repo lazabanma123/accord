@@ -198,7 +198,7 @@ def main (args : List String) : IO Unit := do
     ("allocator",42,1), ("arena",42,2), ("bindings",42,4), ("bump",42,1), ("capture",18,1),
     ("calls",42,0), ("clamp",5,0), ("clone",42,2), ("contract",42,0), ("control-flow",42,6), ("curry",42,0),
     ("derive",42,0), ("generated",42,0), ("godhood",42,19), ("graph",42,2), ("groups",42,0),
-    ("hkt",84,0), ("inject",42,2), ("integers",42,0), ("interfaces",42,0), ("move",42,1),
+    ("hkt",84,0), ("inject",42,2), ("integers",42,0), ("interfaces",42,0), ("lambda",42,3), ("move",42,1),
     ("move-result",42,2), ("move-swap-result",7,3), ("mut-result",42,2), ("mut-swap",7,2),
     ("mut-swap-arena",35,3), ("mut-swap-branch",35,3), ("mut-swap-result",7,3), ("oop",42,1),
     ("owned-audio",42,2), ("owned-list",42,3), ("pair",42,2), ("positive",42,1), ("rc",42,7),
@@ -221,6 +221,14 @@ def main (args : List String) : IO Unit := do
   compare "examples/invalid/div-zero.ac" (.error "DIV_ZERO")
   audit (examples.map Prod.fst)
   let cases : List (String × Except String (Int × Nat)) := [
+    -- 临时闭包写回后立即归还，后续语句可再次捕获同一对象。
+    ("fn apply = (f: (i32 -> (i32 -> ())), x: i32, y: i32) -> () { f(x, y); }
+      fn main = () -> i32 {
+        let n = heap.new(0);
+        apply(fn x: i32 -> y: i32 -> () { n.write(x * y); }, 5, 8);
+        (fn () -> () { n.write(n.read() + 2); })();
+        n.read()
+      }", .ok (42,1)),
     -- 只有实际的标量调用应进入 C，类型查询中的堆分配不能留下副作用。
     ("fn Value = T: Type -> Type {if implements(T, Copy) {return T;} Owned(T)}
       fn keep = x: Value(T) -> Value(T) {x}
