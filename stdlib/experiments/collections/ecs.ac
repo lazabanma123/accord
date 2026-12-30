@@ -1,0 +1,74 @@
+import std.collections.vec;
+import std.lang.reflect;
+
+// 从一份行声明生成列、构造函数和按行访问的方法。行号从 0 开始。
+fn ecs = Row: Type -> Columns: Identifier -> Decls {
+    if implements(Row, Copy) {} else { return reflect_error(); }
+    let view = fields_of(Row);
+    if view.len == 0 { return reflect_error(); }
+    let first = field_at(view, 0);
+    let key = first.name;
+    let fields = quote {};
+    let args = quote {};
+    let comma = quote {};
+    let init = quote {};
+    let read = quote {};
+    let push = quote {};
+    let undo = quote {};
+    let guard = quote {};
+    let write = quote {};
+    for field in fields_of(Row) {
+        let name = field.name;
+        let ty = field.ty;
+        if implements(ty, Copy) {} else { return reflect_error(); }
+        fields = quote { #fields #comma #name: Vec(#ty) };
+        args = quote { #args #comma #name };
+        comma = quote { , };
+        init = quote { #init let #name = Vec.try_new(#ty, ecs_capacity).try!(); };
+        read = quote {
+            #read
+            let #name = match vec.get(ecs_cols.#name, ecs_at) {
+                Some(value) => value, None => { return None; }
+            };
+        };
+        // 只撤销本行此前成功的追加，保留原有各行。
+        push = quote {
+            #push
+            {
+                let pushed = vec.try_push(ecs_cols.#name, row.#name);
+                match pushed {
+                    Ok(_) => {}
+                    Err(e) => { #undo return Err(e); }
+                }
+            }
+        };
+        undo = quote { vec.pop(ecs_cols.#name); #undo };
+        guard = quote { #guard if ecs_at >= vec.len(ecs_cols.#name) { return false; } };
+        write = quote { #write vec.set(ecs_cols.#name, ecs_at, row.#name); };
+    }
+    return quote {
+        struct #Columns { #fields }
+        fn #Columns.try_new = ecs_capacity: usize -> Result(#Columns, AllocError) {
+            #init
+            let ecs_table = #Columns(#args);
+            return Ok(ecs_table);
+        }
+        impl #Columns {
+            fn try_push = (ecs_cols: mut #Columns, row: #Row) -> Result(usize, AllocError) {
+                let index = vec.len(ecs_cols.#key);
+                #push
+                Ok(index)
+            }
+            fn get = (ecs_cols: ref #Columns, ecs_at: usize) -> Option(#Row) {
+                #read
+                let ecs_item = #Row(#args);
+                return Some(ecs_item);
+            }
+            fn set = (ecs_cols: mut #Columns, ecs_at: usize, row: #Row) -> Bool {
+                #guard
+                #write
+                true
+            }
+        }
+    };
+}

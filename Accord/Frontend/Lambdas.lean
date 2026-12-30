@@ -39,7 +39,7 @@ private partial def captureBlock (calls : Signatures) (entry : List String) (bod
   let mut bound := entry
   for s in body do
     match s with
-    | .bind x _ e | .bindOk _ x _ e =>
+    | .bind x _ e | .bindMatch _ x _ e =>
       captureExpr calls bound e
       bound := x.text :: bound
     | .unpack _ xs src =>

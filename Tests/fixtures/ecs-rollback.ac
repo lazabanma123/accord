@@ -1,0 +1,60 @@
+import std.experiments.collections.ecs;
+
+struct Point { x: i32, y: i32, z: i32 }
+impl Copy for Point {}
+ecs!(Point, Points);
+
+fn run = () -> Result(i32, AllocError) {
+    // 第二行的前两列有余量，只有 z 必须扩容。预算为 3 时在这里触发回退。
+    let x = Vec.try_new(i32, 2).try!();
+    let y = Vec.try_new(i32, 2).try!();
+    let z = Vec.try_new(i32, 1).try!();
+    let table = Points(x, y, z);
+    let p = Point(35, 7, 13);
+    let q = Point(11, 17, 15);
+    let first = table.try_push(p).try!();
+    if first != 0 { return Ok(-2); }
+    let second = table.try_push(q);
+    match second {
+        Ok(index) => {
+            if index != 1 { return Ok(-3); }
+            let row = table.get(index);
+            match row {
+                None => { return Ok(-4); }
+                Some(v) => {
+                    if v.x != q.x { return Ok(-5); }
+                    if v.y != q.y { return Ok(-6); }
+                    if v.z != q.z { return Ok(-7); }
+                    return Ok(v.x + v.y + v.z);
+                }
+            }
+        }
+        Err(e) => {
+            match e {
+                OutOfMemory => {}
+                InvalidLayout => { return Ok(-8); }
+            }
+            if vec.len(table.x) != 1 { return Ok(-9); }
+            if vec.len(table.y) != 1 { return Ok(-10); }
+            if vec.len(table.z) != 1 { return Ok(-11); }
+            let row = table.get(first);
+            match row {
+                None => { return Ok(-12); }
+                Some(v) => {
+                    if v.x != p.x { return Ok(-13); }
+                    if v.y != p.y { return Ok(-14); }
+                    if v.z != p.z { return Ok(-15); }
+                    return Ok(v.x + v.y);
+                }
+            }
+        }
+    }
+}
+
+fn main = () -> i32 {
+    let result = run();
+    match result {
+        Ok(n) => { return n; }
+        Err(_) => { return -1; }
+    }
+}

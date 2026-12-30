@@ -31,6 +31,7 @@
 | 目录 | 导入名 | 实验边界 |
 | --- | --- | --- |
 | [experiments/collections](experiments/collections/) | `experiments.collections.slotmap`、`experiments.collections.graph` | 用带世代的 ID 连接节点，当前节点载荷为 i32 |
+| [experiments/collections](experiments/collections/) | `experiments.collections.ecs` | [根据 Copy 行生成多列 Vec](../docs/language/ecs.md)，逐行追加、读取和修改 |
 | [experiments/concurrency](experiments/concurrency/) | `experiments.concurrency.par` | 两个工作函数共享一份 `Owned(i32)` 输入 |
 | [experiments/lang](experiments/lang/) | `experiments.lang.managed`、`experiments.lang.lift` | 池内整数操作与受限的 i32 函数组改写 |
 | [forbidden](forbidden/) | `forbidden.gc` | [召唤垃圾回收器](../docs/language/README.md#用模块宏管理整数对象)，以 `program` 的返回值为唯一根收集一次 |
@@ -38,5 +39,5 @@
 ## 从导入名找到实现
 
 - [StdSources.lean](../Accord/Frontend/StdSources.lean) 登记普通库、契约模板和生成器。[Stdlib.lean](../Accord/Frontend/Stdlib.lean) 连接平台声明。`std.platform.io` 带入 `std.platform.process`，`std.platform.dir` 还需要内部的 [dir_host.ac](platform/dir_host.ac)。
-- [prelude.ac](core/prelude.ac) 由解析器预载。`std.lang.reflect` 的生成器在 [reflect.ac](lang/reflect.ac)，[reflect_types.ac](lang/reflect_types.ac) 和 [declarations.ac](lang/declarations.ac) 为生成器提供内部声明。
+- [prelude.ac](core/prelude.ac) 由解析器预载。[propagation.ac](core/propagation.ac) 提供预置 `try!` 模板，这两份内部源码都不单独导入。`std.lang.reflect` 的生成器在 [reflect.ac](lang/reflect.ac)，[reflect_types.ac](lang/reflect_types.ac) 和 [declarations.ac](lang/declarations.ac) 为生成器提供内部声明。
 - 契约模板和声明生成器使用文件头的 `import`，例如 `import std.lang.contract;`。普通模块还可以用 `let v = import!(std.collections.vec);` 绑定名字。

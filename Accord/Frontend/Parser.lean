@@ -113,7 +113,8 @@ def prec : String → Nat
   | "*" | "/" | "%" => 8
   | _ => 0
 
-private def trySuffix : Parser Bool := do
+-- 写回需要在失败路径归还已移出的字段。普通绑定和语句由 L2 模板处理。
+private def writebackSuffix : Parser Bool := do
   unless (← peek).text == "." && (← peek 1).text == "try" && (← peek 2).text == "!" do
     return false
   expect "."
@@ -318,6 +319,56 @@ mutual
       return .field root {root with text := x.text.drop (root.text.length + 1) |>.toString}
     return .var x
 
+  -- 这里只接收能在当前作用域继续绑定的两臂 match。外层括号也可能来自 quote。
+  partial def bindingValue : Parser (Expr × Option MatchBinding) := do
+    let mut depth := 0
+    while (← peek depth).text == "(" do depth := depth + 1
+    if (← peek depth).text != "match" then return (← expr, none)
+    for _ in [:depth] do expect "("
+    let site ← next
+    let rhs ← expr
+    expect "{"
+    let family ← if (← peek 1).text == "." then do
+        let t ← name
+        expect "."
+        pure (some t)
+      else pure none
+    let keep ← name
+    expect "("
+    let v ← name
+    expect ")"
+    expect "=>"
+    if v.text == "_" then throw (v.error "PATTERN: 需要交付的载荷名")
+    expect v.text
+    expect ","
+    if let some t := family then
+      expect t.text
+      expect "."
+    let stop ← name
+    let arg ← if ← accept "(" then do
+        let x ← name
+        if x.text == "_" then throw (x.error "PATTERN: 需要返回的载荷名")
+        expect ")"
+        pure (some x)
+      else pure none
+    expect "=>"
+    expect "{"
+    expect "return"
+    if let some t := family then
+      expect t.text
+      expect "."
+    let target ← name
+    if let some x := arg then
+      expect "("
+      expect x.text
+      expect ")"
+    expect ";"
+    expect "}"
+    let _ ← accept ","
+    expect "}"
+    for _ in [:depth] do expect ")"
+    return (rhs, some ⟨site,family,keep,stop,target,arg.isNone⟩)
+
   private partial def binding : Parser Stmt := do
     let x ← name
     if (← peek).text == "(" then
@@ -326,9 +377,8 @@ mutual
       return .unpack x names (← name)
     let ann ← if ← accept ":" then some <$> ty else pure none
     expect "="
-    let rhs ← expr
-    let op ← peek
-    if ← trySuffix then return .bindOk op x ann rhs
+    let (rhs,pat) ← bindingValue
+    if let some pat := pat then return .bindMatch pat x ann rhs
     return .bind x ann rhs
 
   -- 名字或字段路径也可能是普通表达式的开始。只有确认写操作才消耗前缀。
@@ -338,7 +388,7 @@ mutual
     let x ← path (← name)
     if ← accept "=" then
       let rhs ← expr
-      if ← trySuffix then return some (.propagate p x rhs)
+      if ← writebackSuffix then return some (.propagate p x rhs)
       return some (.assign x rhs)
     if (← peek).text == "." && (← peek 1).text == "write" then
       expect "."
@@ -401,16 +451,12 @@ mutual
 
   private partial def matchStmt (p : Token) (nested : Parser (Array Stmt)) : Parser Stmt := do
     let receiver ← peek
-    if receiver.text == "heap" && (← peek 2).text != "try_new" then
+    if receiver.text == "heap" && ["try_allocate","try_slice"].contains (← peek 2).text then
       return ← storageMatch p nested
-    -- 允许 match v.Vec.try_new(...)，只前瞻路径，不消费词元。
-    let mut last := 0
-    while (← peek (last + 1)).text == "." do last := last + 2
-    if last == 0 || (← peek last).text != "try_new" then
-      let src ← name
-      return .cases p src (← matchArms nested)
     let call ← expr
-    let body := Stmt.matchOnce p call (← matchArms nested)
+    let arms ← matchArms nested
+    if let .var src := call then return .cases p src arms
+    let body := Stmt.matchOnce p call arms
     -- 直接匹配 heap.try_new 仍可在未导入 Result 时使用。
     return (Stmt.directAttempt? "heap.try_new" body).getD (.scope p body)
 
@@ -424,7 +470,7 @@ mutual
         let b ← binding
         code := code.push b
         let names := match b with
-          | .bind x .. | .bindOk _ x .. => [x]
+          | .bind x .. | .bindMatch _ x .. => [x]
           | .unpack _ xs _ => xs.toList
           | _ => []
         modify fun s => {s with locals := names.map (fun x => (x.text,.byValue)) ++ s.locals}
@@ -449,13 +495,13 @@ mutual
         expect ";"
       else
         let explicit ← accept "return"
-        let e ← expr
+        let (e,pat) ← if explicit then do pure (← expr, none) else bindingValue
         if explicit then
           code := code.push (.ret p e)
           expect ";"
-        else if ← trySuffix then
+        else if let some pat := pat then
           let tmp := {p with text := s!"#unit{(← get).pos}"}
-          code := code.push (.bindOk p tmp (some .unit) e)
+          code := code.push (.bindMatch pat tmp (some .unit) e)
           expect ";"
         else if ← accept ";" then
           code := code.push (.discard p e)

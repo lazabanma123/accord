@@ -53,7 +53,7 @@ partial def scan (needs : Needs) (body : Array Stmt) (path : List Nat := [])
       if let some p := if all || direct.isSome then none else s.sites.lookup x.text then
         s := (s.hide x).merge {sites := sitesOf needs true e (some p), bindings := [(here,p)]}
       else s := (if all then s else s.hide x).merge {sites := visit e}
-    | .bindOk _ x _ e =>
+    | .bindMatch _ x _ e =>
       -- 成功载荷由运行期控制流产生，不能把它当作普通静态绑定求值。
       s := (if all then s else s.hide x).merge {sites := visit e}
     | .assign _ e | .ret _ e | .discard _ e | .write _ e | .propagate _ _ e => s := add e

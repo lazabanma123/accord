@@ -177,6 +177,10 @@ def main (args : List String) : IO Unit := do
   IO.println (if args.isEmpty then "Clang C11" else "MSVC C11")
   failedRequests tool "examples/try-new-result.ac" ["-1","-2","-3"]
   failedRequests tool "examples/try-bind.ac" ["-1","-1","-1","-1"]
+  failedRequests tool "examples/ecs.ac" ["-1","-1","-1","-1"]
+  compare "Tests/fixtures/ecs-rollback.ac" (.ok (43,4))
+  failedRequests tool "Tests/fixtures/ecs-rollback.ac" ["-1","-1","-1","42"]
+  compare "Tests/fixtures/match-binding.ac" (.ok (42,0))
   vectorReads tool
   -- 只读字面量不产生资源，动态串扩容失败则撤销半个 UTF-8 字符。
   compare "Tests/fixtures/literals83.ac" (.ok (42,0))
@@ -198,7 +202,7 @@ def main (args : List String) : IO Unit := do
     ("allocator",42,1), ("arena",42,2), ("bindings",42,4), ("bump",42,1), ("capture",18,1),
     ("calls",42,0), ("clamp",5,0), ("clone",42,2), ("collection-methods",42,5),
     ("contract",42,0), ("control-flow",42,6), ("curry",42,0),
-    ("derive",42,0), ("generated",42,0), ("godhood",42,19), ("graph",42,2), ("groups",42,0),
+    ("derive",42,0), ("ecs",42,6), ("generated",42,0), ("godhood",42,19), ("graph",42,2), ("groups",42,0),
     ("hkt",84,0), ("inject",42,2), ("integers",42,0), ("interfaces",42,0), ("lambda",42,3), ("methods",42,0), ("move",42,1),
     ("move-result",42,2), ("move-swap-result",7,3), ("mut-result",42,2), ("mut-swap",7,2),
     ("mut-swap-arena",35,3), ("mut-swap-branch",35,3), ("mut-swap-result",7,3), ("oop",42,1),

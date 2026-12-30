@@ -1,0 +1,31 @@
+// 不导入 Result。自定义模板与普通 match 都只求值一次。
+enum Step { Stop(i32), Next(i32) }
+enum Reply { Answer(i32), Early(i32) }
+
+fn advance = input: Expr -> Expr {
+    quote { match #input { Next(n) => n, Stop(code) => { return Early(code); } } }
+}
+
+fn tick = (calls: mut i32, end: Bool) -> Step {
+    calls = calls + 1;
+    if end { return Stop(7); }
+    Next(35)
+}
+
+fn run = calls: mut i32 -> Reply {
+    let first = tick(calls, false).advance!();
+    if first != 35 { return Answer(-1); }
+    let second = tick(calls, true).advance!();
+    Answer(second)
+}
+
+fn main = () -> i32 {
+    let calls = 0;
+    match run(calls) {
+        Answer(_) => { return -2; }
+        Early(code) => {
+            if calls != 2 { return -3; }
+            return 35 + code;
+        }
+    }
+}

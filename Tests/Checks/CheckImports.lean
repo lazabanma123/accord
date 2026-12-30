@@ -314,7 +314,7 @@ private def customRoot (root : FilePath) : IO Unit := do
 
 -- 直接从分发目录生成导入，避免目录移动后只测试到过期的登记名。
 private def catalog (file : FilePath) : IO Unit := do
-  let internal := ["core.prelude","lang.declarations","lang.reflect_types","platform.dir_host"]
+  let internal := ["core.prelude","core.propagation","lang.declarations","lang.reflect_types","platform.dir_host"]
   let mut names := []
   for path in ← (FilePath.mk "stdlib").walkDir do
     if path.extension != some "ac" then continue

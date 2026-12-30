@@ -1069,7 +1069,7 @@ private partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos
         let tail ← exitCode c t frames .returned keep
         falls := false
         pure (.seq (.block [.gather ids.toList,.push 0,.ret]) tail)
-      | .unpack t .. | .cases t .. | .propagate t .. | .bindOk t .. =>
+      | .unpack t .. | .cases t .. | .propagate t .. | .bindMatch {site := t, ..} .. =>
         throw (t.error "内部错误：复合语句尚未展开")
       | .mark x take => do
         let b ← c.lookup x
@@ -1415,7 +1415,7 @@ def checkProcedures (ps : Array Procedure) : Check CheckedProcedures := do
   throw s!"E: {name} 的最终资源投影未通过检查"
 
 -- 保留每个 Token 的文件、行列，避免把原位置的诊断和运行时检查带到新源码中。
-deriving instance BEq for WordSize, IntTarget, Token, Expr, Stmt, Handle, External, Clause,
+deriving instance BEq for WordSize, IntTarget, Token, Expr, MatchBinding, Stmt, Handle, External, Clause,
   ReleasePlan, Func, RecordDef, EnumDef, Interface, Implementation, Module
 
 /-- 只保存上一轮展开后的函数体和未经分配、借用处理的过程。 -/

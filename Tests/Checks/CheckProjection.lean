@@ -192,10 +192,31 @@ def main : IO Unit := do
       tally ← classify file.path.toString ps tally
       accepted := accepted + 1
       let name := (file.fileName.dropEnd 3).toString
+      if dir == "examples" && name == "ecs" then
+        -- 仅允许普通集合与函数调用样例已经使用的指令，包含未走到的分支。
+        let vec ← IO.ofExcept (checkSource (← SourceText.load "examples/collection-methods.ac"))
+        let allowed := vec.foldl (fun acc p => collect acc p.code) []
+        let used := ps.foldl (fun acc p => collect acc p.code) []
+        unless used.contains "elements" && used.all (allowed.contains ·) do
+          throw (IO.userError s!"ecs: expected collection instructions, got {used}, allowed {allowed}")
+        probes := probes + 1
       if dir == "examples" && name == "try-bind" then
+        -- 同时比较显式匹配，防止模板吞掉失败、重复求值或改变清理顺序。
+        let mut body := src.body
+        for rhs in ["request","Vec.try_new(i32, 2048)","Vec.try_new(i32, 16)",
+            "machine()","vec.try_push(vm.regs, 42)"] do
+          body := body.replace (rhs ++ ".try!()")
+            ("match " ++ rhs ++ " { Ok(v) => v, Err(e) => { return Err(e); } }")
+        if body == src.body || body.contains "try!" then throw (IO.userError "try-bind: 更新显式匹配对照")
+        let explicit ← IO.ofExcept (checkProgram {src with body})
+        let original ← IO.ofExcept (checkProgram src)
+        unless (← IO.ofExcept original.emitC) == (← IO.ofExcept explicit.emitC) do
+          throw (IO.userError "try-bind: 模板和显式匹配生成的 C 不同")
         -- 第一次失败后不再求值。此前取得的每个缓冲区都要在相应出口释放。
         for limit in [:5] do
           let out ← IO.ofExcept (interpret ps true (heapLimit := some limit))
+          unless (← IO.ofExcept (explicit.run true (heapLimit := some limit))) == out do
+            throw (IO.userError s!"try-bind: limit={limit} 显式匹配与模板的轨迹不同")
           let calls := out.events.countP (·.startsWith "Call Vec.try_new[")
           let frees := out.events.countP (fun e => e.startsWith "F " && e != "F heap")
           unless out.value == (if limit < 4 then -1 else 42) &&
@@ -244,5 +265,5 @@ def main : IO Unit := do
         probes := probes + 1
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"checked={accepted} rejected={rejected} procedures={tally.total} direct={tally.direct} returns={tally.returns} loops={tally.loops} replay={tally.replay} probes={probes}"
-  unless accepted == 89 && rejected == 41 && probes == 15 && tally.seen.length == 30 do
+  unless accepted == 90 && rejected == 41 && probes == 16 && tally.seen.length == 30 do
     throw (IO.userError "样例覆盖变化，请与 CheckC11 的清单核对")

@@ -106,23 +106,19 @@ def arguments (ts : Tokens) (start stop : Nat) : Array Tokens := Id.run do
     | _ => pure ()
   return args.push (ts.extract k stop)
 
--- .try!() 需要赋值目标和清理范围，由语句解析器处理，不再请求模板展开。
-private def propagation (ts : Tokens) (i : Nat) :=
-  i > 0 && word ts (i-1) == "." && word ts i == "try" && word ts (i+1) == "!"
+-- 标准绑定模板与用户模板走同一套解析、替换和预算。模板本身不导入运行期声明。
+private def prelude : Except String (Array Rule) := do
+  let (_,rules) ← collect (← lex (include_str "../../stdlib/core/propagation.ac"))
+  return rules
 
-def hasInvocation (ts : Tokens) : Bool := Id.run do
-  for t in ts, i in [:ts.size] do
-    if t.text == "!" && (i == 0 || !propagation ts (i-1)) then return true
-  return false
+def hasInvocation (ts : Tokens) : Bool := ts.any (·.text == "!")
 
--- 单独解析被丢弃的实参，避免 ignore! 吞掉损坏的源码。
--- 内层展开仍带 ! 时，留给后续展开和生成物的解析。
-def validate (site : Token) (kind : String) (ts : Tokens) : Except String Unit := do
-  if hasInvocation ts then return
+-- 最终生成物必须检查声明数量。写回仍含 !，此时也要检查。
+def validateClosed (site : Token) (kind : String) (ts : Tokens) : Except String Unit := do
   let eof := {site with text := "<eof>"}
   let tokens := ts.push eof
   if kind == "Expr" then
-    let (_,s) ← (expr 1).run {ts := tokens}
+    let (_,s) ← bindingValue.run {ts := tokens}
     if s.pos != ts.size then throw (site.error "MACRO: 需要单个表达式")
   else if kind == "Stmt" then
     let (_,s) ← block.run {ts := #[{site with text := "{"}] ++ ts ++ #[{site with text := "}"},eof]}
@@ -131,6 +127,11 @@ def validate (site : Token) (kind : String) (ts : Tokens) : Except String Unit :
     -- 只数源码顶层声明，函数内提升的匿名函数不额外占用一个 Decl。
     let ends ← Parse.declarationEnds tokens {} #[]
     if kind == "Decl" && ends.size != 1 then throw (site.error "MACRO: 需要单个声明")
+
+-- 单独解析被丢弃的实参，避免 ignore! 吞掉损坏的源码。
+-- 内层模板还没展开时留给后续展开和生成物的解析。
+private def validate (site : Token) (kind : String) (ts : Tokens) : Except String Unit := do
+  unless hasInvocation ts do validateClosed site kind ts
 
 private def substitute (r : Rule) (args : Array Tokens) (site : Token)
     (serial budget : Nat) : Except String Tokens := do
@@ -245,6 +246,17 @@ def receiverStart (src : Tokens) (dot : Nat) : Except String Nat := do
     pos := pos-1
   return pos
 
+-- 旧式写回的失败载荷可能还携带被移出的值，不能用普通的提前返回取代。
+-- 只保留完整的「路径 = 接收者.try!();」，包括嵌套字段，排除 let 和带类型的 let。
+private def writeback (src : Tokens) (i : Nat) : Bool := Id.run do
+  if i < 3 || word src i != "try" || word src (i-1) != "." ||
+      !emptyInvocation src i || word src (i+4) != ";" then return false
+  let .ok start := receiverStart src (i-1) | return false
+  if start < 3 || word src (start-1) != "=" then return false
+  let mut pos := start-2
+  while pos ≥ 2 && word src (pos-1) == "." do pos := pos-2
+  return pos > 0 && isName (word src pos) && ["{","}",";"].contains (word src (pos-1))
+
 -- 连续的顶层 Decls -> Decls 调用共享一个后缀。按书写顺序把前一份输出传给下一项。
 -- 已收集的模板定义和调用点之前的声明不在输入中，末尾保留原文件的 EOF。
 private def expandSuffix (rules : Array Rule) (src : Tokens) (start count remaining limit : Nat) :
@@ -265,10 +277,13 @@ private def expandSuffix (rules : Array Rule) (src : Tokens) (start count remain
     left := left - body.size
   return (src.extract 0 start ++ body.push src.back!,count + pending.size,left)
 
-def expandWithBudget (ts : Tokens) (limits : Limits) (deferred : List String := []) : Except String (Tokens × Limits) := do
-  if !(ts.any (·.text == "!") || ts.any (·.text == "quote")) then return (ts,limits)
-  let (src,rules) ← collect ts
+private def expandRules (src : Tokens) (limits : Limits) (rules : Array Rule)
+    (deferred : List String) (generated : Bool) : Except String (Tokens × Limits) := do
+  let standard ← prelude
+  for r in standard do
+    if deferred.contains r.name.text then throw (r.name.error "DUPLICATE: 声明生成器与预置模板重名")
   for r in rules do
+    if standard.any (·.name.text == r.name.text) then throw (r.name.error "DUPLICATE: 与预置模板重名")
     if deferred.contains r.name.text then throw (r.name.error "DUPLICATE: 模板与声明生成器重名")
   if !rules.isEmpty then
     for j in [:src.size] do
@@ -288,10 +303,15 @@ def expandWithBudget (ts : Tokens) (limits : Limits) (deferred : List String := 
         throw (t.error "MACRO: 展开调用需要 !")
       i := i+1
       continue
-    if propagation src i || deferred.contains t.text then
+    if writeback src i || deferred.contains t.text then
       i := i+1
       continue
-    let some r := rules.find? (·.name.text == t.text) | throw (t.error "MACRO: 未声明的模板")
+    let r ← match rules.find? (·.name.text == t.text) with
+      | some r => pure r
+      | none => do
+        let some r := standard.find? (·.name.text == t.text)
+          | throw (t.error (if generated then "REFLECT: 生成的声明不能再次请求展开" else "MACRO: 未声明的模板"))
+        pure {r with body := r.body.map fun k => {t with text := k.text}}
     if count ≥ limits.expansions then throw (t.error "LIMIT: L2 语法展开次数超限")
     if r.moduleTransform && depth != 0 then
       throw (t.error "MACRO: 模块模板只能在顶层展开")
@@ -323,6 +343,16 @@ def expandWithBudget (ts : Tokens) (limits : Limits) (deferred : List String := 
     let endPos := if r.result != "Expr" && word src stop == ";" then stop+1 else stop
     src := src.extract 0 i ++ part ++ src.extract endPos src.size
   return (src,{limits with expansions := limits.expansions - count, tokens := remaining})
+
+def expandWithBudget (ts : Tokens) (limits : Limits) (deferred : List String := []) : Except String (Tokens × Limits) := do
+  if !(hasInvocation ts || ts.any (·.text == "quote")) then return (ts,limits)
+  let (src,rules) ← collect ts
+  expandRules src limits rules deferred false
+
+-- 生成物仅可使用预置模板。既不收集新定义，也不进入用户模板或声明生成器。
+def expandGenerated (ts : Tokens) (limits : Limits) : Except String (Tokens × Limits) := do
+  if !hasInvocation ts then return (ts,limits)
+  expandRules ts limits #[] [] true
 
 def expand (ts : Tokens) (limits : Limits) : Except String Tokens := do
   return (← expandWithBudget ts limits).1

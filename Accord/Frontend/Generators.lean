@@ -200,11 +200,12 @@ private def generate (prepare : Prepare) (snapshot : Module) (g : Generator) (ar
     throw "LEAK: 声明生成器未归还临时资源"
   let some final := done.exec.syntaxHost | throw "L2: 反射会话丢失"
   let (ts,_) ← (piece key).run final.state
-  if hasInvocation ts then throw "REFLECT: 生成的声明不能再次请求展开"
   -- 只交接源码，生成器中的名字和句柄不进入 L1。
   let ts := if g.takesModule then ts else ts.map fun t => {site with text := t.text}
-  validate site g.kind ts
-  return (ts,{next with steps := done.exec.fuel, tokens := final.state.remaining, expansions := limits.expansions - 1})
+  let left := {next with steps := done.exec.fuel, tokens := final.state.remaining, expansions := limits.expansions - 1}
+  let (ts,left) ← expandGenerated ts left
+  validateClosed site g.kind ts
+  return (ts,left)
 
 def expand (prepare : Prepare) (imports : Array Token) (body : Tokens) (target : IntTarget) (limits : Limits) :
     Check (Tokens × Array Token × Limits) := do

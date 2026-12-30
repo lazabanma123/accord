@@ -68,7 +68,7 @@ private partial def block (start : Scan) (stmts : Array Stmt) : Scan := Id.run d
   let mut s := start
   for st in stmts do
     match st with
-    | .bind t _ rhs | .bindOk _ t _ rhs => s := hide (transfer (callsIn s rhs) rhs) t
+    | .bind t _ rhs | .bindMatch _ t _ rhs => s := hide (transfer (callsIn s rhs) rhs) t
     | .assign t rhs => s := transfer (callsIn (mark s t false) rhs [t.text]) rhs (some t.text)
     | .write t rhs => s := callsIn (mark s t false) rhs
     | .ret _ e => s := transfer (callsIn s e) e

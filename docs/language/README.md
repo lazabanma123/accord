@@ -193,7 +193,7 @@ fn plus = x: Expr -> n: Expr -> Expr { quote { add(#x, #n) } }
 fn main = () -> i32 { add(38, 3).plus!(1) }
 ```
 
-模板按语法插入接收者。若模板多次使用 `#x`，接收者也可能多次求值。需要保证只求值一次时先用 `let` 绑定。内置的 `.try!()` 有独立的[错误传播规则](#错误传播)。
+模板按语法插入接收者。若模板多次使用 `#x`，接收者也可能多次求值。需要保证只求值一次时先用 `let` 绑定。[错误传播](#错误传播)的预置模板只插入一次接收者。
 
 ### 声明与模块模板
 
@@ -218,6 +218,8 @@ provide_square!();
 
 ## L2 声明生成器
 
+[列式存储示例](ecs.md)用 `ecs!(Particle, Particles)` 读取一个 `Copy` 行类型，生成多列 `Vec` 和按行访问的方法。
+
 ```accord
 import std.lang.reflect;
 import std.core.eq;
@@ -237,7 +239,7 @@ derive!(Eq, Point);
 | `methods_of(T)` | 已匹配接口的只读方法视图。用 `for f in methods_of(T)` 取得 `name`、`owner`、`signature`、`result` 和 `unary`。 |
 | `implements(T, I)` | 当前具体类型是否已有满足条件的实现。返回 Bool。 |
 
-视图有 `len`，用 `field_at(view, i)` 或 `method_at(view, i)` 访问，下标越界中止展开。模块变换还可遍历下文的声明视图。导入 `std.collections.vec` 后可在生成器中使用 `Vec(Field)`。只读句柄不能手工构造或传给 L1。宏生成的代码不能再次请求展开。
+视图有 `len`，用 `field_at(view, i)` 或 `method_at(view, i)` 访问，下标越界中止展开。模块变换还可遍历下文的声明视图。导入 `std.collections.vec` 后可在生成器中使用 `Vec(Field)`。只读句柄不能手工构造或传给 L1。声明生成物可以调用[预置传播模板](../../stdlib/core/propagation.ac)，沿用本次 L2 剩余的展开次数和词元预算。生成物不能再触发用户模板或声明生成器。
 
 [静态方法复用](../../examples/oop.ac)通过 `import std.lang.oop;` 同时获得反射能力。先提供 `Dog` 的 `base: Animal` 字段，再写 `inherit!(Dog, base, Age);`。已有的接口实现优先，其余方法通过该字段转发。当前仅支持单接收者、非函数返回值的静态转发。`greet(d)` 是普通函数调用，函数内的 `x.speak()` 和 `x.age()` 是[接口方法调用](#方法调用)。见[派生示例](../../examples/derive.ac)和[方法转发模板](../../stdlib/lang/oop.ac)。
 
@@ -621,13 +623,39 @@ fn main = () -> i32 {
 
 变体名在各自枚举内唯一。每个变体带零个或一个载荷。对 `Option(())`，`None` 没有参数，`Some(())` 有一个单位值参数，模式写 `None` 和 `Some(x)` 或 `Some(_)`。`Some(_)` 只忽略这一个载荷。按名字匹配并覆盖所有变体，臂内通过模式绑定访问载荷。只读或原位写回允许再次匹配。任一臂移走载荷时，整个匹配接管 r，其他路径也不能再用 r。只有激活变体实际持有堆对象。
 
+#### 匹配调用与绑定
+
+`match f(x) { ... }` 对调用求值一次，等价于在局部块里先绑定结果再匹配。也可以直接匹配已有的名字。
+
+两臂枚举还有一种绑定写法。第一臂原样交付载荷，第二臂从当前函数提前返回。下面的函数在输入为空时直接返回 `None`。
+
+```accord
+import std.core.option;
+
+fn keep = input: Option(i32) -> Option(i32) {
+    let x = match input { Some(v) => v, None => { return None; } };
+    Some(x)
+}
+```
+
+两臂必须覆盖不同的变体。第二臂也可以写成 `Stop(e) => { return Early(e); }`，两个构造器的载荷类型必须一致。可以跨枚举转交，见[自定义模板](../../Tests/fixtures/match-binding.ac)。如果使用枚举前缀，三处变体须用同一个前缀。绑定位置只支持这种原样转交。更复杂的控制流用普通 `match` 语句。
+
 #### 错误传播
+
+`try!(source)` 与 `source.try!()` 使用同一个[标准库模板](../../stdlib/core/propagation.ac)，在绑定位置展开为以下代码。模板预置，`Result` 仍需通过标准库导入。
+
+```accord
+let x = match source {
+    Result.Ok(item) => item,
+    Result.Err(error) => { return Result.Err(error); }
+};
+```
 
 [逐项绑定](../../examples/try-bind.ac)写成 `let x = source.try!();` 或 `let x: T = f(arg).try!();`。右侧提供标准库的 `Result(T, E)`，函数须返回 `Result(U, E)`。右侧只求值一次。`Ok` 把载荷绑定到当前作用域，后续语句遵守普通 `let` 的重名和移动规则。`Err` 将错误载荷交给调用者，按提前返回清理局部资源。要转换错误类型或自行恢复时使用 `match`。
 
 若成功类型是 `()`，可将带 `.try!()` 的调用单独写成一条语句。例如[格式化](format.md)中的 `display(n, bytes).try!();` 在写入成功后继续执行，失败时返回 `Err(e)`。成功值为整数等其他类型时仍须绑定。传播写在语句末尾，嵌套表达式要先提取为局部绑定。
 
-[写回后传播](../../examples/update.ac)使用 `q.left = normalize(q.left, true).try!();`。右侧限定为直接调用，要求成功载荷为 `Owned(i32)`。接管旧值时，失败载荷用结构体按顺序装入 i32 错误码和归还的堆对象，先写回再从当前函数返回错误码。旧值没有移出时允许只返回错误码。当前以返回 i32 的调用者验收。
+[写回后传播](../../examples/update.ac)仍由编译器单独处理，使用 `q.left = normalize(q.left, true).try!();`。右侧限定为直接调用，要求成功载荷为 `Owned(i32)`。接管旧值时，失败载荷用结构体按顺序装入 i32 错误码和归还的堆对象，先写回再从当前函数返回错误码。旧值没有移出时允许只返回错误码。当前以返回 i32 的调用者验收。
 
 #### 捕获与归还
 

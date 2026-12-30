@@ -234,11 +234,22 @@ partial def Ty.showType : Ty → String
 
 instance : ToString Ty := ⟨Ty.showType⟩
 
+-- 两臂匹配的绑定形式。一臂交付载荷，另一臂直接返回构造器。
+-- 模式变量只允许原样转交，不进入外层的名字环境。
+structure MatchBinding where
+  site : Token
+  family : Option Token
+  keep : Token
+  stop : Token
+  target : Token
+  nullary : Bool
+  deriving Inhabited, Repr
+
 inductive Stmt where
   | unpack (ctor : Token) (names : Array Token) (src : Token)
   | cases (p src : Token) (arms : Array (Token × Option Token × Array Stmt))
   | propagate (p dst : Token) (expr : Expr)
-  | bindOk (p x : Token) (ty : Option Ty) (expr : Expr)
+  | bindMatch (pat : MatchBinding) (x : Token) (ty : Option Ty) (expr : Expr)
   -- 以下交接语句只由复合值展开生成。间接拥有的后继只占一个叶位置。
   | seal (dst : Token) (storage : Option Token) (payload : Ty) (fields : List (Token × Ty))
   | openCell (src : Token) (payload : Ty) (fields : List (Token × Ty))

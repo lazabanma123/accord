@@ -366,6 +366,34 @@ private partial def expression (m : Module) (env : Env) (e : Expr) (expected : O
   let out := if cooked.isEmpty && tag.isSome then Expr.var token else Expr.call token cooked
   return (out,some (.named key))
 
+-- 在特化后核对真实变体、穷尽性和提前返回的类型。只把经过核对的名字交给展开器。
+private def checkBinding (m : Module) (pat : MatchBinding) (ty : Option Ty) (ret : Ty) :
+    Gen (MatchBinding × Ty) := do
+  let p := pat.site
+  let some (.named src) := ty | throw (p.error "RESULT: match 需要枚举")
+  let .named dst := ret | throw (p.error "RESULT: 所在函数需要返回枚举")
+  if let some family := pat.family then
+    if family.text == "Result" && !m.libraries.contains "core.result" then
+      throw (p.error "RESULT: 需要 std.core.result")
+    unless (← origin src).1 == family.text && (← origin dst).1 == family.text do
+      throw (p.error s!"RESULT: 输入和返回值都需要 {family.text}")
+  let enums := (← get).enums
+  let some input := enums.find? (·.name.text == src) | throw (p.error "RESULT: match 需要枚举")
+  let some output := enums.find? (·.name.text == dst) | throw (p.error "RESULT: 所在函数需要返回枚举")
+  let some (keep,ok) := input.variants.find? (·.1.matchesVariant pat.keep)
+    | throw (pat.keep.error "PATTERN: 未知变体")
+  let some (stop,err) := input.variants.find? (·.1.matchesVariant pat.stop)
+    | throw (pat.stop.error "PATTERN: 未知变体")
+  let some (target,expected) := output.variants.find? (·.1.matchesVariant pat.target)
+    | throw (pat.target.error "RESULT: 未知返回变体")
+  unless keep.text != stop.text && input.variants.size == 2 do
+    throw (p.error "PATTERN: 绑定必须恰好覆盖两个不同的变体")
+  if input.nullary.contains keep.text || input.nullary.contains stop.text != pat.nullary ||
+      output.nullary.contains target.text != pat.nullary then
+    throw (p.error "PATTERN: 变体载荷数量不符")
+  unless err == expected do throw (p.error s!"RESULT: 返回载荷需要 {expected}，实际为 {err}")
+  return ({pat with keep,stop,target},ok)
+
 private partial def block (m : Module) (ret : Ty) (start : Env) (body : Array Stmt) :
     Gen (Array Stmt) := do
   let mut env := start
@@ -380,20 +408,14 @@ private partial def block (m : Module) (ret : Ty) (start : Env) (body : Array St
       let (e,a) ← expression m env e ann
       env := (x.text,ann.orElse (fun _ => a)) :: env
       out := out.push (.bind x ann e)
-    | .bindOk p x ann e =>
+    | .bindMatch pat x ann e =>
       let (rhs,ty) ← expression m env e none
-      let some (.named src) := ty | throw (p.error "RESULT: .try!() 需要 Result(T, E)")
-      let ("Result",[ok,err]) ← origin src | throw (p.error "RESULT: .try!() 需要 Result(T, E)")
-      let .named dst := ret | throw (p.error "RESULT: .try!() 所在函数需要返回 Result(U, E)")
-      let ("Result",[_,expected]) ← origin dst
-        | throw (p.error "RESULT: .try!() 所在函数需要返回 Result(U, E)")
-      unless err == expected do
-        throw (p.error s!"RESULT: .try!() 需要错误类型 {expected}，实际为 {err}")
+      let (pat,ok) ← checkBinding m pat ty ret
       if let some a := ann then
         let want ← ground m x a
         unless want == ok do throw (x.error s!"TYPE: 需要 {want}，实际为 {ok}")
       env := (x.text,some ok) :: env
-      out := out.push (.bindOk p x (some ok) rhs)
+      out := out.push (.bindMatch pat x (some ok) rhs)
     | .assign x e => out := out.push (.assign x (← expression m env e (← lookup env x.text)).1)
     | .ret k e => out := out.push (.ret k (← expression m env e (some ret)).1)
     | .unpack ctor names x =>

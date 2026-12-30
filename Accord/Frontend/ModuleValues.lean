@@ -325,8 +325,8 @@ private partial def block (ctx : Context) (outer : Env) (body : Array Stmt)
     let name := fun t => resolveName ctx env t
     let nested := fun code => block ctx env code []
     match stmt with
-    | .bind x ann rhs | .bindOk _ x ann rhs =>
-      let ok := stmt matches .bindOk ..
+    | .bind x ann rhs | .bindMatch _ x ann rhs =>
+      let ok := stmt matches .bindMatch ..
       let value ← staticValue ctx env rhs
       let aliasMember := match refToken rhs with
         | some t => (env.lookup ((t.text.splitOn ".").headD "")).any (· matches .mod ..)
@@ -341,7 +341,12 @@ private partial def block (ctx : Context) (outer : Env) (body : Array Stmt)
         if erased.contains x.text then throw (x.error s!"DUPLICATE: {x.text} 重名")
         let ann ← ann.mapM (resolveTy ctx env x)
         let rhs ← expr rhs
-        if let .bindOk p .. := stmt then out := out.push (.bindOk p (binder ctx x) ann rhs)
+        if let .bindMatch pat .. := stmt then
+          let family ← pat.family.mapM name
+          let keep ← resolveName ctx env pat.keep true
+          let stop ← resolveName ctx env pat.stop true
+          let target ← resolveName ctx env pat.target true
+          out := out.push (.bindMatch {pat with family,keep,stop,target} (binder ctx x) ann rhs)
         else out := out.push (.bind (binder ctx x) ann rhs)
         env := (x.text,.localVar) :: env
       names := x.text :: names

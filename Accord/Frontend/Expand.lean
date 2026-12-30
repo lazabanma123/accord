@@ -716,11 +716,11 @@ private def finish (m : Module) (ms : Modes) (env : Env) (t : Token) (e : Expr) 
     else build m ms env t "return" ty (some e)
   emit (.gather t v.leaves)
 
-private def resultIndices (m : Module) (p : Token) (n : String) : Gen (Nat × Nat) := do
+private def variantIndices (m : Module) (p : Token) (n keep stop : String) : Gen (Nat × Nat) := do
   let some d := enum? m n | throw (p.error "RESULT: 需要枚举")
-  let some i := d.variants.findIdx? (·.1.text == "Ok") | throw (p.error "RESULT: 缺少 Ok")
-  let some j := d.variants.findIdx? (·.1.text == "Err") | throw (p.error "RESULT: 缺少 Err")
-  unless d.variants.size == 2 do throw (p.error "RESULT: 只允许 Ok 和 Err")
+  let some i := d.variants.findIdx? (·.1.text == keep) | throw (p.error s!"RESULT: 缺少 {keep}")
+  let some j := d.variants.findIdx? (·.1.text == stop) | throw (p.error s!"RESULT: 缺少 {stop}")
+  unless i != j && d.variants.size == 2 do throw (p.error "RESULT: 需要两个不同的变体")
   return (i,j)
 
 -- 具体 Result 约定：成功载荷是新值，失败载荷为错误码或 (错误码, 归还值)。
@@ -730,7 +730,7 @@ private def propagate (m : Module) (ms : Modes) (env : Env) (p dst : Token) (e :
   let .call name _ := e | throw (p.error "RESULT: 需要返回枚举的调用")
   let some f := function? m name.text | throw (name.error "RESULT: 需要已知目标")
   let .named n := f.result | throw (p.error "RESULT: 需要 Ok / Err")
-  let (i,j) ← resultIndices m p n
+  let (i,j) ← variantIndices m p n "Ok" "Err"
   let target ← place env dst
   let (v,args) ← receive m ms env p e f.result (some target) [target]
   let .choice _ tag arms := v | throw (p.error "RESULT: 需要枚举")
@@ -757,25 +757,26 @@ private def propagate (m : Module) (ms : Modes) (env : Env) (p dst : Token) (e :
   emit (.branch p (.binary {p with text := "=="} (.var tag) (.num p i)) yes no)
 
 -- let 的成功路径继续使用原来的词法作用域。只给提前返回的一臂建立局部环境。
-private def bindOk (m : Module) (ms : Modes) (env : Env) (p x : Token)
+private def bindMatch (m : Module) (ms : Modes) (env : Env) (pat : MatchBinding) (x : Token)
     (ann : Option Ty) (rhs : Expr) : Gen Env := do
-  unless m.libraries.contains "core.result" do throw (p.error "RESULT: .try!() 需要 std.core.result")
+  let p := pat.site
   let some (.choice n tag arms) ← make? m ms env x rhs
-    | throw (p.error "RESULT: .try!() 需要 Result 绑定或直接调用")
-  let (i,j) ← resultIndices m p n
+    | throw (p.error "RESULT: 需要枚举绑定或直接调用")
+  let (i,j) ← variantIndices m p n pat.keep.text pat.stop.text
   let ok := arms[i]!
   let err := arms[j]!
   requireType x ann ok.ty
-  let .named dst := (← get).result | throw (p.error "RESULT: 需要返回 Result")
+  let .named dst := (← get).result | throw (p.error "RESULT: 需要返回枚举")
   let failed ← isolate do
     unless ok.owners.isEmpty do emit (.inactive ok.owners)
     let key ← fresh p "err"
     let inner := (key.text,some ({value := err} : Local)) :: env
-    finish m ms inner p (.call {p with text := dst ++ ".Err"} #[.var key])
+    let ctor := {p with text := dst ++ "." ++ pat.target.text}
+    finish m ms inner p (if pat.nullary then .var ctor else .call ctor #[.var key])
   emit (.branch p (.binary {p with text := "=="} (.var tag) (.num p j)) failed #[])
   unless err.owners.isEmpty do emit (.inactive err.owners)
   -- 清理计划按字段名查找。带 Release 的值只在成功后移入新名字，
-  -- 以免提前返回时为未激活的 Ok 占位调用用户清理方法。
+  -- 以免提前返回时为未激活的载荷占位调用用户清理方法。
   let value ← if (plans m ok).isEmpty then pure ok else transfer ok x x.text
   install m env x value
 
@@ -820,7 +821,7 @@ private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array 
     let stmt ← scopeCallback m ms stmt
     let (inner,s) ← match stmt with
       | .bind x ann e => prepare e (.bind x ann)
-      | .bindOk p x ann e => prepare e (.bindOk p x ann)
+      | .bindMatch p x ann e => prepare e (.bindMatch p x ann)
       | .ret p e => prepare e (.ret p)
       | .discard p e => prepare e (.discard p)
       | _ => pure (env,stmt)
@@ -855,7 +856,7 @@ private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array 
         let rhs ← rewriteRhs m ms env e
         emit (.bind x ann rhs)
         env := (x.text,none) :: env
-    | .bindOk p x ann rhs => env ← bindOk m ms env p x ann rhs
+    | .bindMatch p x ann rhs => env ← bindMatch m ms env p x ann rhs
     | .unpack ctor names src => env ← unpack m env ctor src names
     | .assign x e => replace m ms env x e
     | .propagate p dst e => propagate m ms env p dst e

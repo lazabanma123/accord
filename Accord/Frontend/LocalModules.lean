@@ -103,9 +103,11 @@ private partial def Access.block (a : Access) (outer : List String) (body : Arra
   let mut bound := outer
   for stmt in body do
     match stmt with
-    | .bind x ann rhs | .bindOk _ x ann rhs =>
+    | .bind x ann rhs | .bindMatch _ x ann rhs =>
       if let some t := ann then a.ty x a.typeVars false t
-      if let .bindOk p .. := stmt then a.check p "Result"
+      if let .bindMatch pat .. := stmt then
+        if let some family := pat.family then a.check family family.text
+        for tag in [pat.keep,pat.stop,pat.target] do a.check tag tag.text
       a.expr bound rhs
       bound := x.text :: bound
     | .unpack ctor names _ =>

@@ -50,7 +50,7 @@ private partial def directSites (targets : Names) (body : Array Stmt) (init : Si
   let mut sites := init
   for stmt in body do
     match stmt with
-    | .bind x _ e | .bindOk _ x _ e =>
+    | .bind x _ e | .bindMatch _ x _ e =>
       sites ← expressionSites names sites e
       names := names.erase x.text
     | .unpack _ xs _ => for x in xs do names := names.erase x.text

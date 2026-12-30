@@ -57,7 +57,9 @@
 
 ### 控制流如何配平
 
-[语句解析器](../../Accord/Frontend/Parser.lean)把块内控制流交给共用的 [Stmt](../../Accord/Frontend/Surface.lean)。直接匹配分配调用时，`Stmt.matchOnce` 将结果绑定一次再匹配。`Stmt.directAttempt?` 仅对同一绑定的指定调用和 `Ok(x)`、`Err(_)` 两臂提取直接分配路径。具名错误仍保留完整的 `Result`。默认堆和 [Vec 元素特化](../../Accord/Frontend/Stage.lean)共用判断，各自选择分配策略。
+[语句解析器](../../Accord/Frontend/Parser.lean)把块内控制流交给共用的 [Stmt](../../Accord/Frontend/Surface.lean)。直接匹配调用结果时，`Stmt.matchOnce` 将结果绑定一次再匹配。`Stmt.directAttempt?` 仅对同一绑定的指定调用和 `Ok(x)`、`Err(_)` 两臂提取直接分配路径。具名错误仍保留完整的 `Result`。默认堆和 [Vec 元素特化](../../Accord/Frontend/Stage.lean)共用判断，各自选择分配策略。
+
+[绑定匹配](../language/README.md#匹配调用与绑定)在特化后核对两臂和返回载荷。[展开器](../../Accord/Frontend/Expand.lean)保留成功路径的作用域，提前返回时按原有退出规则清理未移交的局部资源。两条路径都排除未激活载荷的清理责任。标准库 `try!` 与自定义转交模板共用这个规则。移出后归还字段的写回仍走单独的 `propagate`，它在错误出口也要恢复目标。
 
 [生成器](../../Accord/Frontend/Generators.lean)里的 `for` 只遍历编译期反射视图。`lowerViewLoops` 跳过 `quote`，在执行循环体前推进下标。运行期的[游标遍历](../../Tests/fixtures/iter-control.ac)使用 `while` 和 `match`，由[降级器](../../Accord/IR/Lower.lean)根据每个出口安排清理。
 
@@ -90,6 +92,8 @@
 [基本数据与计算](integers.md)以整数运算说明值域、溢出标记和运行检查如何在三个视角间交接。
 
 ## 当前验证范围
+
+对齐证明时，以特化、复合值展开和清理安排完成后的 `Procedure.code` 为共同观察点。模板和生成器交付的源码仍要通过普通检查。新写法即使沿用同一组指令，也要核对求值次数、分支出口、所有权移交和清理顺序。将来若自动把行存储改成列存储，还须说明分配失败、顺序和别名等可观察行为怎样保持。[列式存储示例](../language/ecs.md)由作者显式选择布局，未声称两种布局在任何程序中可以替换。
 
 [参考解释器](../language/README.md#检查和执行的边界)通过[控制流检查](../../Accord/IR/Flow.lean)组合 `E.build` 的块计划，对可严格表示的整棵树另做 `E.check`，随后执行原来的 `Code`。它没有从外部导入计划的入口。[投影对照](../../Tests/Checks/CheckProjection.lean)核对最终过程的资源操作。[标量逻辑检查](../../Accord/IR/Logic.lean)已接入 LIR。直接调用和正常出口在同一棵控制流树上检查。验证通过后，执行器只接收过程，公开摘要单独保留逻辑契约。[C11 后端](../../Accord/Backend/C11.lean)已接入顺序子集。跨语言假设追踪、通用证明、跨版本计划复用、直接 LLVM 后端和 C 生成等价性证明仍未接入。
 

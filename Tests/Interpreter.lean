@@ -2404,6 +2404,32 @@ private def direct := step ++ "fn read = () -> Result(i32, i32) { let n = step()
     let x = input.try!(); Ok(1)
   } " ++ mainFn "0") "BALANCE"
 
+-- 泛化的两臂绑定不依赖 Result 的类型名、变体名和声明顺序。
+private def tagged := include_str "fixtures/match-binding.ac"
+#guard result tagged == some 42
+#guard rejects (tagged.replace "Stop(code)" "Next(code)") "PATTERN"
+#guard rejects (tagged.replace "Stop(i32)," "Stop(i32), Extra,") "PATTERN"
+#guard rejects (tagged.replace "Early(i32)" "Early(Bool)") "RESULT"
+#guard rejects (tagged.replace "Next(n) => n" "Next(n) => code") "需要 'n'"
+private def optional := "import std.core.option;
+  fn keep = input: Option(i32) -> Option(i32) {
+    let x = match input { Some(v) => v, None => { return None; } };
+    Some(x)
+  }
+  fn main = () -> i32 {
+    let x: Option(i32) = Some(42);
+    match keep(x) { Some(n) => { return n; } None => { return 7; } }
+  }"
+#guard result optional == some 42
+#guard result (optional.replace "Some(42)" "None") == some 7
+#guard rejects (optional.replace "None => { return None;" "None(n) => { return None(n);") "PATTERN"
+#guard result (direct.replace "step().try!()" "try!(step())") == some 42
+#guard result (direct.replace "step().try!()" "match step() { Ok(x) => x, Err(e) => { return Err(e); } }") == some 42
+
+#guard Staging.denied direct "LIMIT" {expansions := 0}
+#guard rejects (direct.replace "import std.core.result;" "enum Result(T, E) { Ok(T), Err(E) }") "RESULT"
+#guard rejects (direct.replace "let n = step().try!();" "step().try!(); let n = 42;") "TYPE"
+
 end BindResult
 
 namespace Allocation
@@ -3217,6 +3243,32 @@ private def twice := exampleSrc.replace "let q = duplicate(p);" "let q = p; if e
 end ConditionalInterfaces
 
 namespace Reflection
+
+-- 声明生成物可用预置模板，不能借此重入声明生成器或重置展开次数。
+private def output := "import std.lang.reflect; import std.core.result;
+  fn generate = f: Identifier -> Decl {
+    return quote { fn #f = r: Result(i32, i32) -> Result(i32, i32) {
+      let x = r.try!(); Ok(x)
+    } };
+  }
+  generate!(fwd);
+  fn main = () -> i32 {
+    let r: Result(i32, i32) = Ok(42);
+    match fwd(r) { Ok(x) => { return x; } Err(e) => { return e; } }
+  }"
+#guard (runSource output (limits := {expansions := 2})).toOption.map (·.value) == some 42
+#guard Staging.denied output "LIMIT" {expansions := 1}
+#guard rejects (output.replace "r.try!()" "generate!(fwd)") "REFLECT"
+-- 写回后缀保留到语句解析。不能让这个 ! 跳过单声明边界。
+#guard rejects (output.replace "let x = r.try!(); Ok(x)"
+  "r = update(r).try!(); r } fn extra = () -> i32 { 0") "单个声明"
+
+private def columnDecl := "import std.experiments.collections.ecs;
+  struct Item { price: i32 } impl Copy for Item {}
+  ecs!(Item, Items); fn main = () -> i32 { 0 }"
+#guard result columnDecl == some 0
+#guard rejects (columnDecl.replace "impl Copy for Item {}" "") "REFLECT"
+#guard rejects (columnDecl.replace "price: i32" "") "REFLECT"
 
 private def derived := include_str "../examples/derive.ac"
 private def access := include_str "../examples/reflect.ac"

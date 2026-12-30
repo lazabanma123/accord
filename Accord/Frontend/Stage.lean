@@ -309,7 +309,7 @@ private partial def changes (ctx : Context) (body : Array Stmt) : List String :=
   for s in body do
     match s with
     | .assign x e | .propagate _ x e => ns := x.text :: writes ctx e ++ ns
-    | .bind _ _ e | .bindOk _ _ _ e | .discard _ e | .write _ e | .ret _ e => ns := writes ctx e ++ ns
+    | .bind _ _ e | .bindMatch _ _ _ e | .discard _ e | .write _ e | .ret _ e => ns := writes ctx e ++ ns
     | .scope _ b => ns := changes ctx b ++ ns
     | .loop _ e b => ns := writes ctx e ++ changes ctx b ++ ns
     | .branch _ e a b | .attempt _ e _ a b =>
@@ -397,12 +397,12 @@ private partial def block (ctx : Context) (initial : Job) (d : Demand) (path : L
         env := (x.text,⟨ty,none,none⟩) :: nextEnv
         out := out.push (.bind x ann e)
       continue
-    | .bindOk p x ann e =>
+    | .bindMatch p x ann e =>
       let ann ← ann.mapM fun t => resolve ctx.m job.types x t
       let (rhs,ty) ← go e
-      let ok ← payloadType ctx.m ty {p with text := "Ok"}
+      let ok ← payloadType ctx.m ty p.keep
       out := out ++ (← takeQueries)
-      out := out.push (.bindOk p x ann rhs)
+      out := out.push (.bindMatch p x ann rhs)
       env := (x.text,⟨ann.getD ok,none,none⟩) :: nextEnv
       continue
     | .ret p e => out := out.push (.ret p (← rewrite ctx job env e (some job.f.result)).1)

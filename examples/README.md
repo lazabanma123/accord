@@ -37,6 +37,8 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 动态向量
 
+[按列存储粒子](ecs.ac)用 `ecs!(Particle, Particles)` 生成逐字段的 `Vec`。更新一行后直接读位置列，结果为 42。参见[生成规则与失败回退](../docs/language/ecs.md)。
+
 - [标量向量](vec.ac) 在 `--heap-limit 2` 下扩容并返回 42。改为 `--heap-limit 1` 时扩容失败，仍能取回原来的 35。
 - [独占元素](vec-owned.ac) 演示扩容、弹出和作用域清理。用 `--trace` 查看各自的释放顺序。
 - 用 `--check` 检查[重复使用已移入的名字](invalid/vec-moved.ac)和[局部 Arena 逃逸](invalid/vec-arena-escape.ac)，应分别报告 `MOVED` 和 `ARENA_ESCAPE`。
