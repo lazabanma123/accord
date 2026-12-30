@@ -58,7 +58,7 @@ lake exe accord --build demo.exe examples/move.ac
 
 ## 验证边界
 
-[源码执行定理](Accord/Proof/Acceptance.lean)把成功解释的主过程实际路径连接到 E 的整槽投影。[中断时的定理](Accord/Proof/PrefixSafety.lean)只覆盖已经执行的前缀。C11 生成、Clang 和外部实现仍有独立的信任前提。只向 `--host` 传入可信代码。
+[源码执行定理](Accord/Proof/SourceSound.lean)把主过程和子调用的实际路径连接到 E 的整槽投影。成功解释后主帧全部槽位为空，中断时检查已完成的前缀。见[证明边界](docs/theory/reference/Interpreter.md)。C11 生成、Clang 和外部实现仍有独立的信任前提。只向 `--host` 传入可信代码。
 
 - [解释器与原生对照](Tests/README.md)列出投影、清理和运行结果的复查命令。
 - [Lean 复核记录](docs/theory/reference/Verification.md)说明各组证明的适用范围。

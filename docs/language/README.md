@@ -1012,13 +1012,13 @@ lake env lean --run Main.lean --api-diff before.json after.json
 
 [整槽单步证明](../../Accord/Interpreter/Memory.lean)覆盖读取、写入、移交和释放。目标对象被任务借读时不能写、移交或释放。写入与释放还要求该对象本身没有未履行的等待义务。无关任务可以继续。未激活位置可以移交或清理，读写会被拒绝。活跃位置和未激活位置可能有相同的资源投影，证明可读还需核对变体标签。单帧对应关系要求不同绑定独占各自的槽。
 
-[共享形参证明](../../Accord/IR/SharedCall.lean)单独记录从子帧形参到暂停帧实参的链接。两个活跃堆实参同槽时，仅两个共享参数可以同时进入。对 `sum(a, a)`，两次读取都能映回调用者的同一名字，堆数据和世代保持不变。`enter_shared_many` 覆盖任意个已绑定且活跃的纯共享堆实参，允许重复。`SharedInputs.compose` 把嵌套转借接回外层，`read_shared_at` 在调用者满足 `Matches` 时按位置核对单次读取。混合权限仍只证明双堆参数入口，未覆盖任意函数体。
+[共享形参证明](../../Accord/IR/SharedCall.lean)单独记录从子帧形参到暂停帧实参的链接。两个活跃堆实参同槽时，仅两个共享参数可以同时进入。对 `sum(a, a)`，两次读取都能映回调用者的同一名字，堆数据和世代保持不变。`enter_shared_many` 覆盖任意个已绑定且活跃的纯共享堆实参，允许重复。`SharedInputs.compose` 把嵌套转借接回外层，`read_shared_at` 在调用者满足 `Matches` 时按位置核对单次读取。[混合入口](../../Accord/Proof/MixedEntry.lean)覆盖任意长度的实参列表。两个参数位置取得同一物理槽时，两者都必须是共享读。
 
 [返回检查](../../Accord/Proof/ReturnSlots.lean)验证未移交的旧活槽数据相同且无腾空记录，新建或已移交且仍存活的槽在扫描范围内恰有一个接收名。共享堆的子调用归还时合并腾空记录。`Records.guard_eq` 给出与参考世代比较等价的条件，要求各槽世代单调，未腾空当且仅当世代不变。对于两帧有界且共享堆返回成功的调用，`leave_handoff` 覆盖任意数量的实参与结果列。未激活的枚举列可以在原帧扫描范围外。[从 None 写回 Some](../../Tests/fixtures/return-activation.ac) 时，该列首次收到活槽，执行器先扩大扫描范围，再核对每个活槽恰有一个接收名。`mut` 和按值 Move 对堆槽承担相同的接管义务。具体接收名仍取决于写回位置和结果布局。
 
 [任务借读证明](../../Accord/Proof/TaskBridge.lean)将静态句柄名与执行器的活槽对应起来。等待之前两端都不能腾空。可用 `--trace` 里的 `Start` 和 `Join` 事件核对槽号与世代。给定局部输入的实际读者都有静态记录，启动、移动句柄和等待可保持这项覆盖。等待只撤销对应任务的借读。授权检查核对推导出的能力集合，外部声明的真实性仍由平台保证。
 
-[源码解释定理](../../Accord/Proof/Acceptance.lean)从一次成功的 `runSource` 提取实际入口和主过程执行路径，证明其整槽投影在 E 中闭合且所有前缀安全。每个受检过程也能独立使用该结论。[复制证明](../../Accord/IR/Duplicate.lean)另核对普通复制的活跃源、未激活位置和配额失败。运行 `lake env lean --run Tests/Checks/CheckHandoff.lean` 可[核对原生程序实际交接的对象](../../Tests/Checks/CheckHandoff.lean)。
+[源码解释定理](../../Accord/Proof/SourceSound.lean)从 `runSource` 追踪主帧和实际进入的子调用，区分直接调用、部分应用和闭包执行。成功时主帧在所有编号上清空名字和堆槽，配额恢复。每个已完成过程的整槽回放闭合，已完成指令的任何前缀都有安全回放。见[证明与边界](../theory/reference/Interpreter.md)。[复制证明](../../Accord/IR/Duplicate.lean)另核对普通复制的活跃源、未激活位置和配额失败。运行 `lake env lean --run Tests/Checks/CheckHandoff.lean` 可[核对原生程序实际交接的对象](../../Tests/Checks/CheckHandoff.lean)。
 
 [中断前缀定理](../../Accord/Proof/PrefixSafety.lean)区分静态拒绝、过程执行中断和过程完成后的入口检查失败。对于已进入驱动且中断的受检过程（调用深度不超过 128 帧），固定初始帧、控制树、预算和错误后，本帧已完成的指令序列唯一，其整槽投影的每个前缀都安全。失败指令内部的部分工作不计入该序列。中断时可能仍有活资源，不保证清理或回滚。
 

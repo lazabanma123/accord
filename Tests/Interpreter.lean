@@ -7,7 +7,7 @@ import Accord.Optimization.C11SignedDiv
 import Accord.Proof.Replay
 import Accord.IR.Duplicate
 import Accord.Proof.Acceptance
-import Accord.Proof.PrefixSafety
+import Tests.FrameSound
 import Accord.Proof.ReturnSlots
 import Accord.Proof.TaskBridge
 import Accord.Proof.TreeCleanup

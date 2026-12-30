@@ -176,7 +176,7 @@ theorem slice_bounds {capacity cursor size alignment first last : Nat}
 -- 64 位长度和 6 位对齐之上保存当前游标，随原槽移动和交接。
 private def layoutBase : Nat := 2 ^ 70
 
-private def storageOp (f : Frame) (op : StorageOp) : Check Frame := do
+def storageOp (f : Frame) (op : StorageOp) : Check Frame := do
   let push := fun (r : Frame) (n : Int) => {r with stack := .scalar n :: r.stack}
   if let .child x parent := op then
     let some childSlot := f.env x | throw "ARENA: 子块未绑定"
@@ -385,7 +385,7 @@ def sealField (f : Frame) (parent root id : Nat) : Check (Stored × Frame) := do
     changes := f.changes + 1
     exec.events := f.exec.events.map (·.push s!"Move #{id} -> Owned #{root}")})
 
-private def sealCell (initial : Frame) (root : Nat) (fields : List (Nat × Ty)) : Check Frame := do
+def sealCell (initial : Frame) (root : Nat) (fields : List (Nat × Ty)) : Check Frame := do
   let parent ← liveSlot initial root
   if initial.trees.contains parent then throw "RESOURCE: 重复初始化 Owned"
   let mut f := initial
@@ -403,7 +403,7 @@ private def sealCell (initial : Frame) (root : Nat) (fields : List (Nat × Ty)) 
       f := next
   return {f with trees := f.trees.insert parent parts}
 
-private def openCell (initial : Frame) (root : Nat) (fields : List (Nat × Ty)) : Check Frame := do
+def openCell (initial : Frame) (root : Nat) (fields : List (Nat × Ty)) : Check Frame := do
   let parent ← liveSlot initial root
   let some parts := initial.trees[parent]? | throw "RESOURCE: 缺少 Owned 载荷"
   unless fields.length == parts.size do throw "RESOURCE: 解构布局不一致"
@@ -428,7 +428,7 @@ private def openCell (initial : Frame) (root : Nat) (fields : List (Nat × Ty)) 
 
 -- 原始块仍在 E 的堆中。解释器只保存已初始化前缀，用下标访问；
 -- 移交整串时不改变元素配额，pop 后旧块不再承担该元素的清理义务。
-private def elements (f : Frame) (op : ElementOp) (l : CellLayout) : Check Frame := do
+def elements (f : Frame) (op : ElementOp) (l : CellLayout) : Check Frame := do
   let stride := l.size
   let (block,offset) := match op with
     | .relocate src _ => (src,1)
@@ -487,20 +487,35 @@ def Stored.step : Stored.Work → Nat × Stored.Work
   | (.owned _ sub :: rest,depth) :: tail => (0,(sub,depth+1) :: (rest,depth) :: tail)
   | (_ :: rest,depth) :: tail => (0,(rest,depth) :: tail)
 
-private def releaseChildren (f : Frame) (id : Nat) (label : String) : Check Frame := do
+-- 每一步都减少待访问的列表结构。权重只供终止证明，执行时不遍历树来计算它。
+private noncomputable def Stored.weight : Stored.Work → Nat
+  | [] => 0
+  | (xs,_) :: ws => sizeOf xs + 1 + weight ws
+
+private theorem Stored.smaller (w : Work) (h : ¬w.isEmpty) :
+    weight (step w).2 < weight w := by
+  rcases w with _ | ⟨⟨xs,d⟩,ws⟩
+  · contradiction
+  cases xs with
+  | nil => simp [weight,step]
+  | cons x xs => cases x <;> simp [weight,step] <;> omega
+
+-- 保留显式工作表。只有离开一个非根对象时才扣一步、归还一个配额。
+def Stored.drain (label : String) (todo : Work) (out : Frame) : Check Frame := do
+  if todo.isEmpty then return out
+  let depth := (step todo).1
+  if depth == 0 then return ← drain label (step todo).2 out
+  let f ← tick out
+  drain label (step todo).2 {f with
+    exec.remaining := f.exec.remaining.map (· + 1)
+    exec.events := f.exec.events.map (·.push s!"F {label} child depth={depth}")}
+termination_by weight todo
+decreasing_by all_goals apply smaller; assumption
+
+def releaseChildren (f : Frame) (id : Nat) (label : String) : Check Frame := do
   let some slot := f.env id | return f
   let some parts := f.trees[slot]? | return f
-  let mut todo := [(parts.toList,0)]
-  let mut out := {f with trees := f.trees.erase slot}
-  while !todo.isEmpty do
-    let (depth,next) := Stored.step todo
-    todo := next
-    if depth != 0 then
-      out ← tick out
-      out := {out with
-        exec.remaining := out.exec.remaining.map (· + 1)
-        exec.events := out.exec.events.map (·.push s!"F {label} child depth={depth}")}
-  return out
+  Stored.drain label [(parts.toList,0)] {f with trees := f.trees.erase slot}
 
 def finish (f : Frame) : Check Value := do
   unless f.exit == some .returned do throw "内部错误：函数未到达返回出口"
@@ -635,7 +650,7 @@ def leave (caller child : Frame) (args : List (Passing × Nat))
   else if outputs.isNone then out := {out with stack := val :: out.stack}
   resume caller child out ports handed
 
-private def syntaxCall? (p : Procedure) (child : Frame) : Check (Option Frame) := do
+def syntaxCall? (p : Procedure) (child : Frame) : Check (Option Frame) := do
   let some host := child.exec.syntaxHost | return none
   let some call := host.calls.lookup p.name | return none
   unless p.modes.all (· == .value) && p.output.isNone do throw "L2: 编译器调用只接受普通值"

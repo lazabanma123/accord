@@ -260,6 +260,15 @@ theorem resume_state {out : Frame} (h : Within b)
   rw [compact_eq bound] at last
   split at last <;> rw [← Except.ok.inj last] <;> exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
+/-- 交接点沿用被调帧的运行环境和容器，不能把它们重置为调用前的状态。 -/
+theorem resume_payload {out : Frame} (ok : resume a b f ps hs = .ok out) :
+    out.exec = f.exec ∧ out.trees = b.trees := by
+  unfold resume at ok
+  obtain ⟨_,_,rest⟩ := bind_ok ok
+  obtain ⟨⟨⟩,_,last⟩ := bind_ok rest
+  dsimp only at last
+  split at last <;> cases last <;> exact ⟨rfl,rfl⟩
+
 theorem Records.resume_keeps {root out : Frame} (outer : Records root a) (inner : Records a b)
     (h : Within b) (names : ∀ i, max f.width b.width ≤ i → f.env i = none)
     (ok : resume a b f ps hs = .ok out) : Records root out := by
@@ -436,16 +445,17 @@ private def collect (a : Frame) (hs : List Nat) (arg : Passing × Nat) : List Na
 -- leave 的循环状态依次是帧、出口、移交槽、未激活位置和参数下标流。
 private abbrev Input := Frame × List Nat × List Nat × List Nat × Std.Legacy.Range
 
-private def ValidInput (a f : Frame) := a.width ≤ f.width ∧ Bounded f
+private def ValidInput (a b f : Frame) :=
+  a.width ≤ f.width ∧ Bounded f ∧ f.exec = b.exec
 
 private theorem inputs {xs : List (Passing × Nat)} {step : Passing × Nat → Input → Check (ForInStep Input)}
     {u : Input} {r : Input} {pos stop : Nat}
     (ok : forIn xs u step = .ok r)
-    (fit : pos + xs.length = stop) (stream : u.2.2.2.2 = [pos:stop]) (bound : ValidInput a u.1)
+    (fit : pos + xs.length = stop) (stream : u.2.2.2.2 = [pos:stop]) (bound : ValidInput a b u.1)
     (each : ∀ arg ∈ xs, ∀ (p : Input) i tail, Std.Stream.next? p.2.2.2.2 = some (i,tail) →
-      ValidInput a p.1 → ∀ t, step arg p = .ok t →
-      ∃ q, t = .yield q ∧ q.2.2.2.2 = tail ∧ ValidInput a q.1 ∧ q.2.2.1 = collect a p.2.2.1 arg) :
-    ValidInput a r.1 ∧ r.2.2.1 = xs.foldl (collect a) u.2.2.1 := by
+      ValidInput a b p.1 → ∀ t, step arg p = .ok t →
+      ∃ q, t = .yield q ∧ q.2.2.2.2 = tail ∧ ValidInput a b q.1 ∧ q.2.2.1 = collect a p.2.2.1 arg) :
+    ValidInput a b r.1 ∧ r.2.2.1 = xs.foldl (collect a) u.2.2.1 := by
   induction xs generalizing u pos with
   | nil =>
     rw [List.forIn_nil] at ok
@@ -488,13 +498,13 @@ variable {args : List (Passing × Nat)} {output target : Option Nat}
 private theorem prepare (ha : Within a)
     (cross : (outputs.isSome || output.isSome || args.any (·.1.heap)) = true)
     (ok : leave a b args output target outputs = .ok out) :
-    ∃ f ps, ValidInput a f ∧ resume a b f ps (args.foldl (collect a) []) = .ok out := by
+    ∃ f ps, ValidInput a b f ∧ resume a b f ps (args.foldl (collect a) []) = .ok out := by
   by_cases layout : ResultPorts.compatible b.bundle outputs = true
   case neg => simp only [leave,layout] at ok; contradiction
   simp only [leave,layout,↓reduceIte] at ok
   obtain ⟨u,one,rest⟩ := bind_ok ok
-  obtain ⟨bound,handed⟩ := inputs (a := a) (pos := 0) (stop := args.length)
-    one (by simp) rfl ⟨Nat.le_refl _,ha.names⟩ (by
+  obtain ⟨bound,handed⟩ := inputs (a := a) (b := b) (pos := 0) (stop := args.length)
+    one (by simp) rfl ⟨Nat.le_refl _,ha.names,rfl⟩ (by
       rintro ⟨m,x⟩ _ p i tail next hp t hit
       dsimp only at hit
       rw [next] at hit
@@ -509,11 +519,11 @@ private theorem prepare (ha : Within a)
           try exact hp
         all_goals
           first
-          | exact ⟨Nat.le_trans hp.1 (Nat.le_max_left _ _),fun _ hj => beyond hp.2 hj⟩
-          | refine ⟨hp.1,fun j hj => ?_⟩
-            simp [put,hp.2 j hj])
+          | exact ⟨Nat.le_trans hp.1 (Nat.le_max_left _ _),(fun _ hj => beyond hp.2.1 hj),hp.2.2⟩
+          | refine ⟨hp.1,(fun j hj => ?_),hp.2.2⟩
+            simp [put,hp.2.1 j hj])
   obtain ⟨v,two,last⟩ := bind_ok rest
-  have final := fields (fun (z : Frame × List Nat × List Nat × List (Nat × Ty)) => ValidInput a z.1) bound two (by
+  have final := fields (fun (z : Frame × List Nat × List Nat × List (Nat × Ty)) => ValidInput a b z.1) bound two (by
     intro arg p hp t hit
     clear ok one rest two last
     repeat' first | contradiction | split at hit
@@ -521,10 +531,10 @@ private theorem prepare (ha : Within a)
       cases hit
       try exact hp
     all_goals
-      refine ⟨Nat.le_trans hp.1 (Nat.le_max_left _ _),?_⟩
+      refine ⟨Nat.le_trans hp.1 (Nat.le_max_left _ _),?_,hp.2.2⟩
       intro j hj
       simp only [ForInStep.value] at hj ⊢
-      exact beyond hp.2 hj)
+      exact beyond hp.2.1 hj)
   clear ok one rest two
   simp only [cross, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at last
   rw [← handed]
@@ -532,7 +542,7 @@ private theorem prepare (ha : Within a)
   all_goals
     refine ⟨_,_,?_,last⟩
     try exact final
-  all_goals exact ⟨Nat.le_trans final.1 (Nat.le_max_left _ _), fun _ hj => beyond final.2 hj⟩
+  all_goals exact ⟨Nat.le_trans final.1 (Nat.le_max_left _ _), (fun _ hj => beyond final.2.1 hj),final.2.2⟩
 
 /-- 入口的堆槽经 mut 或按值 Move 交给子调用。共享读和标量写回不在其中。 -/
 def Handed (a : Frame) (args : List (Passing × Nat)) (s : Nat) : Prop :=
@@ -569,12 +579,21 @@ theorem handoff_owned_iff_taken (pre post : List (Passing × Nat)) (x : Nat) :
     | simpa only [handed_owned_iff_taken] using h.kept
     | simpa only [handed_owned_iff_taken] using h.unique
 
+/-- 实际共享堆调用的一次返回。供跨帧归纳复用，不要求调用者预先证明输出名字有界。 -/
+theorem leave_resume (ha : Within a)
+    (cross : (outputs.isSome || output.isSome || args.any (·.1.heap)) = true)
+    (ok : leave a b args output target outputs = .ok out) :
+    ∃ f ps hs, a.width ≤ f.width ∧ (∀ i, f.width ≤ i → f.env i = none) ∧
+      f.exec = b.exec ∧ (∀ s, s ∈ hs ↔ Handed a args s) ∧ resume a b f ps hs = .ok out := by
+  obtain ⟨f,ps,⟨wide,names,exec⟩,pass⟩ := prepare ha cross ok
+  exact ⟨f,ps,_,wide,names,exec,fun s => by simp [collected],pass⟩
+
 /-- 共享堆调用的两帧有界且 leave 成功时，所有形参和结果列均受归还检查。
     未激活名字可以超出调用帧的原宽度，收到活槽时才计入扫描范围。 -/
 theorem leave_handoff (ha : Within a) (hb : Within b)
     (cross : (outputs.isSome || output.isSome || args.any (·.1.heap)) = true)
     (ok : leave a b args output target outputs = .ok out) : Handoff a b out args := by
-  obtain ⟨f,ps,⟨wide,names⟩,pass⟩ := prepare ha cross ok
+  obtain ⟨f,ps,hs,wide,names,_,hand,pass⟩ := leave_resume ha cross ok
   obtain ⟨heap,env,_⟩ := resume_state (f := f) hb (fun i h => names i (by omega)) pass
   have bal := resume_balanced pass
   have inside (i s : Nat) (hit : f.env i = some s) : i < max f.width b.width := by
@@ -591,14 +610,14 @@ theorem leave_handoff (ha : Within a) (hb : Within b)
       intro big
       rw [ha.data s (by omega)] at live
       contradiction
-    exact (bal.names s lt).kept live (by simpa [collected] using keep)
+    exact (bal.names s lt).kept live (by simpa [hand] using keep)
   · intro s live req
     have lt : s < max f.width b.width := by
       apply Nat.lt_of_not_ge
       intro big
       rw [hb.data s (by omega)] at live
       contradiction
-    obtain ⟨i,_,hit,only⟩ := bal.returned s lt live (by simpa [MustReturn,collected] using req)
+    obtain ⟨i,_,hit,only⟩ := bal.returned s lt live (by simpa [MustReturn,hand] using req)
     exact ⟨i,hit,fun j eq => only j (inside j s eq) eq⟩
 
 end Return

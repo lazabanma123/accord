@@ -1,7 +1,6 @@
 import Accord.Interpreter
 import Accord.Api
 import Accord.Incremental
-import Accord.Proof.PrefixSafety
-import Accord.Proof.Handoff
+import Accord.Proof.SourceSound
 
 /-! Accord 的检查、解释执行、C11 生成和源码执行路径证明。 -/

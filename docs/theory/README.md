@@ -4,9 +4,7 @@
 
 ## E 能保证什么
 
-[SHITalgebra](../../SHITalgebra.lean) 定义资源模型、检查器 E 和相关推论。[Accord 的解释器](../../Accord/Interpreter.lean) 检查并执行源码。[Acceptance.runSource_safe](../../Accord/Proof/Acceptance.lean) 从一次成功解释中提取主过程实际走过的路径，证明其整槽投影通过 E 检查。
-
-解释中断时，[runSource_error_safe](../../Accord/Proof/PrefixSafety.lean) 区分静态拒绝与实际运行错误。执行中断时只保证当前帧已完成指令的投影及其前缀安全。比如在创建后、释放前耗尽步数，前缀仍持有活槽。
+[SHITalgebra](../../SHITalgebra.lean) 定义资源模型、检查器 E 和相关推论。[Accord 的解释器](../../Accord/Interpreter.lean) 检查并执行源码。[跨帧解释定理](reference/Interpreter.md)将主过程和实际子调用的执行前缀与整槽回放对应起来。成功解释后，主帧的名字和物理槽全部清空。中断时只检查已完成前缀，创建后、释放前耗尽步数仍可持有活槽。
 
 [E.check](../../SHITalgebra/Core/E/Check.lean) 检查闭合片段和宿主授权。检查通过后，`E.safe_prefix` 保证模型中每个可观察的有限执行前缀满足资源约束，`E.closed` 保证完整退出时没有活槽。只检查整槽程序时用 `E.Program.check`。
 
