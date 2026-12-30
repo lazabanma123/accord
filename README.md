@@ -1,8 +1,13 @@
+<img align="right" width="420" src="docs/assets/shockingly-delicious.jpg" alt="震撼美味 — lazabanma, Gemini Neon, GPT Astra" />
+
 # Accord v2
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25745549.svg)](https://doi.org/10.5281/zenodo.25745549)
 
-*Assisted by: Gemini Neon, GPT Astra*
+*Assisted by: Gemini Neon, GPT Astra*  
+*Character design inspired by 长了呆毛的薰*
+
+<br clear="right" />
 
 Accord 是一门使用 Lean 实现的实验性编程语言。编译器在运行前检查资源移交和借用，在作用域出口安排清理。可以直接解释执行，也可以将已支持的程序生成 C11，交给 Clang 编译。
 
