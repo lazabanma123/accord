@@ -1,8 +1,9 @@
 import Accord.Proof.ActiveSound
 import Accord.Proof.CallFault
+import Accord.Proof.ClosureEnter
 
-/-! 从真实中断起逐层穿过直接调用。入口和归还都不再是候选原因。
-    涉及闭包的步骤在这里仍然是另一种操作。 -/
+/-! 从真实中断起逐层穿过直接调用和动态应用。两种入口都只从真实执行取得
+    子帧。到达正常出口后，归还与清理都不会产生新的错误。 -/
 namespace Accord.Run.Entry
 open Acceptance
 
@@ -66,8 +67,8 @@ theorem direct_return {pre caller child done}
     have bad := (handover h next walk pick entry proof ok out).2.2.2.1
     exact False.elim (active_exit valid depth cover entry proof ok bad)
 
-def direct : Op → Bool
-  | .invoke .. => true
+def callOp : Op → Bool
+  | .invoke .. | .apply .. | .function .. | .worker .. => true
   | _ => false
 
 end Progress
@@ -77,11 +78,20 @@ end Progress
 inductive Chain (code : CheckedProcedures) (err : String) : Nat → Procedure → Frame → Prop where
   | test : (err = "内部错误：缺少操作数" ∨ err = "内部错误：需要标量") → Chain code err d p s
   | limit : err = "LIMIT: 超出解释步数" → Chain code err d p s
-  | localOp {p : Procedure} : ¬direct op → Before code.items d p.code s op f →
+  | localOp {p : Procedure} : ¬callOp op → Before code.items d p.code s op f →
       Access.Verified code (n+1) d p s →
       Paired code.items d (Access.Verified code n (d+1)) s f pre ys →
       ExecutionPrefix p.code (pre ++ [op]) → Route code.items d (Access.Verified code n (d+1)) f op →
       step code.items d f op = .error err → Chain code err d p s
+  | refused {p : Procedure} : Before code.items d p.code s (.apply t k) f →
+      Closure.Refused code.items f d t k err → Chain code err d p s
+  | applied {p q : Procedure} : d < 128 → Before code.items d p.code s (.apply t k) f →
+      Route.Loaded f caller k name args →
+      code.items.find? (·.name == name) = some q → args.length = q.arity →
+      Route.spread caller args q.arity = .ok (start,ix) →
+      Routed code.items d f (.apply t k) q start (restore caller) →
+      executeCode code.items (d+1) q.code start = .error err →
+      Chain code err (d+1) q start → Chain code err d p s
   | depth {p : Procedure} {t : Token} : 128 ≤ d → err = t.error "LIMIT: 调用过深" →
       Before code.items d p.code s (.invoke t args target fields slots) f → Chain code err d p s
   | call {p q : Procedure} : d < 128 → Before code.items d p.code s (.invoke t args target fields slots) f →
@@ -104,8 +114,8 @@ theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
   | zero => rw [Located] at failure; contradiction
   | succ n ih =>
     rw [Located] at failure
-    obtain ⟨proof,_,f,pre,ys,_,paired,why⟩ := failure
-    rcases why with clock|test|limit|⟨op,pre,_,r,bad,site,cause⟩
+    obtain ⟨proof,_,f,pre,ys,_,paired,source,why⟩ := failure
+    rcases why with clock|test|limit|⟨op,pre,enough,r,bad,site,cause⟩
     · unfold tick at clock
       split at clock <;> cases clock
       exact .limit rfl
@@ -115,9 +125,38 @@ theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
       | cons head tail =>
         cases head <;> simp [popCond,popInt,pop,ss] at test <;> cases test <;> exact .inr rfl
     · exact .limit limit
-    by_cases full : direct op
+    by_cases full : callOp op
     case neg => exact .localOp full site proof paired pre r bad
     cases op <;> try contradiction
+    case function name count =>
+      obtain ⟨_,ok⟩ := Closure.captured (ps := code.items) (d := d) (f := f)
+        (name := name) (n := count) enough
+      rw [ok] at bad; contradiction
+    case apply t k =>
+      cases r with
+      | basic no => contradiction
+      | partialApp _ _ _ _ save =>
+        unfold step at bad
+        rw [save] at bad; contradiction
+      | refused e reject =>
+        unfold step at bad
+        rw [reject] at bad; cases bad
+        exact .refused site (Closure.refused source paired.walk.last enough reject)
+      | @apply _ _ q name caller start pick room load empty called child _ =>
+        obtain ⟨args,ix,popped,len,fill⟩ := load
+        unfold step at bad
+        rw [called] at bad
+        cases body : executeCode code.items (d+1) q.code start with
+        | error error =>
+          rw [body] at bad; cases bad
+          exact .applied room site popped pick len fill called body
+            (ih room (Active.empty_start empty.2) (locate child body))
+        | ok done =>
+          obtain ⟨_,v,ok⟩ := Closure.completed source popped pick fill child body
+          rw [body] at bad
+          change restore caller done = .error err at bad
+          simp only [restore,ok] at bad
+          contradiction
     case invoke =>
       rw [Cause] at cause
       rcases cause with ⟨deep,eq⟩|⟨room,q,caller,child,pick,entry,route,childProof,_,stage⟩

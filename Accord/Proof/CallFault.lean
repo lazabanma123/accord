@@ -35,6 +35,7 @@ def Located (code : CheckedProcedures) (err : String) : Nat → Nat → ChildPro
     Access.Verified code (n+1) d p s ∧ executeCode code.items d p.code s = .error err ∧
     ∃ f pre ys,
       ExecutionPrefix p.code pre ∧ Paired code.items d (Access.Verified code n (d+1)) s f pre ys ∧
+      Origin.Sourced code.items f ∧
       (tick f = .error err ∨ popCond f = .error err ∨ err = "LIMIT: 超出解释步数" ∨
        ∃ op, ExecutionPrefix p.code (pre ++ [op]) ∧ CallStack.need op ≤ f.stack.length ∧
          Route code.items d (Access.Verified code n (d+1)) f op ∧
@@ -127,12 +128,12 @@ theorem locate (h : Access.Verified code n d p s)
   induction n generalizing d p s with
   | zero => rw [Access.Verified] at h; contradiction
   | succ n ih =>
-    obtain ⟨last,ops,ys,path,ran,_,_,_,endRun⟩ := h.path
+    obtain ⟨last,ops,ys,path,ran,_,src,_,endRun⟩ := h.path
     rcases endRun with ⟨_,ok,_⟩|⟨_,bad,stop⟩
     · rw [failed] at ok; contradiction
     rw [failed] at bad; cases bad
     rw [Located]
-    refine ⟨h,failed,last,ops,ys,path,ran,?_⟩
+    refine ⟨h,failed,last,ops,ys,path,ran,src,?_⟩
     cases stop with
     | clock t => exact .inl t
     | test t => exact .inr (.inl t)

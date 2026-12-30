@@ -136,6 +136,10 @@ open Accord
 #print axioms Active.Covers.hole
 #print axioms Run.Entry.active_exit
 #print axioms Run.Entry.direct_return
+#print axioms Run.Closure.target
+#print axioms Run.Closure.completed
+#print axioms Run.Closure.captured
+#print axioms Run.Closure.refused
 #print axioms Run.Entry.chain
 #print axioms Run.Entry.runSource_chain
 #print axioms Run.Entry.locate

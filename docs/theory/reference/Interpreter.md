@@ -96,6 +96,16 @@
 
 [入口反例](../../../Tests/CallEntry.lean)直接构造最终过程，分别比较静态检查与绕过检查后的原始解释器。源码已有独立的借用检查。
 
+## 闭包何时建立子帧
+
+构造闭包和执行闭包可以相隔许多条指令。最终过程检查在 `function` 和 `worker` 处核对[目标](../../../Accord/IR/CallCheck.lean)。[target](../../../Accord/Proof/ClosureReturn.lean)沿函数值的来源证明，解释器按名字找到的过程满足独立帧约定。闭包可以在内部创建、移交和清理资源，不能依靠 `apply` 直接接收或交回堆资源列。
+
+[实参栈下界](../../../Accord/IR/CallStack.lean)为构造操作保留捕获值，为应用保留新实参和函数值。[captured 和 refused](../../../Accord/Proof/ClosureEnter.lean)排除捕获缺值、找不到目标和装入失败。实参数量不足时保存部分应用，达到约定数量才执行子过程。手写 IR 仍可能传入非函数或过多参数，调用深度也可能耗尽。这三类入口拒绝分别保留操作数或实际目标的证据。
+
+已经进入子过程后，[completed](../../../Accord/Proof/ClosureReturn.lean)从真实参数帧、过程主体执行成功及已有资源证明推出 `EmptyStore` 和 `finish` 成功。这个结论不需要额外的实参复核。若子过程执行失败，[chain](../../../Accord/Proof/ActiveFault.lean)在实参复核通过时沿混合调用链追到同一个错误，没有要求失败的子帧先完成清理。
+
+[部分应用示例](../../../Tests/fixtures/apply-frame.ac)先绑定 84，再传入除数。配额为 1 时，正常路径只分配并释放一个对象，结果是 42。将除数改成 0，错误为函数体内的 `DIV_ZERO`。
+
 ## 子过程交回哪些值
 
 子过程成功结束后，父帧仍可能在 `leave` 中拒绝接收。为避免把成功归还用作前提，[Entry.payload](../../../Accord/Proof/ReturnValues.lean)只要求已经进入子过程，且子过程执行成功。
@@ -111,6 +121,8 @@
 | 同一个对象同时传给共享和独占参数 | `CALL` | `ALIAS` |
 | 只有堆端口，接收空的复合返回 | `CALL_INPUT` | 缺少默认堆服务 |
 | 只在另一条分支或零次循环的循环体中给写回实参赋值 | `CALL_INPUT` | 缺少写回实参 |
+| 函数值指向不存在的过程，或要求独立子帧交出资源 | `CALL_CLOSURE` | 函数不存在或退出时遗留资源 |
+| 捕获值不足、应用时缺少函数值或实参 | `CALL_STACK` | 缺少操作数 |
 | 只有分支条件，弹出后没有普通值可传 | `CALL_STACK` | 缺少操作数 |
 | 释放应归还的独占形参或漏交结果 | `CALL_PORT` | 形参未归还、缺少结果对象或返回字段缺少所有者 |
 | 把同一资源列归还两次 | `CALL_PORT` | 重复归还同一对象 |
@@ -154,7 +166,7 @@
 
 `Active.validate` 独立复核每个过程。传入的空列及相关实参事实必须有对应的入口行，单个资源结果必须有活跃性证据，所有返回情况都要被表覆盖，循环重新进入条件时也要满足上界。候选搜索有步数限制，达到上限仍要通过复核。[delivered 和 before](../../../Accord/Proof/ActiveSound.lean)用实际的执行深度归纳，分别验证子过程已完成时的返回行和调用点之前的状态，无须假设递归必然终止。
 
-[direct_return 和 runSource_chain](../../../Accord/Proof/ActiveFault.lean)把这一复核用于真实调用。当 `checkProgram` 成功且同一份过程表通过 `Active.check` 时，深度预算内的直接调用能进入，子过程主体完成后也能交回结果。若源码执行中断，沿直接调用链可追到预算、条件、其他指令，或主过程完成后的结果种类及分配限额检查。闭包应用仍归入其他指令。
+[direct_return 和 runSource_chain](../../../Accord/Proof/ActiveFault.lean)把这一复核用于真实调用。当 `checkProgram` 成功且同一份过程表通过 `Active.check` 时，深度预算内的直接调用能进入，子过程主体完成后也能交回结果。若源码执行中断，沿直接调用和闭包应用可追到预算、条件、闭包的值种类或参数个数、非调用指令，或主过程完成后的结果种类及分配限额检查。
 
 [带标签的实参](../../../Tests/fixtures/active-argument.ac)把 `Option(Owned(i32))` 夹在两个普通整数中，分别传入 `None` 和 `Some(x)`。[实参规则](../../../Accord/IR/ActiveArgs.lean)只记录连续压入的整数或变量。普通值按弹栈后恢复的顺序定位，资源列不占值栈，标量写回从调用者的变量表取得。[stack_order 和 enter_values](../../../Accord/Proof/ActiveScalars.lean)从实际 `popArgs`、`enter` 证明每条已记录事实成立。入口按行把这些事实与空列保存在一起。没有空列的调用共用一条不带整数条件的行。
 

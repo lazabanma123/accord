@@ -1,0 +1,13 @@
+fn ratio = x: i32 -> divisor: i32 -> i32 {
+    let a = heap.new(x);
+    a.read() / divisor
+}
+
+fn run = f: (i32 -> (i32 -> i32)) -> divisor: i32 -> i32 {
+    let half = f(84);
+    half(divisor)
+}
+
+fn main = () -> i32 {
+    run(ratio, 2)
+}

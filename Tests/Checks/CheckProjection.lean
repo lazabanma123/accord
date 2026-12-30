@@ -77,6 +77,7 @@ private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO
   for p in ps do
     unless Active.validate candidates p do throw (IO.userError s!"{file}/{p.name}: unresolved return inputs")
     unless p.accessOK do throw (IO.userError s!"{file}/{p.name}: resource access mismatch")
+    unless p.code.allOps (CallCheck.closure ps) do throw (IO.userError s!"{file}/{p.name}: closure mismatch")
     unless p.code.allOps (CallCheck.check ps) do throw (IO.userError s!"{file}/{p.name}: call mismatch")
     unless FrameInputs.check ps p do throw (IO.userError s!"{file}/{p.name}: missing call inputs")
     unless CallStack.check p do throw (IO.userError s!"{file}/{p.name}: missing value arguments")
@@ -255,7 +256,24 @@ private def argumentSamples : IO Unit := do
         throw (IO.userError "plain: return path must depend on verified rows")
   IO.println "Active: argument order and branch results checked, bad candidates rejected"
 
+private def closureSample : IO Unit := do
+  let src ← SourceText.load "Tests/fixtures/apply-frame.ac"
+  let prog ← IO.ofExcept (checkProgram src)
+  let ps := prog.code.items
+  let some p := ps.find? (·.name == "run") | throw (IO.userError "missing run")
+  unless Active.check ps && !(p.code.allOps fun | .apply .. => false | _ => true) do
+    throw (IO.userError "expected checked dynamic application")
+  let result ← IO.ofExcept (prog.run true 1000 (some 1))
+  unless result.value == 42 && result.events == #["C heap","C a = 84","R a = 84","F a","F heap"] do
+    throw (IO.userError s!"unexpected closure trace {result.events}")
+  let failing := {src with body := src.body.replace "ratio, 2" "ratio, 0"}
+  let broken ← IO.ofExcept (checkProgram failing)
+  let .error err := broken.run true 1000 (some 1) | throw (IO.userError "missing closure failure")
+  unless Active.check broken.code.items && err.contains "DIV_ZERO" do throw (IO.userError err)
+  IO.println "Closure: only full application allocated, success cleaned up and failure kept DIV_ZERO"
+
 def main : IO Unit := do
+  closureSample
   activeSamples
   argumentSamples
   let floats := "Tests/fixtures/f64-cell.ac"

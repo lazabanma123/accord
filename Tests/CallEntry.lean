@@ -332,5 +332,45 @@ private def branchResult (right : Code) : Procedure :=
 #guard !(Activation.checked (branchResult (.block [.vacant 3 1])))
 #guard !(Activation.checked (branchResult (.loop [.push 0] (.block [.vacant 3 1]))))
 #guard Activation.checked (branchResult (.loop [.push 0] (.block [.duplicate 2 3 1 "y" "out"])))
+-- 闭包的双参过程，先暂存实参再完成应用，第二个值必须在 2 号位置。
+private def second : Procedure := {(default : Procedure) with
+  name := "pair", arity := 2, modes := [.value,.value]
+  code := .seq (.block [.get 2,.ret]) (.exit .returned)}
+
+private def dynamicCall (ops : List Op) (p : Procedure := second) : Array Procedure :=
+  #[{(default : Procedure) with
+     name := "main"
+     code := .seq (.block (ops ++ [.ret])) (.exit .returned)},p]
+
+#guard accepted (dynamicCall [.function "pair" 0,.push 3,.apply token 1,.push 42,.apply token 1])
+#guard accepted (dynamicCall [.push 3,.function "pair" 1,.push 42,.apply token 1])
+#guard accepted (dynamicCall [.worker default "pair",.push 3,.push 42,.apply token 2])
+#guard stackRejected (dynamicCall [.function "pair" 1,.push 42,.apply token 1])
+#guard stackRejected (dynamicCall [.push 42,.apply token 1])
+#guard stackRejected (dynamicCall [.function "pair" 0,.apply token 2])
+
+private def closureRejected (ps : Array Procedure) (why : String) :=
+  earlier ps && ps.all (fun p => CallStack.check p && ExitPorts.check p && ReturnControl.check p &&
+    p.code.allOps (CallCheck.check ps)) && match checkProcedures ps, run ps with
+    | .error check, .error physical => check.startsWith "CALL_CLOSURE:" && physical.contains why
+    | _,_ => false
+
+private def wrongFrame : Procedure :=
+  (delivered [.vacant 1 1,.port (.free 1)] false true)[1]!
+
+#guard closureRejected (dynamicCall [.function "missing" 0,.apply token 0]) "函数不存在"
+#guard closureRejected (dynamicCall [.worker default "missing",.apply token 0]) "函数不存在"
+#guard closureRejected (dynamicCall [.function "pair" 0,.apply token 0] wrongFrame) "遗留非活跃位置"
+#guard closureRejected (dynamicCall [.worker default "pair",.apply token 0] wrongFrame) "遗留非活跃位置"
+
+-- 手写 IR 仍可以把整数当成函数，或多传值。两者属于进入子帧前的值错误。
+private def wrongValue (ops : List Op) (why : String) :=
+  let ps := dynamicCall ops
+  (checkProcedures ps).toOption.isSome && Active.check ps && match run ps with
+    | .error e => e.contains why
+    | _ => false
+
+#guard wrongValue [.push 1,.apply token 0] "调用目标不是函数"
+#guard wrongValue [.function "pair" 0,.push 1,.push 2,.push 3,.apply token 3] "ARITY:"
 
 end Accord.Tests.CallEntry

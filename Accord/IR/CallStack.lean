@@ -6,6 +6,8 @@ namespace Accord.CallStack
 
 def need : Op → Nat
   | .invoke _ args .. => args.countP (·.1 == .value)
+  | .function _ n => n
+  | .apply _ n => n+1
   | _ => 0
 
 def storage (n : Nat) : StorageOp → Nat
