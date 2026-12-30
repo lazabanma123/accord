@@ -50,3 +50,16 @@ fn decl_at = view: Declarations -> index: usize -> Decl {
     }
     Other(raw)
 }
+
+impl Declarations {
+    fn view_at = (view: Declarations, index: usize) -> Decl { decl_at(view, index) }
+}
+impl Parameters {
+    fn view_at = (view: Parameters, index: usize) -> Parameter { parameter_at(view, index) }
+}
+impl Statements {
+    fn view_at = (view: Statements, index: usize) -> Statement { statement_at(view, index) }
+}
+impl Expressions {
+    fn view_at = (view: Expressions, index: usize) -> Expression { expression_at(view, index) }
+}

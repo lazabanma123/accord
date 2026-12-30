@@ -75,7 +75,7 @@ def cloned := mainFn "let a = heap.new(7); let b = clone(a); b.write(42); a.read
   | .error msg => msg.contains "OOM: b"
   | .ok _ => false
 #guard rejects (mainFn "let a = heap.new(7); let b = copy(a); 0") "clone(a)"
-#guard rejects (mainFn "let a = heap.new(7); let b = heap.copy(a); 0") "heap.clone"
+#guard rejects (mainFn "let a = heap.new(7); let b = heap.copy(a); 0") "clone(x)"
 #guard rejects (mainFn "let a = heap.new(7); let b = a; let c = clone(a); 0") "MOVED"
 #guard (runSource (mainFn "let a = 7; let b = clone(a); a = 35; add(a, b)") true
   (heapLimit := some 0)).toOption == some ⟨42,#[]⟩
@@ -148,9 +148,9 @@ def early := mainFn "let a = heap.new(1);
 
 #guard rejects (mainFn "return 0; return 1;") "UNREACHABLE"
 #guard rejects (mainFn "let a = 1; let b = copy(a); b") "clone(a)"
-#guard rejects (mainFn "let a = 1; let b = heap.clone(a); 0") "TYPE"
+#guard rejects (mainFn "let a = heap.new(1); let b = heap.clone(a); 0") "COPY"
 #guard result ("fn copy = x: i32 -> i32 { add(x, 1) } " ++ mainFn "let b = copy(41); b") == some 42
-#guard result (mainFn "let a = heap.new(7); let b = heap.clone(a); a.write(1); b.read()") == some 7
+#guard result (mainFn "let a = heap.new(7); let b = clone(a); a.write(1); b.read()") == some 7
 #guard (runSource (mainFn "let x = 4; x + 2") true).toOption == some ⟨6,#[]⟩
 #guard rejects "fn unused = () -> i32 { let x = heap.new(1); let y = x; x.read() }
                 fn main = () -> i32 { 0 }" "MOVED"
@@ -195,18 +195,17 @@ def idType := "struct NodeId { index: i32, gen: i32 } impl Copy for NodeId {} "
 #guard rejects (idType ++ mainFn "let a = NodeId(1, true); 0") "TYPE"
 #guard rejects (idType ++ mainFn "let a = NodeId(1, 2); a.missing") "FIELD"
 
-def attempt := mainFn "match heap.try_new(42) {
-  Ok(a) => { return a.read(); } Err(_) => { return -1; } }"
-#guard (runSource attempt true (heapLimit := some 0)).toOption ==
-  some ⟨-1,#["C heap","F heap"]⟩
-#guard (runSource attempt true (heapLimit := some 1)).toOption ==
-  some ⟨42,#["C heap","C a = 42","R a = 42","F a","F heap"]⟩
+-- 直接匹配与先绑定都必须经过库的分配契约，不能因丢弃错误而跳过导入。
+def attempt := include_str "../examples/try-new.ac"
+#guard rejects (attempt.replace "import std.memory.owned;" "") "IMPORT"
+#guard result ("struct Flags { read: i32, write: i32 } " ++
+  mainFn "let x = Flags(17, 24); x.write = 25; add(x.read, x.write)") == some 42
 #guard (runSource (mainFn "{ let a = heap.new(1); } let b = heap.new(2); b.read()")
   (heapLimit := some 1)).toOption.map (·.value) == some 2
 #guard (runSource moved (heapLimit := some 0)).toOption.isNone
 #guard (runSource ("fn inner = () -> i32 { let x = heap.new(7); x.read() } " ++
   mainFn "let a = heap.new(42); inner()") (heapLimit := some 1)).toOption.isNone
-#guard rejects (mainFn "match heap.try_new(0) { Ok(a) => {} Err(_) => {} } a.read()") "UNBOUND"
+#guard rejects ("import std.memory.owned; " ++ mainFn "match heap.try_new(0) { Ok(a) => {} Err(_) => {} } a.read()") "UNBOUND"
 
 def oldApi := "pub fn f = x: i32 -> i32 { x }"
 def newApi := "fn helper = x: i32 -> i32 { let a = heap.new(x); a.read() }
@@ -309,6 +308,13 @@ def exchanged := mainFn "let a = heap.new(7); let b = replace(a, heap.new(35));
 #guard rejects (mainFn "let a = heap.new(1); let b = replace(a, a); 0") "MOVED"
 #guard rejects (mainFn "let a = heap.new(1); let b: i32 = replace(a, heap.new(2)); b") "TYPE"
 #guard result (mainFn "let a = 7; let b = replace(a, add(a, 28)); add(a, b)") == some 42
+#guard result (mainFn "let a = heap.new(17); let b = replace(a, heap.new(25));
+  let T = type_of(b); let c: T = b; add(a.read(), c.read())") == some 42
+#guard result (mainFn "let a = 17; let T = type_of(replace(a, 25)); let c: T = 25; a + c") == some 42
+#guard result ("struct replace { x: i32, y: i32 } " ++
+  mainFn "let a = 17; let b = replace(a, 25); add(b.x, b.y)") == some 42
+#guard result (mainFn "let replace = fn (a: i32, b: i32) -> i32 { a + b };
+  let a = 17; let b = replace(a, 25); b") == some 42
 #guard result ("fn replace = x: i32 -> y: i32 -> i32 { add(x, y) } " ++
   mainFn "let a = 7; let b = replace(a, 35); b") == some 42
 
@@ -393,7 +399,7 @@ def jump (stmt : String) := mainFn ("let a = heap.new(0);
 #guard (runSource (mainFn "let a = heap.new(42); while true { let t = heap.new(0);
   while true { { let b = a; return b.read(); } } } 1 / 0") true).toOption ==
   some ⟨42,#["C heap","C a = 42","C t = 0","Move a -> b","R b = 42","F b","F t","F heap"]⟩
-def retry := mainFn "let a = heap.new(42); while true {
+def retry := "import std.memory.owned; " ++ mainFn "let a = heap.new(42); while true {
   match heap.try_new(1) { Ok(t) => { break; } Err(_) => { let b = a; return b.read(); } }
   } 0"
 #guard (runSource retry (heapLimit := some 1)).toOption.map (·.value) == some 42
@@ -517,7 +523,7 @@ def publicRead := "pub fn set42 = x: ref Owned(i32) -> () { () }"
   (fun s => s.exports.map fun f => (f.groups,f.capabilities)) == some [([["move Owned(i32)"]],[])]
 
 -- 新值创建失败时保持旧实例。成功时局部 y 被移交，不能再次清理。
-def attemptUpdate := "fn f = x: mut Owned(i32) -> () {
+def attemptUpdate := "import std.memory.owned; fn f = x: mut Owned(i32) -> () {
   match heap.try_new(42) { Ok(y) => { x = y; return (); } Err(_) => { return (); } }
 } " ++ withA "f(a); a.read()"
 #guard runWith attemptUpdate 1 == some 7
@@ -1298,16 +1304,13 @@ def outcome (s : String) := outcomes ++ mainFn s
 #guard rejects (outcome "let r: Outcome = Empty; match r { Empty => {} Ok(x) => { r = Empty; } Err(_) => {} } 0") "MATCH"
 #guard rejects ("enum Bad { A(Bad), B } " ++ mainFn "0") "COPY"
 
-def update := "struct Failure { code: i32, audio: Owned(i32) }
+-- 不允许按 Err 载荷的字段位置猜测失败写回。即使成功分支会补回字段也不行。
+#guard rejects ("struct Failure { code: i32, audio: Owned(i32) }
   enum Update { Ok(Owned(i32)), Err(Failure) }
   fn change = (x: Owned(i32), fail: Bool) -> Update {
-    if fail { return Err(Failure(9, x)); } x.write(42); Ok(x) } "
-def updating (flag : String) := pairRun ("p.left = change(p.left, " ++ flag ++ ").try!(); p.left.read()")
-#guard runs (update ++ updating "false") 2 42 2
-#guard runs (update ++ updating "true") 2 9 2
-#guard rejects ("enum Update { Ok(Owned(i32)), Err(i32) }
-  fn change = (x: Owned(i32), fail: Bool) -> Update { if fail { return Err(9); } Ok(x) } " ++
-  updating "false") "BALANCE"
+    if fail { return Err(Failure(9, x)); } x.write(42); Ok(x) } " ++
+  pairRun "p.left = change(p.left, false).try!(); p.left.read()") "赋值不支持提前返回"
+#guard rejects (include_str "../examples/invalid/missing-return-field.ac") "BALANCE"
 
 def closures := "fn play = x: mut Owned(i32) -> k: i32 -> i32 { (x.read()) * k }
   fn step = x: mut Owned(i32) -> k: i32 -> i32 { x.write((x.read()) + k); x.read() }
@@ -1346,9 +1349,9 @@ def exposed := "pub fn relay = r: Outcome -> Outcome { r }"
 #guard rejects ("struct Point { n: i32 } enum Maybe { Just(Point), None } " ++
   mainFn "let r: Maybe = Just(Point(1)); match r { Just(x) => { let y = x; } None => {} } let s = r; 42")
   "MOVED"
-#guard runs ("enum R { Ok(Owned(i32)), Err(i32) } fn change = (x: ref Owned(i32), fail: Bool) -> R {
+#guard rejects ("enum R { Ok(Owned(i32)), Err(i32) } fn change = (x: ref Owned(i32), fail: Bool) -> R {
     if fail { return Err(9); } Ok(heap.new(4)) } " ++
-    mainFn "let x = heap.new(1); x = change(x, true).try!(); x.read()") 1 9 1
+    mainFn "let x = heap.new(1); x = change(x, true).try!(); x.read()") "赋值不支持提前返回"
 
 end Aggregates
 
@@ -2178,6 +2181,8 @@ private def combined := "import std.lang.contract;
   }
   fn keep = x: T -> T positive_copy!(T, x) {x} " ++ mainFn "keep(42)"
 #guard result combined == some 42
+#guard result (combined.replace "restrict!(Copy, #A)" "implements(#A, Copy);") == some 42
+#guard rejects (combined.replace "restrict!(Copy, #A)" "implements(Copy, #A);") "INTERFACE"
 #guard rejects (combined.replace "keep(42)" "keep(0)") "keep[T=i32] positive_copy 已证违反"
 #guard rejects (combined.replace "Constraints" "Constraint") "Constraint 需要一项"
 #guard rejects (combined.replace "restrict!(Copy, #A)" "fn extra = () -> i32 {0}") "约束模板只能生成"
@@ -2333,7 +2338,7 @@ private def pair (body : String) :=
 #guard (runSource (opt "let a = Option.Some(1); let b = Option.Some(true); 42")
   (limits := {instances := 1})).toOption.isNone
 
-private def tryNew := "import std.core.result;
+private def tryNew := "import std.memory.owned;
 fn allocate = () -> Result(Owned(i32), i32) {
   match heap.try_new(42) { Ok(a) => {return Ok(a);} Err(_) => {return Err(9);} }
 }
@@ -2545,9 +2550,9 @@ private def direct (body : String) := "struct Audio { volume: i32, samples: Owne
 
 private def attempt := "match heap.try_new(a) {
     Ok(x) => {let Audio(v, s) = x; return add(v, s.read());} Err(_) => {return -1;}}"
-#guard runs (direct attempt) 2 42 2
-#guard runs (direct attempt) 1 (-1) 1
-#guard rejects (direct (attempt.replace "return -1" "return a.volume")) "MOVED"
+#guard runs ("import std.memory.owned; " ++ direct attempt) 2 42 2
+#guard runs ("import std.memory.owned; " ++ direct attempt) 1 (-1) 1
+#guard rejects ("import std.memory.owned; " ++ direct (attempt.replace "return -1" "return a.volume")) "MOVED"
 #guard runs (direct "let h = heap.new(a); let two = heap.new(32); let b = Audio(10, two);
   h = heap.new(b); let Audio(v, d) = h; add(v, d.read())") 4 42 4
 #guard runs (direct "let h = heap.new(a); let Audio(_, data) = h;
@@ -2555,7 +2560,7 @@ private def attempt := "match heap.try_new(a) {
 #guard rejects (direct "let h = heap.new(a); let m = h; let Audio(_, d) = h; 42") "MOVED"
 #guard rejects ("struct Other { volume: i32, samples: Owned(i32) } " ++ direct
   "let h = heap.new(a); let Other(_, _) = h; 42") "TYPE"
-#guard rejects (direct "let h = heap.new(a); let b = heap.clone(h); 0") "COPY"
+#guard rejects (direct "let h = heap.new(a); let b = heap.new(h.read()); 0") "COPY"
 #guard runs ("struct Pair { first: Audio, second: Owned(i32) } " ++ direct
   "let y = heap.new(8); let pair = Pair(a, y); let h = heap.new(pair);
    let Pair(aa, _) = h; add(aa.volume, aa.samples.read())") 3 42 3
@@ -2709,7 +2714,21 @@ end Arenas
 namespace AllocationCalls
 open Aggregates
 
--- Err 绑定了错误值时要保留整个 Result，不能走忽略错误载荷的直接分配路径。
+-- 通配、具名和先绑定三种写法申请相同布局，并且只申请一次。
+#guard [attempt, attempt.replace "match heap.try_new(42)" "let r = heap.try_new(42); match r",
+    attempt.replace "Err(_)" "Err(reason)"].all fun src =>
+  runs src 0 (-1) 0 && runs src 1 42 1 &&
+  (runSource src true).toOption.any fun r =>
+    (r.events.filter (· == "Request Buffer size=4 align=4")).size == 1
+
+#guard runs ("import std.memory.owned; " ++ mainFn "match heap.try_new(42) {
+  Err(_) => { return -1; } Ok(a) => { return a.read(); } }") 1 42 1
+#guard rejects ("import std.collections.vec; struct Empty {} " ++
+  mainFn "let unused = Vec.try_new(Empty, 1); 0") "LAYOUT"
+#guard result ("fn element_prepare = (x: i32, y: i32) -> i32 {x + y} " ++
+  mainFn "element_prepare(20, 22)") == some 42
+#guard rejects (mainFn "element_stride(i32)") "UNBOUND"
+
 private def namedError := "import std.memory.owned; " ++ mainFn "match heap.try_new(42) {
   Ok(item) => { return item.read(); }
   Err(reason) => {
@@ -3259,9 +3278,9 @@ private def output := "import std.lang.reflect; import std.core.result;
 #guard (runSource output (limits := {expansions := 2})).toOption.map (·.value) == some 42
 #guard Staging.denied output "LIMIT" {expansions := 1}
 #guard rejects (output.replace "r.try!()" "generate!(fwd)") "REFLECT"
--- 写回后缀保留到语句解析。不能让这个 ! 跳过单声明边界。
+-- 后缀宏也不能绕过单声明边界。
 #guard rejects (output.replace "let x = r.try!(); Ok(x)"
-  "r = update(r).try!(); r } fn extra = () -> i32 { 0") "单个声明"
+  "let x = r.try!(); Ok(x) } fn extra = () -> i32 { 0") "单个声明"
 
 private def columnDecl := "import std.experiments.collections.ecs;
   struct Item { price: i32 } impl Copy for Item {}
@@ -3288,6 +3307,7 @@ private def removed := dog.replace "impl Speak for Dog { fn speak = d: ref Dog -
 
 -- 同一个生成器实际运行向量的申请、写入、读取和隐式清理。L1 不需要堆。
 #guard (runSource access (limits := {heap := 1}) (heapLimit := some 0)).toOption.map (·.value) == some 42
+#guard result (access.replace "for item in fields_of(T)" "for item in fields") == some 42
 #guard result (access.replace "vec.get(items, 0)" "vec.get(items, 1)") == some 7
 #guard (checkSource access (limits := {heap := 0})).toOption.isNone
 #guard rejects (access.replace "first_field!(Point)" "first_field!(Vec(i32))") "字段不公开"
@@ -3980,7 +4000,9 @@ fn run = fail: Bool -> Result(i32, i32) {
 
 private def update := include_str "../examples/update.ac"
 #guard Aggregates.runs update 2 9 2
-#guard Aggregates.runs (update.replace "normalize(q.left, true)" "normalize(q.left, false)") 2 42 2
+-- Err 只决定控制流，mut 对字段的修改不会回滚。
+#guard Aggregates.runs (update.replace "return Err(9);" "x.write(41); return Err(9);") 2 (-2) 2
+#guard Aggregates.runs (update.replace "normalize_left(q, true)" "normalize_left(q, false)") 2 42 2
 
 -- 创建零参闭包不能运行函数体。提前求值会在 wrap(0) 遇到除零。
 #guard result "fn wrap= n: i32 -> (() -> i32) { fn () -> i32 { 42/n } } fn main= () -> i32 { let f=wrap(0); let g=wrap(1); g() }" == some 42

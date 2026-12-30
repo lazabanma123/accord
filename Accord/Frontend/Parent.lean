@@ -146,7 +146,7 @@ private partial def intact (m : Module) (bad : List (String × Nat)) (p : String
     let go := preserves m bad p
     let sub := intact m bad p
     match st with
-    | .assign t e | .bind t _ e | .bindMatch _ t _ e | .propagate _ t e => t.text != p && go e
+    | .assign t e | .bind t _ e | .bindMatch _ t _ e => t.text != p && go e
     | .unpack _ _ t => t.text != p
     | .ret _ e | .discard _ e | .write _ e => go e
     | .branch _ e a b | .attempt _ e _ a b => go e && sub a && sub b
@@ -493,12 +493,10 @@ private partial def block (c : Context) (site : Token) (outer : Debts) (names : 
     | .write x e =>
       ofExcept (inspect c ds (rhs e))
       code := code.push (.write (r x) (rhs e))
-    | .bindMatch {site := k, ..} _ _ _ | .propagate k _ _ =>
+    | .bindMatch {site := k, ..} _ _ e =>
       if !ds.isEmpty || !env.isEmpty then
         throw (k.error "PARENT: 归还前的提前退出请用 match 显式分支")
-      match st with
-      | .bindMatch _ _ _ e | .propagate _ _ e => ofExcept (inspect c ds e)
-      | _ => pure ()
+      ofExcept (inspect c ds e)
       code := code.push st
     | _ => code := code.push st
   if falls then

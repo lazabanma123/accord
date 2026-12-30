@@ -1,16 +1,22 @@
-struct Pair { left: Owned(i32), right: Owned(i32) }
-enum Update { Ok(Owned(i32)), Err(i32) }
+import std.core.result;
 
-fn normalize = (x: Owned(i32), fail: Bool) -> Update {
-    if fail { return Err(9); }
+struct Pair { left: Owned(i32), right: Owned(i32) }
+
+fn normalize = (x: mut Owned(i32), fail: Bool) -> Result((), i32) {
+    if fail {
+        let lost = x;
+        return Err(9);
+    }
     x.write(42);
-    Ok(x)
+    Ok(())
 }
 
 fn main = () -> i32 {
     let a = heap.new(17);
     let b = heap.new(25);
     let q = Pair(a, b);
-    q.left = normalize(q.left, false).try!();
-    q.left.read()
+    match normalize(q.left, true) {
+        Ok(_) => { return q.left.read(); }
+        Err(code) => { return code; }
+    }
 }

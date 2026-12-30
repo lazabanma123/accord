@@ -148,6 +148,17 @@ inductive Expr where
   | binary (op : Token) (a b : Expr)
   deriving Inhabited, Repr
 
+-- 编译器生成的交换不受源码遮蔽。普通 replace 只在没有用户声明时接管旧值。
+private def exchangeOp := "#exchange"
+
+def Expr.exchange (site dst next : Token) : Expr :=
+  .call {site with text := exchangeOp} #[.var dst,.var next]
+
+def Expr.exchange? (e : Expr) (unbound : Token → Bool) : Option (Token × Expr) := do
+  let .call k #[.var dst,rhs] := e | none
+  guard (k.text == exchangeOp || (k.text == "replace" && unbound k))
+  return (dst,rhs)
+
 def Expr.storageRequest? : Expr → Option (Expr × Expr)
   | .call k #[_,size,alignment] => if k.text == "#slice" then some (size,alignment) else none
   | .call k #[size,alignment] => if k.text == "#storage" then some (size,alignment) else none
@@ -248,7 +259,6 @@ structure MatchBinding where
 inductive Stmt where
   | unpack (ctor : Token) (names : Array Token) (src : Token)
   | cases (p src : Token) (arms : Array (Token × Option Token × Array Stmt))
-  | propagate (p dst : Token) (expr : Expr)
   | bindMatch (pat : MatchBinding) (x : Token) (ty : Option Ty) (expr : Expr)
   -- 以下交接语句只由复合值展开生成。间接拥有的后继只占一个叶位置。
   | seal (dst : Token) (storage : Option Token) (payload : Ty) (fields : List (Token × Ty))
@@ -277,14 +287,6 @@ abbrev MatchArms := Array (Token × Option Token × Array Stmt)
 def Stmt.matchOnce (p : Token) (call : Expr) (arms : MatchArms) : Array Stmt :=
   let src := {p with text := s!"#match{p.line}_{p.col}"}
   #[.bind src none call, .cases p src arms]
-
--- 默认堆和 Vec 元素共用这种形状。选择哪种分配策略仍由各自的调用方决定。
-def Stmt.directAttempt? (callee : String) (body : Array Stmt) : Option Stmt := do
-  let #[.bind dst none (.call t #[value]),.cases p src arms] := body | none
-  guard (dst.text == src.text && t.text == callee)
-  let #[(ok,some x,yes),(err,some unused,no)] := arms | none
-  guard (ok.text == "Ok" && err.text == "Err" && unused.text == "_")
-  return .attempt p value x yes no
 
 inductive Passing where
   | value | update | shared | owned | taken

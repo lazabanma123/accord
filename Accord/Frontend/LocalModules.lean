@@ -127,7 +127,6 @@ private partial def Access.block (a : Access) (outer : List String) (body : Arra
       a.block bound no
     | .loop _ cond code => a.expr bound cond; a.block bound code
     | .scope _ code => a.block bound code
-    | .propagate p _ e => a.check p "Result"; a.expr bound e
     | .discard _ e | .assign _ e | .write _ e | .ret _ e => a.expr bound e
     | .jump _ => pure ()
     | _ => throw "IMPORT: 解析阶段出现了内部交接指令"

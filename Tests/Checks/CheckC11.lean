@@ -175,6 +175,7 @@ def main (args : List String) : IO Unit := do
   if args.isEmpty then nativeCLI
   let compare := compare tool
   IO.println (if args.isEmpty then "Clang C11" else "MSVC C11")
+  failedRequests tool "examples/try-new.ac" ["-1"]
   failedRequests tool "examples/try-new-result.ac" ["-1","-2","-3"]
   failedRequests tool "examples/try-bind.ac" ["-1","-1","-1","-1"]
   failedRequests tool "examples/ecs.ac" ["-1","-1","-1","-1"]
@@ -225,7 +226,15 @@ def main (args : List String) : IO Unit := do
   compare "examples/invalid/add-overflow.ac" (.error "OVERFLOW")
   compare "examples/invalid/div-zero.ac" (.error "DIV_ZERO")
   audit (examples.map Prod.fst)
+  let update := include_str "../../examples/update.ac"
   let cases : List (String × Except String (Int × Nat)) := [
+    -- mut 归还字段，try! 只决定是否提前返回。错误路径也保留调用前已经完成的写入。
+    (update.replace "normalize_left(q, true)" "normalize_left(q, false)", .ok (42,2)),
+    (update.replace "return Err(9);" "x.write(41); return Err(9);", .ok (-2,2)),
+    -- 交换作为类型查询只检查权限，不得真的交换一次。
+    ("fn main = () -> i32 {
+        let a = 17; let T = type_of(replace(a, 25)); let c: T = 25; a + c
+      }", .ok (42,0)),
     -- 临时闭包写回后立即归还，后续语句可再次捕获同一对象。
     ("fn apply = (f: (i32 -> (i32 -> ())), x: i32, y: i32) -> () { f(x, y); }
       fn main = () -> i32 {

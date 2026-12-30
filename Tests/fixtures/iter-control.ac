@@ -1,4 +1,5 @@
 import std.collections.iter;
+import std.memory.owned;
 
 fn main = () -> i32 {
     let cursor = Iterator.range(0, 4);

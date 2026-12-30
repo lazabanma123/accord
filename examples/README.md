@@ -79,7 +79,7 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 复合数据
 
-可以对照[结构体移交](pair.ac)、[失败时归还字段](update.ac)和[捕获堆对象的回调](capture.ac)。运行 `lake exe accord --trace examples/capture.ac`，观察 `mut` 连续写回 9 和 18，退出时交回 a，最后只有一次 `F a`。运行 `lake exe accord --check examples/invalid/capture-ref.ac`，应拒绝[保存借读形参](invalid/capture-ref.ac)并报 `CAPTURE_REF`。
+可以对照[结构体移交](pair.ac)、[用 mut 归还字段并传播错误](update.ac)和[捕获堆对象的回调](capture.ac)。运行 `lake exe accord --trace examples/capture.ac`，观察 `mut` 连续写回 9 和 18，退出时交回 a，最后只有一次 `F a`。运行 `lake exe accord --check examples/invalid/capture-ref.ac`，应拒绝[保存借读形参](invalid/capture-ref.ac)并报 `CAPTURE_REF`。
 
 ## 复制与分配失败
 

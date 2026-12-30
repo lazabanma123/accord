@@ -1069,7 +1069,7 @@ private partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos
         let tail ← exitCode c t frames .returned keep
         falls := false
         pure (.seq (.block [.gather ids.toList,.push 0,.ret]) tail)
-      | .unpack t .. | .cases t .. | .propagate t .. | .bindMatch {site := t, ..} .. =>
+      | .unpack t .. | .cases t .. | .bindMatch {site := t, ..} .. =>
         throw (t.error "内部错误：复合语句尚未展开")
       | .mark x take => do
         let b ← c.lookup x
@@ -1194,12 +1194,9 @@ private partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos
           else pure none
         let (prepared,pre,rhs) ← callResult fs c expr
         c := prepared
-        let (ctx,ops) ← match rhs with
-          | .call f #[.var target, arg] =>
-            if f.text == "#exchange" || (f.text == "replace" && primitiveCall fs c f) then
-              replaceValue fs c target arg (some (t,ann))
-            else declareValue fs c t ann rhs
-          | _ => declareValue fs c t ann rhs
+        let (ctx,ops) ← match rhs.exchange? (primitiveCall fs c) with
+          | some (target,arg) => replaceValue fs c target arg (some (t,ann))
+          | none => declareValue fs c t ann rhs
         if let .var x := rhs then
           if x.text == t.text && (c.vars.find? (·.token.text == x.text)).any (·.id ≥ c.scopeStart) then
             warnings := warnings.push (t.error s!"warning SELF_MOVE: {t.text} 同名移交")

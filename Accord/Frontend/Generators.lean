@@ -89,24 +89,19 @@ private partial def lowerViewLoops (ts : Tokens) : Check Tokens := do
       i := stop
       continue
     if t.text == "for" && word ts (i+2) == "in" then
-      let op := word ts (i+3)
-      let getter ← match op with
-        | "fields_of" => pure "field_at"
-        | "methods_of" => pure "method_at"
-        | "declarations_of" => pure "decl_at"
-        | "statements_of" => pure "statement_at"
-        | "parameters_of" => pure "parameter_at"
-        | "expressions_of" => pure "expression_at"
-        | _ => throw (t.error "REFLECT: 未知反射视图")
-      let mut j := i+4
-      while j < ts.size && word ts j != "{" do j := j+1
-      if j == ts.size || !Parse.isName (word ts (i+1)) then throw (t.error "REFLECT: 缺少循环体或绑定名")
+      let mut j := i+3
+      while j < ts.size && !["{",";","}"].contains (word ts j) do
+        if word ts j == "(" then j ← after ts j
+        else j := j+1
+      let name := ts[i+1]!
+      unless Parse.isName name.text && j > i+3 && word ts j == "{" do
+        throw (t.error "REFLECT: for 需要绑定名、视图和循环体")
       let stop ← after ts j
-      let name := word ts (i+1)
+      -- 只求值一次。由普通方法解析按接收者类型选择 view_at，保留调用与循环的执行预算。
       let code ← emit t "{ let view = "
-      let test ← emit t ("; let index: usize = 0; while index < view.len { let element = " ++ getter ++ "(view, index); index = index + 1;")
+      let test ← emit t "; let index: usize = 0; while index < view.len { let element = (view).view_at(index); index = index + 1;"
       let rename := fun (x : Token) => if ["view","index"].contains x.text then
-        {x with text := s!"__#{x.text}{t.line}_{t.col}"} else if x.text == "element" then {x with text := name} else x
+        {x with text := s!"__#{x.text}{t.line}_{t.col}"} else if x.text == "element" then name else x
       out := out ++ code.map rename ++ ts.extract (i+3) j ++ test.map rename
       out := out ++ (← lowerViewLoops (ts.extract (j+1) (stop-1))) ++ (← emit t "} }")
       i := stop

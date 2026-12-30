@@ -120,21 +120,59 @@ private def allocation? (ctx : Context) (env : Env) (site : Token) (xs : Array (
   -- 唯一的静态参数是已解析的载荷类型，不能被调用点的同名值遮蔽。
   return some (← specialize ctx [] site f args)
 
--- Move 结构与枚举在槽内只存一个 Owned。标量、Copy 和已有 Owned 仍直接存入。
-private def boxedElement (m : Module) (ty : Ty) : Bool :=
-  match ty with
-  | .named n | .applied n _ => concrete m n && !Interfaces.satisfies m "Copy" ty
-  | _ => false
+-- 容器模板显式提供元素类型。步长、对齐、上限及准备元素必须选用同一种表示。
+private structure ElementSlot where
+  ty : Ty
+  boxed : Bool
+  layout : CellLayout
 
--- 仅在标准库模板中选择 element.try_new 的表示。直接存储时消去失败臂，
--- 复合载荷则沿用 heap.try_new 的两条清理路径。
-private def prepareElement (m : Module) (job : Job) (body : Array Stmt) : Array Stmt := Id.run do
+private def elementSlot (m : Module) (job : Job) (t : Token) (arg : Expr) : Gen ElementSlot := do
+  let ty ← resolve m [] t (← ofExcept (TypeFlow.term m job.types t arg))
+  -- 只封装复合 Move 值。标量、Copy 和已有 Owned 均直接存入槽内。
+  let boxed := match ty with
+    | .named n | .applied n _ => concrete m n && !Interfaces.satisfies m "Copy" ty
+    | _ => false
+  let layout ← ofExcept (elementLayout m t (if boxed then Ty.cell ty else ty))
+  if layout.size == 0 then throw (t.error "LAYOUT: 空载荷")
+  return ⟨ty,boxed,layout⟩
+
+-- 只有标准库自己的模板能提出这些请求。类型实参在这里消去，不进入运行期。
+private def elementCall (m : Module) (job : Job) (t : Token) (args : Array Expr) :
+    Gen (Expr × Ty) := do
+  let some arg := args[0]? | throw (t.error "ARITY: 缺少元素类型")
+  let slot ← elementSlot m job t arg
+  let l := slot.layout
+  let op := {t with text := "#" ++ t.text}
+  match t.text, args.extract 1 args.size with
+  | "element_stride", #[] =>
+    -- 步长可能只是一个指针的宽度。待数据类型具化后再核对其指向的实际载荷，
+    -- 即使没有插入任何元素也不能略去。Expand 消去此检查，不生成运行期代码。
+    if slot.boxed then
+      let site := job.f.instantiatedAt.getD t
+      let check := Stmt.bind {site with text := "#element_layout"} (some slot.ty) .unit
+      modify fun s => {s with queries := s.queries.push check}
+    return (.num t l.size,.integer .usize)
+  | "element_alignment", #[] => return (.num t l.alignment,.integer .usize)
+  | "element_limit", #[] => return (.num t ((m.target.range .usize).hi / l.size),.integer .usize)
+  | "element_swap_last", #[b,i] => return (.call op #[b,i,.num t l.size,.num t l.alignment],.unit)
+  | "element_get", #[b,i] => return (.call op #[b,i],slot.ty)
+  | "element_take", #[b] => return (.call op #[b],slot.ty)
+  | "element_append", #[b,x] | "element_relocate", #[b,x] => return (.call op #[b,x],.unit)
+  | "element_set", #[b,i,x] => return (.call op #[b,i,x],.unit)
+  | _, _ => throw (t.error s!"TYPE: 无效的内部元素操作 {t.text}")
+
+-- 这里仅处理 matchOnce 生成的一次求值。直接存储时消去失败臂，
+-- 封箱时沿用普通分配的成功移交与失败清理。
+private def prepareElement (m : Module) (job : Job) (body : Array Stmt) : Gen (Array Stmt) := do
   unless job.f.library == some "collections.vec" do return body
-  let some (.attempt p value x yes no) := Stmt.directAttempt? "element.try_new" body
-    | return body
-  let some a := job.types.lookup "T" | return body
-  if boxedElement m a then return #[.attempt p value x yes no]
-  return #[.bind x (some a) value] ++ yes
+  let #[.bind dst none (.call t #[arg,value]),.cases p src arms] := body | return body
+  unless dst.text == src.text && t.text == "element_prepare" do return body
+  let #[(ok,some x,yes),(err,some unused,no)] := arms | throw (p.error "MATCH: 无效的元素准备分支")
+  unless ok.text == "Ok" && err.text == "Err" && unused.text == "_" do
+    throw (p.error "MATCH: 准备元素需要 Ok 与 Err(_) 分支")
+  let slot ← elementSlot m job t arg
+  if slot.boxed then return #[.attempt p value x yes no]
+  return #[.bind x (some slot.ty) value] ++ yes
 
 private def fieldType (m : Module) (owner : Ty) (key : Token) : Gen Ty := do
   if let .overflow k := owner then
@@ -199,18 +237,8 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
           return ← rewrite ctx job env call expected
       else if x != "heap" && !ctx.m.interfaces.any (·.name.text == x) then
         checkAssociatedSpelling ctx t
-    -- 这些内部调用只由 std.collections.vec 模板产生。元素布局来自本次特化的 T。
     if job.f.library == some "collections.vec" && t.text.startsWith "element_" then
-      let some a := job.types.lookup "T" | throw (t.error "TYPE: 缺少元素类型")
-      let stored := if boxedElement ctx.m a then Ty.cell a else a
-      let l ← ofExcept (elementLayout ctx.m t stored)
-      if t.text == "element_stride" then return (.num t l.size,.integer .usize)
-      if t.text == "element_alignment" then return (.num t l.alignment,.integer .usize)
-      if t.text == "element_limit" then
-        return (.num t ((ctx.m.target.range .usize).hi / l.size),.integer .usize)
-      if t.text == "element_swap_last" then
-        return (.call {t with text := "#element_swap_last"} (args ++ #[.num t l.size,.num t l.alignment]),.unit)
-      return (.call {t with text := "#" ++ t.text} args,a)
+      return ← elementCall ctx.m job t args
     if !t.postfixCall && t.text == "array_len" then
       if let #[.var x] := args then
         if let some n := (env.lookup x.text).bind (·.length) then return (.num t n,defaultTy)
@@ -290,6 +318,9 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
       return (call,if op.any Binary.comparison then .bool else (xs[0]?.map Prod.snd).getD defaultTy)
     if let some d := ctx.m.enums.find? (fun d => d.variants.any (·.1.text == n)) then
       return (call,.named d.name.text)
+    -- 交换表达式交回目标的旧值，供后续 type_of 和泛型调用使用。
+    if let some (dst,_) := call.exchange? (fun k => !concrete ctx.m k.text) then
+      if let some v := env.lookup dst.text then return (call,v.ty)
     return (call,(Data.inferConstructor? ctx.m t (xs.map Prod.snd)).getD (.named n))
 
 private def layout? (m : Module) (e : Expr) : Check (Option (Token × Ty × Expr)) := do
@@ -308,7 +339,7 @@ private partial def changes (ctx : Context) (body : Array Stmt) : List String :=
   let mut ns := []
   for s in body do
     match s with
-    | .assign x e | .propagate _ x e => ns := x.text :: writes ctx e ++ ns
+    | .assign x e => ns := x.text :: writes ctx e ++ ns
     | .bind _ _ e | .bindMatch _ _ _ e | .discard _ e | .write _ e | .ret _ e => ns := writes ctx e ++ ns
     | .scope _ b => ns := changes ctx b ++ ns
     | .loop _ e b => ns := writes ctx e ++ changes ctx b ++ ns
@@ -413,8 +444,7 @@ private partial def block (ctx : Context) (initial : Job) (d : Demand) (path : L
         out := out.push (.discard x (← go call).1)
       else out := out.push (.write x (← go e).1)
     | .discard p e => out := out.push (.discard p (← go e).1)
-    | .propagate p x e => out := out.push (.propagate p x (← go e).1)
-    | .scope p b => out := out.push (.scope p (← sub 0 env (prepareElement ctx.m job b)))
+    | .scope p b => out := out.push (.scope p (← sub 0 env (← prepareElement ctx.m job b)))
     | .branch p e a b =>
       let child := forget env (writes ctx e)
       out := out.push (.branch p (← go e).1 (← sub 0 child a) (← sub 1 child b))
@@ -456,12 +486,6 @@ private def process (ctx : Context) (job : Job) : Gen Func := do
   let mut init := #[]
   for (x,a) in f.params do env := (x.text,⟨a,none,none⟩) :: env
   if let some original := job.original then
-    -- 等数据类型具化后再核对装箱布局，连只构造空向量的程序也必须通过。
-    if f.library == some "collections.vec" && original.name.text == "Vec.try_new" then
-      if let some a := job.types.lookup "T" then
-        if boxedElement ctx.m a then
-          let site := f.instantiatedAt.getD f.name
-          init := init.push (.bind {site with text := "#element_layout"} (some a) .unit)
     for (x,t) in original.params do
       if let some n := job.values.lookup x.text then
         let a ← resolve ctx.m job.types x t

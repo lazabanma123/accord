@@ -649,7 +649,7 @@ private def replace (m : Module) (ms : Modes) (env : Env) (t : Token) (e : Expr)
         -- 先整体换入新值，再让旧值进入单独的清理作用域。
         let old ← layout m t v.ty
         for (a,_) in v.leaves, (b,_) in src.leaves, (tmp,ty) in old.leaves do
-          emit (.bind tmp (some ty) (.call {t with text := "#exchange"} #[.var a,.var b]))
+          emit (.bind tmp (some ty) (.exchange t a b))
         discardValue m t old
       return
   let x ← place env t
@@ -722,39 +722,6 @@ private def variantIndices (m : Module) (p : Token) (n keep stop : String) : Gen
   let some j := d.variants.findIdx? (·.1.text == stop) | throw (p.error s!"RESULT: 缺少 {stop}")
   unless i != j && d.variants.size == 2 do throw (p.error "RESULT: 需要两个不同的变体")
   return (i,j)
-
--- 具体 Result 约定：成功载荷是新值，失败载荷为错误码或 (错误码, 归还值)。
--- 写回发生在传播之前。消费输入却不提供归还值的接口只能由用户显式 match。
-private def propagate (m : Module) (ms : Modes) (env : Env) (p dst : Token) (e : Expr) :
-    Gen Unit := do
-  let .call name _ := e | throw (p.error "RESULT: 需要返回枚举的调用")
-  let some f := function? m name.text | throw (name.error "RESULT: 需要已知目标")
-  let .named n := f.result | throw (p.error "RESULT: 需要 Ok / Err")
-  let (i,j) ← variantIndices m p n "Ok" "Err"
-  let target ← place env dst
-  let (v,args) ← receive m ms env p e f.result (some target) [target]
-  let .choice _ tag arms := v | throw (p.error "RESULT: 需要枚举")
-  let .leaf ok .ownedI32 := arms[i]! | throw (p.error "RESULT: 需要 Owned(i32) 成功载荷")
-  let xs := v.owners
-  let yes := #[Stmt.ports xs true, .assign target (.var ok)]
-  let no ← isolate do
-    emit (.ports xs true)
-    let err ← match arms[j]! with
-      | .product _ #[(_, .leaf code (.integer .i32)), (_, .leaf value .ownedI32)] => do
-        emit (.assign target (.var value))
-        pure code
-      | .leaf code (.integer .i32) => do
-        for a in args, mode in (ms.lookup name.text).getD [] do
-          if let .var x := a then
-            if x.text == target.text && mode == .taken then
-              throw (p.error "BALANCE: Err 未归还已移出的字段，请先整体解构")
-        pure code
-      | _ => throw (p.error "RESULT: 需要错误码或错误码与归还值")
-    if compound m (← get).result then
-      finish m ms env p (.call {p with text := "Err"} #[.var err])
-    else finish m ms env p (.var err)
-  emit (.ports xs false)
-  emit (.branch p (.binary {p with text := "=="} (.var tag) (.num p i)) yes no)
 
 -- let 的成功路径继续使用原来的词法作用域。只给提前返回的一臂建立局部环境。
 private def bindMatch (m : Module) (ms : Modes) (env : Env) (pat : MatchBinding) (x : Token)
@@ -859,7 +826,6 @@ private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array 
     | .bindMatch p x ann rhs => env ← bindMatch m ms env p x ann rhs
     | .unpack ctor names src => env ← unpack m env ctor src names
     | .assign x e => replace m ms env x e
-    | .propagate p dst e => propagate m ms env p dst e
     | .write x e => emit (.write (← place env x) (← rewrite m ms env e))
     | .discard t e =>
       if let .call k _ := e then

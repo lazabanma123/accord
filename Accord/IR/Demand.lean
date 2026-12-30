@@ -56,7 +56,7 @@ partial def scan (needs : Needs) (body : Array Stmt) (path : List Nat := [])
     | .bindMatch _ x _ e =>
       -- 成功载荷由运行期控制流产生，不能把它当作普通静态绑定求值。
       s := (if all then s else s.hide x).merge {sites := visit e}
-    | .assign _ e | .ret _ e | .discard _ e | .write _ e | .propagate _ _ e => s := add e
+    | .assign _ e | .ret _ e | .discard _ e | .write _ e => s := add e
     | .scope _ b => s := s.merge (sub 0 b)
     | .branch _ e a b => s := ((add e).merge (sub 0 a)).merge (sub 1 b)
     | .loop _ e b => s := (add e).merge (sub 0 b)

@@ -32,3 +32,11 @@ interface Compiler {
     fn same_name: Identifier -> Identifier -> Bool;
     fn reflect_error: () -> SyntaxValue;
 }
+
+// for 使用普通固有方法，字段与接口方法的视图共用这一调用形式。
+impl Fields {
+    fn view_at = (view: Fields, index: usize) -> Field { field_at(view, index) }
+}
+impl Methods {
+    fn view_at = (view: Methods, index: usize) -> Method { method_at(view, index) }
+}

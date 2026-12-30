@@ -367,7 +367,6 @@ private partial def block (ctx : Context) (outer : Env) (body : Array Stmt)
     | .discard p e => out := out.push (.discard p (← expr e))
     | .assign x e => out := out.push (.assign (← name x) (← expr e))
     | .write x e => out := out.push (.write (← name x) (← expr e))
-    | .propagate p x e => out := out.push (.propagate p (← name x) (← expr e))
     | .jump _ => out := out.push stmt
     | _ => throw "MODULE: 模块绑定必须先于资源交接展开"
   return out

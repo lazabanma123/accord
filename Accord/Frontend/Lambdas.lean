@@ -45,7 +45,7 @@ private partial def captureBlock (calls : Signatures) (entry : List String) (bod
     | .unpack _ xs src =>
       noteCapture bound src
       for x in xs do bound := x.text :: bound
-    | .assign x e | .write x e | .propagate _ x e =>
+    | .assign x e | .write x e =>
       noteCapture bound x true
       captureExpr calls bound e
     | .ret _ e | .discard _ e => captureExpr calls bound e

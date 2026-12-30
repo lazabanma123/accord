@@ -113,22 +113,11 @@ def prec : String → Nat
   | "*" | "/" | "%" => 8
   | _ => 0
 
--- 写回需要在失败路径归还已移出的字段。普通绑定和语句由 L2 模板处理。
-private def writebackSuffix : Parser Bool := do
-  unless (← peek).text == "." && (← peek 1).text == "try" && (← peek 2).text == "!" do
-    return false
-  expect "."
-  expect "try"
-  expect "!"
-  expect "("
-  expect ")"
-  return true
-
 -- 源码标识符不含点，路径保留起点位置。最后一段 read() 和 write() 是访问操作。
 def path (x : Token) : Parser Token := do
   let mut t := x
   while (← peek).text == "." do
-    if (← peek 1).text == "write" || (← peek 2).text == "!" ||
+    if ((← peek 1).text == "write" && (← peek 2).text == "(") || (← peek 2).text == "!" ||
        ((← peek 1).text == "read" && (← peek 2).text == "(" && (← peek 3).text == ")") then break
     expect "."
     let k ← name
@@ -280,13 +269,8 @@ mutual
     if t.text == "heap" && !heapCall then
       expect "heap"
       expect "."
-      if (← peek).text == "copy" then
-        throw ((← peek).error "COPY: 堆深拷贝请改用 heap.clone")
-      if ← accept "clone" then
-        expect "("
-        let x ← name
-        expect ")"
-        return .alloc t (.read x)
+      if ["copy","clone"].contains (← peek).text then
+        throw ((← peek).error "COPY: heap.copy 和 heap.clone 已移除，请使用 clone(x) 或 heap.new(x.read())")
       expect "new"
       expect "("
       let e ← expr
@@ -387,8 +371,9 @@ mutual
     let saved ← get
     let x ← path (← name)
     if ← accept "=" then
-      let rhs ← expr
-      if ← writebackSuffix then return some (.propagate p x rhs)
+      let (rhs,pat) ← bindingValue
+      if let some pat := pat then
+        throw (pat.site.error "RESULT: 赋值不支持提前返回，请用 mut 参数、let 绑定或显式 match")
       return some (.assign x rhs)
     if (← peek).text == "." && (← peek 1).text == "write" then
       expect "."
@@ -456,9 +441,7 @@ mutual
     let call ← expr
     let arms ← matchArms nested
     if let .var src := call then return .cases p src arms
-    let body := Stmt.matchOnce p call arms
-    -- 直接匹配 heap.try_new 仍可在未导入 Result 时使用。
-    return (Stmt.directAttempt? "heap.try_new" body).getD (.scope p body)
+    return .scope p (Stmt.matchOnce p call arms)
 
   partial def block : Parser (Array Stmt) := do
     expect "{"
@@ -536,9 +519,10 @@ private def attachments : Parser (List (Token × Token) × List Clause) := do
       continue
     if ← accept "implements" then
       expect "("
-      let i ← name
+      let param ← name
       expect ","
-      cs := cs.push (i,← name)
+      let iface ← name
+      cs := cs.push (iface,param)
       expect ")"
     else if k.text == "precondition" || k.text == "postcondition" then
       let _ ← next
@@ -611,7 +595,6 @@ def recordDef : Parser RecordDef := do
   let mut fields := #[]
   while !(← accept "}") do
     let field ← param
-    if field.1.text == "write" then throw (field.1.error "当前解释器保留 write 作为堆写入方法")
     fields := fields.push field
     if !(← accept ",") then
       expect "}"

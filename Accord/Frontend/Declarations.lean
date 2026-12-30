@@ -54,7 +54,7 @@ private partial def directSites (targets : Names) (body : Array Stmt) (init : Si
       sites ← expressionSites names sites e
       names := names.erase x.text
     | .unpack _ xs _ => for x in xs do names := names.erase x.text
-    | .assign _ e | .write _ e | .ret _ e | .discard _ e | .propagate _ _ e =>
+    | .assign _ e | .write _ e | .ret _ e | .discard _ e =>
       sites ← expressionSites names sites e
     | .scope _ b => sites ← directSites names b sites
     | .branch _ e a b =>

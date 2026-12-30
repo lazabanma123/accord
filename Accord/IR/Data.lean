@@ -449,7 +449,6 @@ private partial def block (m : Module) (ret : Ty) (start : Env) (body : Array St
     | .loop p e b => out := out.push (.loop p (← expression m env e none).1 (← sub env b))
     | .discard p e => out := out.push (.discard p (← expression m env e none).1)
     | .write p e => out := out.push (.write p (← expression m env e none).1)
-    | .propagate p x e => out := out.push (.propagate p x (← expression m env e none).1)
     | _ => out := out.push stmt
     let temps := (← get).temporaries
     unless temps.isEmpty do

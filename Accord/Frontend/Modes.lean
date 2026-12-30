@@ -55,9 +55,9 @@ private partial def callsIn (s : Scan) (e : Expr) (targets : List String := []) 
       if let [.var backing, _, _] := args.toList then out := mark out backing false
     else if t.text == "init_buffer" then
       if let [.var block, _] := args.toList then out := mark out block true
-    else if t.text == "replace" || t.text == "#exchange" then
-      if let [.var x, rhs] := args.toList then
-        out := transfer (mark out x false) rhs
+    else if let some (x,rhs) := e.exchange? (fun _ => true) then
+      -- 前面的 locals 与 calls 已排除同名的局部值、构造器和函数。
+      out := transfer (mark out x false) rhs
     return out
   | _ => return s
 
@@ -82,7 +82,7 @@ private partial def block (start : Scan) (stmts : Array Stmt) : Scan := Id.run d
     | .mark x true => s := mark s x true
     | .ports xs false =>
       for x in xs do s := mark s x true
-    | .gather .. | .jump _ | .unpack .. | .cases .. | .mark .. | .ports .. | .inactive .. | .vacant .. | .propagate .. => pure ()
+    | .gather .. | .jump _ | .unpack .. | .cases .. | .mark .. | .ports .. | .inactive .. | .vacant .. => pure ()
     | .scope p body => if p.text != "#type_of" then s := block s body
     | .branch _ test a b => s := block (block (callsIn s test) a) b
     | .loop _ test body => s := block (callsIn s test) body

@@ -239,6 +239,8 @@ derive!(Eq, Point);
 | `methods_of(T)` | 已匹配接口的只读方法视图。用 `for f in methods_of(T)` 取得 `name`、`owner`、`signature`、`result` 和 `unary`。 |
 | `implements(T, I)` | 当前具体类型是否已有满足条件的实现。返回 Bool。 |
 
+`for` 按视图类型选择读取方法，在进入循环时只求值一次。可以写 `let fields = fields_of(T);` 再写 `for f in fields { ... }`。字段、方法、声明、参数、语句和表达式视图都支持这种写法，生成的 L1 代码不保留遍历方法。
+
 视图有 `len`，用 `field_at(view, i)` 或 `method_at(view, i)` 访问，下标越界中止展开。模块变换还可遍历下文的声明视图。导入 `std.collections.vec` 后可在生成器中使用 `Vec(Field)`。只读句柄不能手工构造或传给 L1。声明生成物可以调用[预置传播模板](../../stdlib/core/propagation.ac)，沿用本次 L2 剩余的展开次数和词元预算。生成物不能再触发用户模板或声明生成器。
 
 [静态方法复用](../../examples/oop.ac)通过 `import std.lang.oop;` 同时获得反射能力。先提供 `Dog` 的 `base: Animal` 字段，再写 `inherit!(Dog, base, Age);`。已有的接口实现优先，其余方法通过该字段转发。当前仅支持单接收者、非函数返回值的静态转发。`greet(d)` 是普通函数调用，函数内的 `x.speak()` 和 `x.age()` 是[接口方法调用](#方法调用)。见[派生示例](../../examples/derive.ac)和[方法转发模板](../../stdlib/lang/oop.ac)。
@@ -464,7 +466,7 @@ impl Copy for Edge {}
 
 按声明顺序构造，如 `let u = NodeId(20, 1);`。可写 `Edge(u, u)`，随后仍可读 `u.index`。检查器核对每个嵌套字段，拒绝借 Copy 复制堆所有权、未标记结构或按值递归。没有声明 Copy 的普通值结构在局部绑定时仍然移交。资源字段可用于 Move 结构，函数字段暂不支持。原型保留 `write` 用作堆写入方法。纯值结构按值传入时同样由 `Copy` 决定是否保留原绑定。
 
-`Owned(T)` 表示对一个间接存储的 T 的唯一所有权。分配入口决定存储来源。旧源码中的 `Heap` 类型构造器已更名为 `Owned`，`heap.new`、`heap.try_new` 和 `heap.clone` 保持原名。公开 API 摘要也使用新拼写，迁移时需要重新导出。
+`Owned(T)` 表示对一个间接存储的 T 的唯一所有权。分配入口决定存储来源。旧源码中的 `Heap` 类型构造器已更名为 `Owned`，分配用 `heap.new` 或 `heap.try_new`，复制用 `clone`。公开 API 摘要也使用新拼写，迁移时需要重新导出。
 
 `let a = heap.new(7);` 创建 `Owned(i32)`，通过 `a.read()` 和 `a.write(expr);` 访问。`let b = a;` 移交堆对象。内层顺序块可改写外层对象的内容，也可以把新对象写回原绑定。
 
@@ -655,7 +657,16 @@ let x = match source {
 
 若成功类型是 `()`，可将带 `.try!()` 的调用单独写成一条语句。例如[格式化](format.md)中的 `display(n, bytes).try!();` 在写入成功后继续执行，失败时返回 `Err(e)`。成功值为整数等其他类型时仍须绑定。传播写在语句末尾，嵌套表达式要先提取为局部绑定。
 
-[写回后传播](../../examples/update.ac)仍由编译器单独处理，使用 `q.left = normalize(q.left, true).try!();`。右侧限定为直接调用，要求成功载荷为 `Owned(i32)`。接管旧值时，失败载荷用结构体按顺序装入 i32 错误码和归还的堆对象，先写回再从当前函数返回错误码。旧值没有移出时允许只返回错误码。当前以返回 i32 的调用者验收。
+[更新字段](../../examples/update.ac)时，函数用 `mut` 归还字段，返回的 `Result` 只报告操作结果。调用者可以继续使用该字段。
+
+```accord
+fn normalize_left = (q: mut Pair, fail: Bool) -> Result(i32, i32) {
+    normalize(q.left, fail).try!();
+    Ok(q.left.read())
+}
+```
+
+`normalize` 的每个返回出口都要交还 `x: mut Owned(i32)`。返回 `Err` 前已经完成的写入仍然有效。旧写法 `q.left = normalize(q.left, fail).try!();` 会报 `RESULT`。若要用新值替换字段，先用 `let` 取得成功值，再赋值。若调用会接管旧字段，必须自行确保两条路径的所有权都完整。
 
 #### 捕获与归还
 
@@ -740,23 +751,23 @@ fn main = () -> i32 {
 
 | 写法 | 运行行为 |
 | --- | --- |
-| `a.write(35);` | 写入现有对象，保留原槽。 |
+| `a.write(35);` | 写入现有对象，保留原槽。`a.write` 和 `a.read` 不带括号时可以是字段。 |
 | `a = heap.new(35);` | 先创建 `#new`，把旧对象移给 `#old`，写回 a 后立即清理 `#old`。 |
 | `a = b;` | 按类型复制值或移交 b。目标 a 必须仍然可用且类型相符。 |
 | `let b = replace(a, clone(a));` | 克隆一次，把原对象交给 b，再把副本移给 a。两个对象分别清理。 |
 
-当前只在 `let b = replace(a, expr);` 形式下展开标准库写回，用户定义的同名函数、构造器或局部名字优先。独占对象的 `replace(a, a)` 无法同时交还两个所有者，报 `MOVED`。跨调用的写回遵循[直接调用规则](#直接调用与自动归还)。
+`let b = replace(a, expr);` 在同一条语句内换入新值，并把旧值交给 b。若先写 `let b = a;` 移走独占对象，下一条语句就不能再给失效的 a 赋值。用户定义的同名函数、构造器或局部名字优先。独占对象的 `replace(a, a)` 无法同时交还两个所有者，报 `MOVED`。跨调用的写回遵循[直接调用规则](#直接调用与自动归还)。
 
 [自赋值样例](../../examples/self-move.ac)中，合法的同层 `let a = a;` 移交和 `a = a;` 分别产生 `SELF_MOVE` 和 `SELF_ASSIGN` 警告。检查与运行时警告写入标准错误，允许继续执行。[遮蔽反例](../../examples/invalid/shadow-moved.ac)则在检查时报告访问、声明和移交三处位置。
 
 ### 隐式复制与显式克隆
 
-[示例](../../examples/clone.ac)先隐式复制整数，再克隆堆对象。`Copy` 只用于结构体声明。显式克隆可用于绑定、赋值和 `replace` 的新值，参数为已有局部名字。
+[示例](../../examples/clone.ac)先隐式复制整数，再克隆堆对象。用 `impl Copy for T {}` 声明结构体可隐式复制。显式克隆可用于绑定、赋值和 `replace` 的新值，参数为已有局部名字。
 
 - `let y = x;` 对基本值和实现了 `Copy` 的结构体隐式复制，其余结构体和堆对象默认移交。
 - `let y = clone(x);` 对普通值和当前支持的纯值结构保留源值，即使结构体没有声明 Copy。这个操作不产生堆分配，也不会给公开契约增加 Alloc。
-- `let b = clone(a);` 和 `let b = heap.clone(a);` 深拷贝标量或扁平 Copy 载荷的 `Owned(T)`。读出 a 的内容并在默认堆上创建独立对象，两个对象分别清理。结构体和枚举的整体克隆沿字段递归。`Owned` 叶子各自分配。`Strong` 不能用 `clone` 复制，增持时显式调用 `rc.share`。
-- 小写 `copy` 可用作普通标识符。浅复制写成 `let b = a;`，明确要保留原值时可用 `let b = clone(a);`。默认堆上的深拷贝写成 `heap.clone(a)`。
+- `let b = clone(a);` 深拷贝标量或扁平 Copy 载荷的 `Owned(T)`。读出 a 的内容并在默认堆上创建独立对象，两个对象分别清理。结构体和枚举的整体克隆沿字段递归。`Owned` 叶子各自分配。`Strong` 不能用 `clone` 复制，增持时显式调用 `rc.share`。
+- 小写 `copy` 可用作普通标识符。浅复制写成 `let b = a;`，明确要保留原值时可用 `let b = clone(a);`。旧的 `heap.clone(a)` 已移除。若载荷支持独立读出，也可显式写 `heap.new(a.read())`。
 
 ## 分配失败
 
@@ -768,7 +779,7 @@ lake env lean --run Main.lean --heap-limit 0 examples/try-new.ac
 lake env lean --run Main.lean --heap-limit 0 examples/move.ac
 ```
 
-上述命令依次输出 42、-1、OOM。参数限制所有活跃调用帧合计可同时持有的对象数，释放后归还配额，移交不改变配额。省略时不限。此处模拟资源耗尽，不拦截宿主进程的实际内存故障。按 `Ok(x)`、`Err(_)` 两臂顺序直接匹配 `heap.try_new` 时仍可省略导入。绑定结果或读取错误值时需要导入 `std.memory.owned`，也可以通过 `std.memory.arena` 间接导入。自定义枚举另有专用的赋值传播写法。可以在两臂内构造 std.core.result 的通用 `Result`。通过接口选择分配器见[分配与初始化](#分配与初始化)。
+上述命令依次输出 42、-1、OOM。参数限制所有活跃调用帧合计可同时持有的对象数，释放后归还配额，移交不改变配额。省略时不限。此处模拟资源耗尽，不拦截宿主进程的实际内存故障。`heap.try_new` 需要 `import std.memory.owned;`，也可以通过 `std.memory.arena` 间接导入。直接匹配、先绑定、忽略错误值或交换匹配臂的顺序都沿用同一个 `Result` 接口。通过接口选择分配器见[分配与初始化](#分配与初始化)。
 
 ## 进程与字节 I/O
 
@@ -962,7 +973,7 @@ fn keep = x: T -> T positive_copy!(T, x) { x }
 fn main = () -> i32 { keep(42) }
 ```
 
-`Constraint` 生成一项，`Constraints` 生成至少一项。可以组合已有的宏，也可以在 `quote` 里直接写 `implements(I, T)`、`precondition(P)` 和 `postcondition(P)`，多条原始条件用分号分隔。宏只交付约束，不能插入声明或改写函数体。原始约束 `implements(I, T)` 先写接口，类型函数中的布尔查询 `implements(T, I)` 先写类型。约束模板里的 `Interface`、`Type`、`Identifier` 各接收一个名字，`Expr` 接收表达式。语法展开和嵌套调用沿用模板预算。
+`Constraint` 生成一项，`Constraints` 生成至少一项。可以组合已有的宏，也可以在 `quote` 里直接写 `implements(T, I)`、`precondition(P)` 和 `postcondition(P)`，多条原始条件用分号分隔。宏只交付约束，不能插入声明或改写函数体。原始约束与类型函数中的布尔查询都先写类型，再写接口。标准库宏仍写 `restrict!(Copy, T)`，展开为 `implements(T, Copy)`。约束模板里的 `Interface`、`Type`、`Identifier` 各接收一个名字，`Expr` 接收表达式。语法展开和嵌套调用沿用模板预算。
 
 类型选择仍有歧义时，作者可以在函数签名显式声明 `T: Type`，由调用者传入类型。对照[可推导的类型](../../examples/type-flow.ac)和[有歧义的调用](../../examples/invalid/ambiguous-type.ac)。公开摘要按实例记录接口、入口条件和出口保证。
 

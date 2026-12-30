@@ -113,7 +113,7 @@ private def prelude : Except String (Array Rule) := do
 
 def hasInvocation (ts : Tokens) : Bool := ts.any (·.text == "!")
 
--- 最终生成物必须检查声明数量。写回仍含 !，此时也要检查。
+-- 最终生成物必须检查声明数量。
 def validateClosed (site : Token) (kind : String) (ts : Tokens) : Except String Unit := do
   let eof := {site with text := "<eof>"}
   let tokens := ts.push eof
@@ -246,17 +246,6 @@ def receiverStart (src : Tokens) (dot : Nat) : Except String Nat := do
     pos := pos-1
   return pos
 
--- 旧式写回的失败载荷可能还携带被移出的值，不能用普通的提前返回取代。
--- 只保留完整的「路径 = 接收者.try!();」，包括嵌套字段，排除 let 和带类型的 let。
-private def writeback (src : Tokens) (i : Nat) : Bool := Id.run do
-  if i < 3 || word src i != "try" || word src (i-1) != "." ||
-      !emptyInvocation src i || word src (i+4) != ";" then return false
-  let .ok start := receiverStart src (i-1) | return false
-  if start < 3 || word src (start-1) != "=" then return false
-  let mut pos := start-2
-  while pos ≥ 2 && word src (pos-1) == "." do pos := pos-2
-  return pos > 0 && isName (word src pos) && ["{","}",";"].contains (word src (pos-1))
-
 -- 连续的顶层 Decls -> Decls 调用共享一个后缀。按书写顺序把前一份输出传给下一项。
 -- 已收集的模板定义和调用点之前的声明不在输入中，末尾保留原文件的 EOF。
 private def expandSuffix (rules : Array Rule) (src : Tokens) (start count remaining limit : Nat) :
@@ -303,7 +292,7 @@ private def expandRules (src : Tokens) (limits : Limits) (rules : Array Rule)
         throw (t.error "MACRO: 展开调用需要 !")
       i := i+1
       continue
-    if writeback src i || deferred.contains t.text then
+    if deferred.contains t.text then
       i := i+1
       continue
     let r ← match rules.find? (·.name.text == t.text) with
