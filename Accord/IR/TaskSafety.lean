@@ -35,19 +35,31 @@ structure Table where
   rows : List (String × State) := []
   deriving BEq, Inhabited
 
-def Table.entry (t : Table) (n : String) : State :=
-  if t.consumers.contains n then [⟨1,.hidden,true⟩] else []
+def Table.entry (t : Table) (n : String) (ms : List Passing) : State :=
+  if t.consumers.contains n then
+    (List.range ms.length).filterMap fun i =>
+      match ms[i]? with
+      | some Passing.taken => some ⟨i+1,.hidden,true⟩
+      | _ => none
+  else []
 
 def Table.result (t : Table) (n : String) : State := (t.rows.lookup n).getD []
 
-def consume (table : Table) (n : String) (args : Args) : Option Nat :=
-  match args with
-  | [(.taken,x)] => if table.consumers.contains n then some x else none
+def taken (args : Args) := args.filterMap fun
+  | (.taken,x) => some x
   | _ => none
+
+def consume (table : Table) (n : String) (args : Args) : List Nat :=
+  if table.consumers.contains n then taken args else []
 
 def receivers (args : Args) (target : Option Nat) (fields : Fields) : List Nat :=
   (args.filterMap fun (m,x) => if m.heap && m.exclusive then some x else none) ++
     ResultPorts.targets target fields
+
+-- 传入后已消费的名字只有在结果重新绑定时才能容纳句柄。
+def returned (args : Args) (target : Option Nat) (fields : Fields) : List Nat :=
+  (receivers args target fields).filter fun x =>
+    !(taken args).contains x || (ResultPorts.targets target fields).contains x
 
 def Loan.all (l : Loan) (pred : Nat → Bool) :=
   match l with
@@ -63,14 +75,14 @@ def Link.exportable (ms : List Passing) (e : Link) :=
   Lower.canExport ms e.handle && match e.loan with
   | .none => true
   | .input x => !Lower.canWrite ms x
-  | .hidden => false
+  | .hidden => true
 
 def Link.permits (table : Table) (e : Link) (op : Op) : Bool :=
   match op with
   | .invoke t args target fields _ =>
     let blocked := receivers args target fields
     (e.loan.all fun x => x != 0 && !blocked.contains x) &&
-      (consume table t.text args == some e.handle ||
+      ((consume table t.text args).contains e.handle ||
        (!blocked.contains e.handle && !(Activation.added [] op).contains e.handle))
   | .mem (.move _ y) _ => e.handle != y && e.loan.all (keepName op)
   | .mem (.write x _) _ => e.handle != x && e.loan.all (· != x)
@@ -78,18 +90,29 @@ def Link.permits (table : Table) (e : Link) (op : Op) : Bool :=
 
 def Link.step (table : Table) (op : Op) (e : Link) : Option Link :=
   match op with
-  | .invoke t args .. => if consume table t.text args == some e.handle then none else some e
+  | .invoke t args .. => if (consume table t.text args).contains e.handle then none else some e
   | .mem (.move x y) _ => if x == e.handle then some {e with handle := y, active := true} else some e
+  | .inactive ids => if e.active && ids.contains e.handle then none else some e
   | .host spec active =>
     if spec.sync && active.getD 1 == e.handle && (active.isNone || e.active) then none else some e
   | _ => some e
 
-def fresh (table : Table) (op : Op) : State :=
+-- 透过一次调用传回任务时，恢复调用者原先的借读来源。
+-- taken 形参已移交，只有实际的结果列可能重新收到句柄。
+def returning (table : Table) (s : State) (n : String) (args : Args)
+    (target : Option Nat) (fields : Fields) (e : Link) : State :=
+  if e.loan == .hidden then
+    s.flatMap fun old =>
+      if (consume table n args).contains old.handle then
+        (returned args target fields).map fun x => ⟨x,old.loan,true⟩
+      else []
+  else (returned args target fields).map fun x => ⟨x,e.loan.pull args,true⟩
+
+def fresh (table : Table) (s : State) (op : Op) : State :=
   match op with
   | .launch h src => [⟨h,src.elim .none .input,false⟩]
   | .invoke t args target fields _ =>
-    (table.result t.text).flatMap fun e =>
-      (receivers args target fields).map fun x => ⟨x,e.loan.pull args,true⟩
+    (table.result t.text).flatMap (returning table s t.text args target fields)
   | _ => []
 
 def permits (table : Table) (s : State) (op : Op) :=
@@ -103,7 +126,7 @@ def permits (table : Table) (s : State) (op : Op) :=
   | _ => true
 
 def advance (table : Table) (s : State) (op : Op) : State :=
-  s.filterMap (Link.step table op) ++ fresh table op
+  s.filterMap (Link.step table op) ++ fresh table s op
 
 structure Report where
   post : State
@@ -139,7 +162,7 @@ def scan (table : Table) (s : State) : Code → Report
     {post := s, exits := s,
      safe := l.safe && r.safe && l.post.all s.contains && r.total.all s.contains}
 
-def report (table : Table) (p : Procedure) := scan table (table.entry p.name) p.code
+def report (table : Table) (p : Procedure) := scan table (table.entry p.name p.modes) p.code
 
 -- 启动时需要独占句柄，源可以是多个任务共享的只读形参。
 def ownsHandle (ms : List Passing) : Op → Bool
@@ -158,12 +181,22 @@ def propose (ps : Array Procedure) (table : Table) : Nat → Table
     let next := {table with rows}
     if table == next then table else propose ps next n
 
+-- 假设能接收某几列任务时，转调其他过程也可能需要同一假设。
+-- 逐次剔除无法满足的候选，最后使用实际结果行独立复核，不信任迭代次数。
+private def candidates (ps : Array Procedure) (ns : List String) : Nat → List String
+  | 0 => ns
+  | k+1 =>
+    let seed : Table := {consumers := ns}
+    let keep := ps.toList.filterMap fun p =>
+      if ns.contains p.name && (report seed p).safe then some p.name else none
+    if keep == ns then ns else candidates ps keep k
+
 def infer (ps : Array Procedure) : Table :=
   if ps.all fun p => p.code.allOps (fun | .launch .. => false | _ => true) then {}
   else
-    let consumers := ps.toList.filterMap fun p =>
-      if p.modes == [.taken] && !p.code.allOps (fun | .host spec _ => !spec.sync | _ => true)
-      then some p.name else none
+    -- 等待和转交都可消费一组句柄。先试入口假设，随后仍复核整张表。
+    let all := ps.toList.filter fun p => p.modes.any (fun | .taken => true | _ => false)
+    let consumers := candidates ps (all.map (·.name)) all.length
     propose ps {consumers} (ps.size+1)
 
 def check (ps : Array Procedure) : Bool :=

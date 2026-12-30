@@ -12,7 +12,7 @@ theorem from_check {ps} (pass : check ps) : Valid (infer ps) ps :=
   Array.all_eq_true_iff_forall_mem.mp pass
 
 theorem delivered (pass : Valid table code.items) (eq : budget + d = 129)
-    (v : Access.Verified code n d p f) (input : Fits P p.modes (table.entry p.name) f)
+    (v : Access.Verified code n d p f) (input : Fits P p.modes (table.entry p.name p.modes) f)
     (ok : executeCode code.items d p.code f = .ok g) (depth : d ≤ 128) :
     Fits P p.modes (report table p).total g := by
   induction budget generalizing n d p f g P with

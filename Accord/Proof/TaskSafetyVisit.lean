@@ -177,12 +177,12 @@ private theorem before_at (steps : Steps ps d p P root table)
     exact ih (mid.total.relax exit) pass (fun _ _ site => lift (.again cond path dest site))
 
 theorem allowed_before (steps : Steps ps d p P root table)
-    (input : Fits P p.modes (table.entry p.name) root) (pass : (report table p).safe)
+    (input : Fits P p.modes (table.entry p.name p.modes) root) (pass : (report table p).safe)
     (site : Before ps d p.code root op f) : Allowed table f op :=
   before_at steps site input pass (fun _ _ h => h)
 
 theorem trailed (steps : Steps ps d p P root table)
-    (input : Fits P p.modes (table.entry p.name) root) (pass : (report table p).safe)
+    (input : Fits P p.modes (table.entry p.name p.modes) root) (pass : (report table p).safe)
     (path : Drive.Trace tick popCond (step ps d) p.code root g xs out) :
     Fits P p.modes (report table p).total g :=
   (trace steps path input pass (fun _ _ h => h)).total

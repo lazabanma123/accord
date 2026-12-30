@@ -8,7 +8,11 @@ import Accord.Proof.TaskSafetyEnv
 namespace Accord.TaskSafety
 open Run Run.Entry Run.Physical Run.Access Lower Acceptance
 
-abbrev Outside := Nat → Option Nat → Prop
+-- old 保护未传入的任务。borrowed 记录被传入句柄的原始借读端，
+-- 只在证明中存在，避免子帧在交回时制造新的外部借读。
+structure Outside where
+  old : Nat → Option Nat → Prop
+  borrowed : Option Nat → Prop
 
 def Shields (ms : List Passing) (f : Frame) (d : Option Nat) :=
   ∀ ⦃v⦄, d = some v → Protected ms f v
@@ -19,18 +23,19 @@ def Loan.Refers (l : Loan) (ms : List Passing) (f : Frame) (d : Option Nat) : Pr
   | .hidden => Shields ms f d
   | .input x => ∀ ⦃v⦄, d = some v → f.env x = some v
 
-structure Visible (ms : List Passing) (f : Frame) (k : Nat) (d : Option Nat) (e : Link) : Prop where
+structure Visible (P : Outside) (ms : List Passing) (f : Frame) (k : Nat) (d : Option Nat) (e : Link) : Prop where
   positive : e.handle ≠ 0
   name : f.env e.handle = some k
   active : e.active → e.handle ∉ f.vacant
   source : e.loan.Refers ms f d
+  origin : e.loan = .hidden → P.borrowed d
 
 def Fits (P : Outside) (ms : List Passing) (s : State) (f : Frame) :=
   ∀ ⦃k d⦄, (k,d) ∈ f.pending →
-    (P k d ∧ Protected ms f k ∧ Shields ms f d) ∨ ∃ e ∈ s, Visible ms f k d e
+    (P.old k d ∧ Protected ms f k ∧ Shields ms f d) ∨ ∃ e ∈ s, Visible P ms f k d e
 
 def Ready (table : Table) (p : Procedure) (f : Frame) :=
-  ∃ P, Fits P p.modes (table.entry p.name) f
+  ∃ P, Fits P p.modes (table.entry p.name p.modes) f
 
 def Allowed (table : Table) (f : Frame) : Op → Prop
   | .mem (.move x _) _ => Memory.Idle f x true
@@ -47,7 +52,7 @@ variable {s t : State} {P : Outside} {ms : List Passing} {f g : Frame}
     {op : Op} {table : Table} {k x : Nat} {d : Option Nat} {e : Link}
 
 theorem empty_start {p} (e : f.pending = []) : Ready table p f :=
-  ⟨fun _ _ => False,by simp [Fits,e]⟩
+  ⟨⟨fun _ _ => False,fun _ => False⟩,by simp [Fits,e]⟩
 
 theorem closure_start {p caller args n ix} (load : Route.spread caller args n = .ok (f,ix)) :
     Ready table p f := by
@@ -70,9 +75,9 @@ theorem Fits.same (h : Fits P ms s f) (p : g.pending = f.pending) (v : g.vacant 
     exact ⟨by rw [heap]; exact q.live,by rw [env]; exact q.readonly⟩
   intro k d mem
   rw [p] at mem
-  rcases h mem with ⟨a,b,c⟩|⟨e,hit,a,b,c,z⟩
+  rcases h mem with ⟨a,b,c⟩|⟨e,hit,a,b,c,z,origin⟩
   · exact .inl ⟨a,protect _ b,fun _ u => protect _ (c u)⟩
-  refine .inr ⟨e,hit,a,by rw [env]; exact b,by rw [v]; exact c,?_⟩
+  refine .inr ⟨e,hit,a,by rw [env]; exact b,by rw [v]; exact c,?_,origin⟩
   cases tag : e.loan <;> simp only [tag,Loan.Refers] at z ⊢
   · exact z
   · rw [env]; exact z
@@ -232,13 +237,13 @@ def Survives (f : Frame) (k : Nat) : Op → Prop
   | .host spec active => spec.sync → f.env (active.getD 1) = some k → active.any (f.vacant.contains ·)
   | _ => True
 
-def Status (table : Table) (ms : List Passing) (f g : Frame) (op : Op) :=
+def Status (table : Table) (s : State) (P : Outside) (ms : List Passing) (f g : Frame) (op : Op) :=
   ∀ ⦃k d⦄, (k,d) ∈ g.pending → ((k,d) ∈ f.pending ∧ Survives f k op) ∨
-    ∃ e ∈ fresh table op, Visible ms g k d e
+    ∃ e ∈ fresh table s op, Visible P ms g k d e
 
 private theorem launched {id src} (pass : permits table s (.launch id src))
     (ok : launch f id (src.filter fun x => !f.vacant.contains x) = .ok g) :
-    Status table ms f g (.launch id src) := by
+    Status table s P ms f g (.launch id src) := by
   unfold launch at ok
   obtain ⟨_,key,rest⟩ := bind_ok ok
   obtain ⟨dep,read,last⟩ := bind_ok rest
@@ -248,23 +253,24 @@ private theorem launched {id src} (pass : permits table s (.launch id src))
   intro k d mem
   rcases List.mem_cons.mp mem with eq|old
   · cases eq
-    refine .inr ⟨_,List.mem_singleton_self _,?_,(live_ok key).1,by simp,?_⟩
+    refine .inr ⟨_,List.mem_singleton_self _,?_,(live_ok key).1,by simp,?_,?_⟩
     · simpa using (Bool.and_eq_true_iff.mp pass).2
-    cases src with
-    | none => cases read; rfl
-    | some x =>
-      by_cases vacant : x ∈ f.vacant
-      · simp [vacant,Option.filter,Option.mapM] at read
-        cases read; intro v heq; contradiction
-      have live : (some x).filter (fun x => !f.vacant.contains x) = some x := by
-        simp [Option.filter,vacant]
-      rw [live] at read
-      unfold Option.mapM at read
-      obtain ⟨_,slot,ret⟩ := bind_ok read
-      cases ret
-      intro v heq
-      cases heq
-      exact (live_ok slot).1
+    · cases src with
+      | none => cases read; rfl
+      | some x =>
+        by_cases vacant : x ∈ f.vacant
+        · simp [vacant,Option.filter,Option.mapM] at read
+          cases read; intro v heq; contradiction
+        have live : (some x).filter (fun x => !f.vacant.contains x) = some x := by
+          simp [Option.filter,vacant]
+        rw [live] at read
+        unfold Option.mapM at read
+        obtain ⟨_,slot,ret⟩ := bind_ok read
+        cases ret
+        intro v heq
+        cases heq
+        exact (live_ok slot).1
+    · cases src <;> intro eq <;> contradiction
   exact .inl ⟨old,trivial⟩
 
 private theorem waited {id} (ok : waitTask f id = .ok g) (mem : (k,d) ∈ g.pending) :
@@ -279,7 +285,7 @@ private theorem waited {id} (ok : waitTask f id = .ok g) (mem : (k,d) ∈ g.pend
 
 private theorem host {ps depth run spec active}
     (ok : executeOp ps depth run f (.host spec active) = .ok g) :
-    Status table ms f g (.host spec active) := by
+    Status table s P ms f g (.host spec active) := by
   simp only [executeOp] at ok
   split at ok
   all_goals try contradiction
@@ -301,7 +307,7 @@ private theorem host {ps depth run spec active}
     exact fun _ _ mem => .inl ⟨mem,fun e => (no e).elim⟩
 
 theorem basic {ps d run} (pass : permits table s op) (plain : ordinary op)
-    (ok : executeOp ps d run f op = .ok g) : Status table ms f g op := by
+    (ok : executeOp ps d run f op = .ok g) : Status table s P ms f g op := by
   cases op
   case apply | invoke => contradiction
   case host => exact host ok

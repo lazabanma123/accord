@@ -1,0 +1,15 @@
+import std.concurrency.task;
+
+fn inspect = x: i32 -> i32 { add(x, 2) }
+pub fn launch = audio: ref Owned(i32) -> Task { spawn(inspect, audio) }
+pub fn relay = h: Task -> Task { h }
+pub fn forward = h: Task -> Task { relay(h) }
+
+fn main = () -> i32 {
+    let audio = heap.new(40);
+    let t = launch(audio);
+    let u = forward(t);
+    let n = result(u);
+    audio.write(n);
+    audio.read()
+}

@@ -31,7 +31,42 @@ private def change (damage : Damage) : Code → Code
   | .seq a b => .seq (change damage a) (change damage b)
   | c => c
 
+private def inputName : Code → Option Nat
+  | .block ops => ops.findSome? fun
+    | .invoke t [(.shared,x)] .. => if t.text == "launch" then some x else none
+    | _ => none
+  | .seq a b => inputName a <|> inputName b
+  | _ => none
+
+-- 使用真实的两层转交。把写入放到归还之后、等待之前，避开前端的借读诊断。
+private def premature (x : Nat) : Code → Code
+  | .block ops => .block (ops.flatMap fun op =>
+    match op with
+    | .invoke t .. => if t.text == "forward" then [op,.push 9,.mem (.write x 0) "early"] else [op]
+    | _ => [op])
+  | .seq a b => .seq (premature x a) (premature x b)
+  | c => c
+
+private def relay : IO Unit := do
+  let src ← SourceText.load "Tests/fixtures/task-forward.ac"
+  let program ← IO.ofExcept (checkProgram src (grants := ["Thread"]))
+  let ps := program.code.items
+  let out ← IO.ofExcept (program.run true)
+  unless out.value == 42 && out.events.countP (·.startsWith "Join") == 1 do
+    throw (IO.userError s!"转交后未能正确等待 {out.events}")
+  let some p := ps.find? (·.name == "main") | throw (IO.userError "缺少主过程")
+  let some x := inputName p.code | throw (IO.userError "缺少借读参数")
+  let bad := ps.map fun q => if q.name == "main" then {q with code := premature x q.code} else q
+  let _ ← IO.ofExcept (checkProcedures bad)
+  if TaskSafety.check bad then throw (IO.userError "转交时丢失借读义务")
+  let .error err := interpret bad true 1000000 none ["Thread"] | throw (IO.userError "提前写入未被发现")
+  unless err == "TASK_BUSY: early" do throw (IO.userError err)
+  let table := TaskSafety.infer ps
+  if ps.all (TaskSafety.validate {table with rows := table.rows.filter (·.1 != "forward")}) then
+    throw (IO.userError "缺少转交摘要时仍允许交接")
+
 def main : IO Unit := do
+  relay
   let src ← SourceText.load "examples/tasks.ac"
   let program ← IO.ofExcept (checkProgram src (grants := ["Thread"]))
   let ps := program.code.items
@@ -57,4 +92,4 @@ def main : IO Unit := do
       | .discard => "TASK: 任务尚未等待"
       | _ => "TASK_BUSY: early"
     unless err == expected do throw (IO.userError s!"{repr damage} {err}")
-  IO.println "TaskSafety: two readers, two forged summaries and five premature operations checked"
+  IO.println "TaskSafety: two readers, nested forwarding, three forged summaries and six premature operations checked"

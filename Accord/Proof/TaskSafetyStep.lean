@@ -12,7 +12,7 @@ def Valid (table : Table) (ps : Array Procedure) :=
 
 def Offers (table : Table) (code : CheckedProcedures) (d : Nat) :=
   ∀ ⦃p f g P⦄, Access.Verified code (128-d) (d+1) p f →
-    Fits P p.modes (table.entry p.name) f →
+    Fits P p.modes (table.entry p.name p.modes) f →
     executeCode code.items (d+1) p.code f = .ok g →
     Fits P p.modes (report table p).total g
 
@@ -48,6 +48,7 @@ private theorem transition (checked : Valid table code.items)
   have fit := handoff v depth here
   have r := route v depth here
   have holes := (completed bound r ok).changes.vacant
+  have balance := Before.balance v depth here ok
   unfold step at ok
   cases r with
   | basic plain => exact local_advance input bound plain pass ok stable pre
@@ -83,7 +84,7 @@ private theorem transition (checked : Valid table code.items)
       stable.trans (stable.valid.same rfl rfl rfl rfl)
     have out : Fits P p.modes (advance table s (.invoke t args target fields slots)) landed :=
       restore_tasks pass fit input valid permit entry bound.toWithin allow whole leaveOk back
-        endValid holes one childJobs covers exported
+        endValid holes one pre balance childJobs covers exported
     exact out.same rfl rfl rfl rfl
 
 theorem steps (checked : Valid table code.items) (offer : Offers table code d)

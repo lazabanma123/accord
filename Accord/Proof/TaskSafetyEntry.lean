@@ -10,10 +10,20 @@ variable {P : Outside} {ms : List Passing} {s : State} {e : Link} {table : Table
     {t : Token} {args : Args} {target : Option Nat} {fields : Fields} {slots : List Nat}
     {a b f : Frame} {q : Procedure} {k x : Nat} {d : Option Nat}
 
+theorem mem_taken : x ∈ taken args ↔ (Passing.taken,x) ∈ args := by
+  unfold taken
+  constructor
+  · intro h
+    obtain ⟨⟨m,i⟩,hit,eq⟩ := List.mem_filterMap.mp h
+    cases m <;> try contradiction
+    cases eq; assumption
+  exact fun hit => List.mem_filterMap.mpr ⟨_,hit,rfl⟩
+
 def Saved (P : Outside) (ms : List Passing) (s : State)
-    (table : Table) (f : Frame) (n : String) (args : Args) : Outside := fun k d =>
-  (P k d ∧ Protected ms f k ∧ Shields ms f d) ∨
-    ∃ e ∈ s, Visible ms f k d e ∧ consume table n args ≠ some e.handle
+    (table : Table) (f : Frame) (n : String) (args : Args) : Outside where
+  old k d := (P.old k d ∧ Protected ms f k ∧ Shields ms f d) ∨
+    ∃ e ∈ s, Visible P ms f k d e ∧ e.handle ∉ consume table n args
+  borrowed d := ∃ k e, e ∈ s ∧ Visible P ms f k d e ∧ e.handle ∈ consume table n args
 
 theorem received (h : x ∈ receivers args target fields) : Receiver args target fields x := by
   simp [receivers,ResultPorts.targets,ResultPorts.owners] at h
@@ -42,13 +52,13 @@ theorem mention (h : x ∈ receivers args target fields)
 
 theorem constraints (ok : e.permits table (.invoke t args target fields slots)) :
     e.loan.all (fun x => x != 0 && !(receivers args target fields).contains x) ∧
-    (consume table t.text args ≠ some e.handle →
+    (e.handle ∉ consume table t.text args →
       ¬Receiver args target fields e.handle ∧
       e.handle ∉ Activation.added [] (.invoke t args target fields slots)) := by
   obtain ⟨one,two⟩ := Bool.and_eq_true_iff.mp ok
   refine ⟨one,fun ne => ?_⟩
   rcases Bool.or_eq_true_iff.mp two with bad|both
-  · exact (ne (beq_iff_eq.mp bad)).elim
+  · exact (ne (List.contains_iff_mem.mp bad)).elim
   simp at both
   exact ⟨fun h => both.1 (named h),both.2⟩
 
@@ -75,7 +85,7 @@ theorem send (pass : permits table s (.invoke t args target fields slots))
     (counted : ∀ i ∈ PortScan.mentioned (.invoke t args target fields slots), NameBalance.count f i ≤ 1)
     (id : q.name = t.text) (modes : args.map Prod.fst = q.modes)
     (entry : enter f args (Cross q args fields) = .ok (a,b)) (label : String) :
-    Fits (Saved P ms s table f t.text args) q.modes (table.entry q.name) (stamp b label) := by
+    Fits (Saved P ms s table f t.text args) q.modes (table.entry q.name q.modes) (stamp b label) := by
   rw [id,← modes]
   refine Fits.same (f := b) ?_ rfl rfl rfl rfl
   have mix := (enter_mixed entry).2
@@ -100,19 +110,21 @@ theorem send (pass : permits table s (.invoke t args target fields slots))
       simp [tag,Loan.all] at src
       rw [tag] at refers
       exact protected_name ok entry yes valid (refers eq) src.1 (fun h => src.2 (named h))
-  by_cases moved : consume table t.text args = some e.handle
-  · have take : args = [(.taken,e.handle)] ∧ table.consumers.contains t.text := by
+  by_cases moved : e.handle ∈ consume table t.text args
+  · have take : (.taken,e.handle) ∈ args ∧ table.consumers.contains t.text := by
       unfold consume at moved
       split at moved
-      · split at moved
-        · cases moved; exact ⟨rfl,by assumption⟩
-        · contradiction
-      · contradiction
-    have here : args[0]? = some (.taken,e.handle) := by rw [take.1]; rfl
-    have active := notVacant v.name (counted _ (exclusive_mentioned (List.mem_of_getElem? here) rfl rfl))
-    have bound := mix.binding 0 _ here
+      · exact ⟨mem_taken.mp moved,by assumption⟩
+      contradiction
+    obtain ⟨i,here⟩ := List.mem_iff_getElem?.mp take.1
+    have active := notVacant v.name (counted _ (exclusive_mentioned take.1 rfl rfl))
+    have bound := mix.binding i _ here
     simp [Input.Bound,Passing.heap,active,v.name] at bound
-    exact .inr ⟨⟨1,.hidden,true⟩,by rw [Table.entry,ite_eq_left take.2]; simp,by decide,bound.1,fun _ => bound.2,guard⟩
+    refine .inr ⟨⟨i+1,.hidden,true⟩,?_,Nat.succ_ne_zero i,bound.1,fun _ => bound.2,guard,fun _ => ⟨k,e,hit,v,moved⟩⟩
+    rw [Table.entry,ite_eq_left take.2]
+    apply List.mem_filterMap.mpr
+    refine ⟨i,List.mem_range.mpr (by rw [List.length_map]; exact List.getElem?_eq_some_iff.mp here |>.choose),?_⟩
+    simp [List.getElem?_map,here]
   exact .inl ⟨.inr ⟨e,hit,v,moved⟩,
     protected_name ok entry yes valid v.name v.positive (held moved).1,guard⟩
 
