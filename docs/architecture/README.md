@@ -45,6 +45,20 @@
 
 [类型推导](../../Accord/Frontend/Infer.lean)根据实参筛选候选，[特化](../../Accord/Frontend/Stage.lean)使用确定的绑定生成实例。候选展开、条件判断和静态整数求值通过 [withStepBudget](../../Accord/Frontend/Generic.lean) 传递剩余步数，换阶段时不重置预算。
 
+### 降级时去哪里找规则
+
+[降级入口](../../Accord/IR/Lower.lean)取得 [Expand.runWithModes](../../Accord/Frontend/Expand.lean) 展开后的模块和已经收敛的形参权限，按函数生成或复用 `Procedure`。例如查看[向量样例](../../examples/vec-owned.ac)中 `vec.try_push(v, a)` 的资源移交，先看特化后的实参，再看向量内部的 `append` 指令，最后核对每个出口仍须清理哪些资源。
+
+| 要查的问题 | 对应实现 |
+| --- | --- |
+| 名字指向哪个绑定，复合值怎样布局 | [绑定和资源状态](../../Accord/IR/Lower/Context.lean)、[数据布局](../../Accord/IR/Lower/Layout.lean) |
+| 实参怎样求值，谁取得所有权 | [表达式](../../Accord/IR/Lower/Expr.lean)、[调用](../../Accord/IR/Lower/Calls.lean) |
+| 绑定、替换、返回和容器读写生成哪些操作 | [值的移交](../../Accord/IR/Lower/Values.lean)、[装拆箱和元素操作](../../Accord/IR/Lower/Storage.lean) |
+| 何时建堆、汇合分支、退出作用域 | [块和控制流](../../Accord/IR/Lower/Block.lean)、[清理和归还](../../Accord/IR/Lower/Cleanup.lean) |
+| 如何组装普通函数、外部函数和回调 | [过程生成与访问检查](../../Accord/IR/Lower/Procedure.lean) |
+
+缓存保存分配器和借用检查之前的过程。命中缓存也会检查字节视图权限与模块可见性，再对整组过程检查分配器依赖、借用、资源投影和逻辑契约。[资源计划](../../Accord/IR/Plan.lean)定义 `checkProcedures` 和 `CheckedProcedures`，[交接证明](../../Accord/Proof/Handoff.lean)可直接使用这个边界。
+
 ### 怎样指认同一次操作
 
 | 要区分的对象 | 判定依据 | 例子 |
@@ -65,7 +79,7 @@
 
 [Vec](../../stdlib/collections/vec.ac) 的私有操作显式传入元素类型。[特化器](../../Accord/Frontend/Stage.lean)按类型统一选择内联存放或装箱。计算步长时会校验装箱载荷，即使向量为空也要检查。准备元素时，直接存放只需绑定，装箱才产生可失败的申请。类型实参在特化时消去。
 
-[生成器](../../Accord/Frontend/Generators.lean)里的 `for` 只遍历编译期反射视图。`lowerViewLoops` 跳过 `quote`，把视图表达式绑定一次，按接收者类型调用 `view_at`，在执行循环体前推进下标。方法和循环照常计入 L2 预算。运行期的[游标遍历](../../Tests/fixtures/iter-control.ac)使用 `while` 和 `match`，由[降级器](../../Accord/IR/Lower.lean)根据每个出口安排清理。
+[生成器](../../Accord/Frontend/Generators.lean)里的 `for` 只遍历编译期反射视图。`lowerViewLoops` 跳过 `quote`，把视图表达式绑定一次，按接收者类型调用 `view_at`，在执行循环体前推进下标。方法和循环照常计入 L2 预算。运行期的[游标遍历](../../Tests/fixtures/iter-control.ac)使用 `while` 和 `match`，由[作用域清理](../../Accord/IR/Lower/Cleanup.lean)根据每个出口安排清理。
 
 降级器的 `exitCode` 为标量返回、复合返回和循环跳转统一拼接清理与跳转。普通落空还要把清理后的资源状态交给外层。跳转目标决定退出哪些作用域。逐层清理每条路径仍持有的局部资源，只比较到达同一目标的路径。普通分支汇合时只看继续执行的路径。每轮正常结束和 `continue` 回到本层循环条件，`break` 与条件为假时的路径共同进入循环后段。`return` 先求出并交接返回值，再清理到函数边界，跳过沿途后段。
 

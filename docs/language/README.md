@@ -994,7 +994,7 @@ lake env lean --run Main.lean --api-diff before.json after.json
 
 ## 检查和执行的边界
 
-[词元和语法树](../../Accord/Frontend/Surface.lean)保留行列位置。[解析器](../../Accord/Frontend/Parser.lean)用括号和逗号确定实参边界。[降级](../../Accord/IR/Lower.lean)在同一棵控制流树上安排值计算和整槽操作。创建和移交经过 `Owner.Creation.step`，`L1.Unwind.unwind` 清理替换出的旧对象和沿途各层的局部对象。`closeScopes` 在目标处核对外层绑定，无法交回时报 `SCOPE`。每个函数独立检查。跨帧传递堆资源时使用调用者的默认堆根，返回时保留该根。轨迹中的 `F heap` 结束建根帧的模型记录。解释器不会销毁系统分配器。
+[词元和语法树](../../Accord/Frontend/Surface.lean)保留行列位置。[解析器](../../Accord/Frontend/Parser.lean)用括号和逗号确定实参边界。[降级](../../Accord/IR/Lower.lean)在同一棵控制流树上安排值计算和整槽操作。创建和移交经过 `Owner.Creation.step`，`L1.Unwind.unwind` 清理替换出的旧对象和沿途各层的局部对象。[`closeScopes`](../../Accord/IR/Lower/Cleanup.lean) 在目标处核对外层绑定，无法交回时报 `SCOPE`。每个函数独立检查。跨帧传递堆资源时使用调用者的默认堆根，返回时保留该根。轨迹中的 `F heap` 结束建根帧的模型记录。解释器不会销毁系统分配器。
 
 [降级器](../../Accord/IR/Lower.lean)用 [CheckedState](../../Accord/IR/CheckedState.lean) 记录创建、移交和作用域退出。执行检查时，选空槽和按槽查所有者使用已证明等价的实现。已验证且没有待交接字段的出口还可复用创建顺序，仍按原依赖检查清理后的父资源。通用出口保留完整检查。见[整槽清理证明](../../SHITalgebra/Derived/L1/L1Unwind.lean)。
 

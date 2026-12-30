@@ -927,7 +927,8 @@ private def pass (m : Module) (ms : Modes) : Gen Module := do
     i := i + 1
   return {m with funcs := fs}
 
-def run (m : Module) (parentTickets : List String := []) : Check Module := do
+-- 复合参数权限已经在收敛轮次得到验证，交给降级器直接使用。
+def runWithModes (m : Module) (parentTickets : List String := []) : Check (Module × Modes) := do
   validate m
   let mut ms := Modes.infer m
   -- 构造器和回调展开后，形参可能从只读变为移交。用最后的实参契约复核字段访问。
@@ -942,8 +943,11 @@ def run (m : Module) (parentTickets : List String := []) : Check Module := do
           if group.contains .taken && !group.all (· == .taken) then
             throw (f.name.error "BALANCE: 复合形参必须整体归还或整体移交")
           modes := modes.drop width
-      return out
+      return (out,actual)
     ms := actual
   throw "MODE: 复合参数未收敛"
+
+def run (m : Module) (parentTickets : List String := []) : Check Module := do
+  return (← runWithModes m parentTickets).1
 
 end Accord.Expand

@@ -489,6 +489,14 @@ def mixed := "fn put = x: mut Owned(i32) -> y: ref Owned(i32) -> () { x.write(y.
   withA "let n = readAndSet(a, a.read()); n + a.read()") 1 == some 42
 
 def make := "fn make = n: i32 -> Owned(i32) { heap.new(n) } "
+-- 工厂调用需要堆根，但仅在 type_of 里查询同一工厂不应建堆或产生调用事件。
+#guard (runSource (make ++ mainFn "let T = type_of(make(1)); 42") true (heapLimit := some 0)).toOption ==
+  some ⟨42,#[]⟩
+#guard (runSource (make ++ mainFn "if true { let x = make(42); return x.read(); } 0")
+    true (heapLimit := some 1)).toOption.any fun out =>
+  out.value == 42 && out.events.count "C heap" == 1 && out.events.count "Call make" == 1 &&
+    out.events.count "F x" == 1 && out.events.count "F heap" == 1
+#guard !usesHeap #[.scatter default #[] [] []]
 #guard runWith (make ++ mainFn "let a = make(42); a.read()") 1 == some 42
 #guard runWith (make ++ mainFn "make(0); make(1); 42") 1 == some 42
 #guard runWith (make ++ withA "a = make(42); a.read()") 2 == some 42

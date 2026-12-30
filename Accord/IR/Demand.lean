@@ -1,3 +1,4 @@
+import Accord.IR.Lower
 import Accord.Interpreter.Runtime
 import Accord.Frontend.Syntax
 

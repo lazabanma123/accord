@@ -1,4 +1,4 @@
-import Accord.IR.Lower
+import Accord.IR.Plan
 import Accord.Proof.ExecutionPath
 
 /-! 在已检查过程的任意执行前缀里，交接指令不得遗漏接收列或改变列顺序。
