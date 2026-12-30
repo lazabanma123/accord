@@ -90,6 +90,15 @@ open Accord
 #print axioms Run.Entry.Transfer.deliver
 #print axioms Run.Entry.dispute
 #print axioms Run.Entry.resume_iff
+#print axioms Run.Entry.route_covers
+#print axioms Run.Entry.walk_coverage
+#print axioms Run.Entry.coverage
+#print axioms Run.Entry.Transfer.receivers
+#print axioms Run.Entry.Transfer.Places.send
+#print axioms Run.Entry.Transfer.basis
+#print axioms Run.Entry.Transfer.accounted
+#print axioms Run.Entry.Transfer.intact
+#print axioms Run.Entry.Transfer.settle
 #print axioms Run.Entry.progress
 #print axioms Run.Entry.transfer
 #print axioms Run.Entry.locate

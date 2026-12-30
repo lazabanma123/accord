@@ -225,4 +225,32 @@ private def replaceService (ops : List Op) :=
   | .error msg => msg.contains "被调者遗留非活跃位置"
   | _ => false)
 
+-- 两个 mut 交换槽，调用者读取的是交换后的 y。未移交的 z 仍须保持。
+private def swapped : Array Procedure :=
+  let main : Procedure := {(default : Procedure) with
+    name := "main"
+    code := .seq (.block [.push 0,.mem (.create 0 0 0) "heap",.push 8,.fresh 3 3 "z",
+      .push 42,.fresh 1 1 "x",.push 7,.fresh 2 2 "y",
+      .invoke token [(.owned,1),(.owned,2)] none none [],.set 4,.mem (.read 2) "y",.ret,
+      .mem (.free 1) "x",.mem (.free 2) "y",.mem (.free 3) "z",.mem (.free 0) "heap"]) (.exit .returned)}
+  let body : List Op := [.port (.create 0 0 0),.port (.create 1 1 0),.port (.create 2 2 0),
+    .mem (.move 1 3) "tmp",.mem (.move 2 1) "x",.mem (.move 3 2) "y",
+    .push 0,.ret,.port (.free 2),.port (.free 1),.port (.free 0)]
+  #[main,{(callee .owned .owned) with code := .seq (.block body) (.exit .returned)}]
+
+-- 调用者可以把已经移交的名字再次用作结果名。
+private def reuse : Array Procedure :=
+  let main : Procedure := {(default : Procedure) with
+    name := "main"
+    code := .seq (.block [.push 0,.mem (.create 0 0 0) "heap",.push 42,.fresh 1 1 "x",
+      .invoke token [(.taken,1)] (some 1) none [1],.mem (.read 1) "x",.ret,
+      .mem (.free 1) "x",.mem (.free 0) "heap"]) (.exit .returned)}
+  let body : List Op := [.port (.create 0 0 0),.port (.create 1 1 0),.push 0,.ret,
+    .port (.free 1),.port (.free 0)]
+  let child := {bundle with arity := 1, modes := [.taken], output := some 1, code := .seq (.block body) (.exit .returned)}
+  #[main,child]
+
+#guard accepted swapped
+#guard accepted reuse
+
 end Accord.Tests.CallEntry

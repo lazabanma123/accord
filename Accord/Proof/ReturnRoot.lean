@@ -1,4 +1,5 @@
 import Accord.Proof.ReturnClaims
+import Accord.Proof.SlotWalk
 
 /-! 对需要共享堆的直接调用，保持实际的 0 号绑定。端口摘要只给出名字重数，
     区分活服务与空占位还需要操作对默认堆的权限。 -/
@@ -8,34 +9,10 @@ open ExitPorts NameBalance Physical
 variable {code : CheckedProcedures} {n d : Nat} {p : Procedure}
     {a f g : Frame} {args : List Input.Arg} {layout : Option ReturnCheck.Fields}
 
-private theorem root_step {op : Op} (allowed : Lower.respects [] [0] op) :
-    FrameInputs.root true op := by
-  unfold FrameInputs.root
-  split
-  · rfl
-  exact allowed
-
-private theorem root_walk {xs}
-    (w : Walk code.items d (Access.Verified code n (d+1)) a f xs g)
-    (allowed : ∀ op ∈ xs, Lower.respects [] [0] op)
-    (base : f.env 0 = some 0) : g.env 0 = some 0 := by
-  induction w with
-  | nil => exact base
-  | clock _ clock _ ih =>
-    unfold tick at clock
-    split at clock
-    · contradiction
-    cases clock; exact ih allowed base
-  | test _ test _ ih =>
-    unfold popCond at test
-    obtain ⟨⟨_,_⟩,hit,eq⟩ := bind_ok test
-    cases eq
-    rw [popInt_shape hit] at ih
-    exact ih allowed base
-  | one bound route ran _ ih =>
-    have step := (completed bound route ran).2 child_returns
-    exact ih (fun _ m => allowed _ (.tail _ m))
-      (step.heap true (fun _ => base) (root_step (allowed _ (.head _))))
+structure Preserved (a b : Frame) : Prop where
+  name : b.env 0 = some 0
+  data : b.heap.data 0 = a.heap.data 0
+  fresh : 0 ∉ b.released
 
 private theorem requires {q : Procedure} (modes : args.map Prod.fst = q.modes)
     (ports : ResultPorts.compatible (ReturnCheck.view q).layout layout)
@@ -57,22 +34,19 @@ theorem service {caller child done : Frame} {q : Procedure} {pre t dst slots}
     (entry : enter f args (Cross q args layout) = .ok (caller,child))
     (proof : Access.Verified code n (d+1) q (stamp child s!"Call {q.name}"))
     (ran : executeCode code.items (d+1) q.code (stamp child s!"Call {q.name}") = .ok done)
-    (cross : Cross q args layout) : done.env 0 = some 0 := by
+    (cross : Cross q args layout) : Preserved caller done := by
   have seen := next.allOps (code.results _ parent.member) (.invoke t args dst layout slots) (by simp)
   have base := (enter_mixed entry).2.root
   rw [ite_eq_left cross] at base
   have uses := requires modes (ReturnCheck.linked seen pick).2 cross
   have protect := (Bool.and_eq_true_iff.mp (code.exits _ proof.member)).1
   rw [protects,uses,Bool.not_true,Bool.false_or] at protect
-  cases n with
-  | zero => rw [Access.Verified] at proof; contradiction
-  | succ n =>
-    obtain ⟨last,ops,ys,pre,walk,_,_,_,finish⟩ := proof.path
-    rcases finish with ⟨_,ok,eq,_⟩|⟨_,bad,_⟩
-    case inr => rw [ran] at bad; contradiction
-    rw [ran] at ok; cases ok
-    have atEnd := root_walk walk.walk (pre.allOps protect) (by exact base)
-    rw [eq]; exact atEnd
+  obtain ⟨tracked,_,stable⟩ := coverage proof ran
+  obtain ⟨name,data,epoch⟩ := stable base protect
+  obtain ⟨rest,mix⟩ := enter_mixed entry
+  refine ⟨name,?_,(tracked.kept 0).mpr epoch⟩
+  have eq : child.heap = caller.heap := by rw [rest,mix.heap,ite_eq_left cross]
+  exact data.trans (congrArg (fun h => h.data 0) eq)
 
 theorem root_present {cross : Bool} {output : Option Nat}
     (names : Exact args output cross g)

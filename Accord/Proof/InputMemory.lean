@@ -16,6 +16,9 @@ structure Change (f g : Frame) (op : Op) : Prop where
   stack : g.stack.length = CallStack.height f.stack.length op
   bundle : g.bundle = resultAfter f op
 
+structure LocalChange (f g : Frame) (op : Op) : Prop extends Change f g op where
+  store : Covers f g (Guarded f op)
+
 variable {s : State} {a f g : Frame} {op : Op} {label : String}
 
 theorem Change.simple (noRoot : root false op = false) (noNames : writes op = [])
@@ -27,17 +30,25 @@ theorem Change.simple (noRoot : root false op = false) (noNames : writes op = []
   · rw [noRoot] at ok; contradiction
   rw [env]; exact h rfl
 
+theorem LocalChange.simple (noRoot : root false op = false) (noNames : writes op = [])
+    (env : g.env = f.env) (vars : g.vars = f.vars) (bundle : g.bundle = resultAfter f op)
+    (data : g.heap.data = f.heap.data) (epochs : g.heap.epoch = f.heap.epoch)
+    (stack : g.stack.length = CallStack.height f.stack.length op) : LocalChange f g op :=
+  ⟨Change.simple noRoot noNames env vars bundle stack,.same env data epochs⟩
+
 theorem Cells.change (noRoot : root false op = false)
     (size : CallStack.height f.stack.length op = f.stack.length)
-    (keep : resultAfter f op = f.bundle) (h : Cells f g (writes op)) : Change f g op := by
-  refine ⟨fun _ m => h.vars m,?_,by rw [h.stack,size],h.bundle.trans keep.symm⟩
+    (keep : resultAfter f op = f.bundle) (h : Cells f g (writes op)) : LocalChange f g op := by
+  refine ⟨⟨fun _ m => h.vars m,?_,by rw [h.stack,size],h.bundle.trans keep.symm⟩,
+    h.store.restrict (fun _ => trivial)⟩
   rintro (_|_) base ok
   · rw [noRoot] at ok; contradiction
   exact h.base (base rfl)
 
 theorem memory {i : Owner.Instr} (h : MemoryShape f g i) :
-    Change f g (.mem i label) := by
-  obtain ⟨vars,env,stack,bundle⟩ := h
+    LocalChange f g (.mem i label) := by
+  refine ⟨?_,h.store⟩
+  obtain ⟨vars,env,stack,bundle,_⟩ := h
   refine ⟨by simp [writes,vars],?_,?_,bundle⟩
   · intro b base yes
     cases i with
@@ -72,9 +83,9 @@ private theorem create {x slot n} (h : MemoryShape f g (.create x slot n)) :
   · exact Nat.eq_sub_of_add_eq len
 
 theorem created {id slot n hint} (h : MemoryShape f g (.create id slot n)) :
-    Change f g (.fresh id hint label) ∧ Change f g (.acquire id hint label) := by
+    LocalChange f g (.fresh id hint label) ∧ LocalChange f g (.acquire id hint label) := by
   obtain ⟨v,e,t⟩ := create h
-  constructor <;> refine ⟨v,?_,t,h.bundle⟩
+  constructor <;> refine ⟨⟨v,?_,t,h.bundle⟩,h.store⟩
   all_goals
     intro b heap ok
     simp [root,Lower.respects] at ok
@@ -82,15 +93,15 @@ theorem created {id slot n hint} (h : MemoryShape f g (.create id slot n)) :
 
 theorem duplicate {src id label hint fromLabel} (bound : Tracked a f)
     (ok : Run.duplicate f src id label fromLabel = .ok g) :
-    Change f g (.duplicate src id hint label fromLabel) := by
+    LocalChange f g (.duplicate src id hint label fromLabel) := by
   unfold Run.duplicate at ok
   split at ok
-  · cases ok; exact .simple rfl rfl rfl rfl rfl rfl
+  · cases ok; exact .simple rfl rfl rfl rfl rfl rfl rfl rfl
   obtain ⟨r,read,made⟩ := bind_ok ok
   obtain ⟨start,_,_,h⟩ := bound.memory_shape read trivial
   obtain ⟨_,_,_,k⟩ := start.memory_shape made trivial
   obtain ⟨v,e,t⟩ := create k
-  refine ⟨?_,?_,?_,k.bundle.trans h.bundle⟩
+  refine ⟨⟨?_,?_,?_,k.bundle.trans h.bundle⟩,h.store.trans k.store⟩
   · rw [←h.vars]; exact v
   · intro b heap pass
     simp [root,Lower.respects] at pass
@@ -100,14 +111,15 @@ theorem duplicate {src id label hint fromLabel} (bound : Tracked a f)
 theorem released {id} (bound : Tracked a f)
     (done : (do let r ← releaseChildren f id label
                 Run.memory r (.free id) label) = .ok g) :
-    Change f g (.mem (.free id) label) := by
+    LocalChange f g (.mem (.free id) label) := by
   obtain ⟨r,first,ok⟩ := bind_ok done
   obtain ⟨start,ready,_⟩ := bound.children_exact first
   have h := memory (label := label) (start.memory_shape ok ready).2.2.2
   obtain ⟨_,eq⟩ := releaseChildren_exact f id label
   rw [eq] at first
   split at first
-  · cases first; exact ⟨fun _ m => h.vars m,h.heap,h.stack,h.bundle⟩
+  · cases first
+    exact ⟨⟨fun _ m => h.vars m,h.heap,h.stack,h.bundle⟩,⟨h.store.hidden,h.store.root⟩⟩
   contradiction
 
 end Accord.Run.Entry

@@ -34,7 +34,7 @@ theorem no_exclusive (mix : MixedInputs f child args cross)
   subst m
   contradiction
 
-private theorem noConsumption (none : (.taken,x) ∉ args) :
+theorem noConsumption (none : (.taken,x) ∉ args) :
     net x (args.filterMap Passing.effect) = 0 := by
   induction args with
   | nil => rfl

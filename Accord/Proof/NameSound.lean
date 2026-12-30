@@ -29,10 +29,25 @@ private theorem advance (ran : Replay.run a op.effects = some (b,ys))
   simp only [offset,step i,replay ran,List.flatMap_cons,net_append,partition op i]
   omega
 
-private theorem unobserved (same : ∀ i, count g i = count f i)
+theorem Ready.unobserved (same : ∀ i, count g i = count f i)
     (ready : Ready f a ops) : Ready g a ops := by
   intro pre t args target fields slots post eq i hit
   simpa only [offset,same] using ready pre t args target fields slots post eq i hit
+
+theorem Ready.head (ready : Ready f a (op::ops)) :
+    ∀ t args target fields slots, op = .invoke t args target fields slots →
+      Aligned f a op.effects := by
+  rintro t args target fields slots rfl i hit
+  have eq := ready [] t args target fields slots ops rfl i hit
+  simp only [offset,List.flatMap_nil,net_nil,Int.sub_zero] at eq
+  omega
+
+theorem Ready.next (ready : Ready f a (op::ops))
+    (ran : Replay.run a op.effects = some (b,ys))
+    (step : Steps f g (resident op)) : Ready g b ops := by
+  intro pre t args target fields slots post eq i hit
+  rw [advance ran step]
+  exact ready (op :: pre) t args target fields slots post (by rw [eq]; rfl) i hit
 
 theorem balance (w : Walk ps d sub root f ops g) (fit : ∀ x ∈ ops, x.exactHandoff)
     (ran : Replay.run a (ops.flatMap Op.effects) = some (b,ys)) (ready : Ready f a ops) :
@@ -44,25 +59,18 @@ theorem balance (w : Walk ps d sub root f ops g) (fit : ∀ x ∈ ops, x.exactHa
     split at clock
     · contradiction
     cases clock
-    exact ih fit ran (unobserved (fun _ => rfl) ready)
+    exact ih fit ran (ready.unobserved (fun _ => rfl))
   | test h test _ ih =>
     unfold popCond at test
     obtain ⟨⟨n,u⟩,pop,eq⟩ := bind_ok test
     cases eq
     rw [popInt_shape pop] at ih
-    exact ih fit ran (unobserved (fun _ => rfl) ready)
+    exact ih fit ran (ready.unobserved (fun _ => rfl))
   | @one f op g xs last h route ok tail ih =>
     rw [List.flatMap_cons] at ran
     obtain ⟨m,_,_,left,right,_⟩ := Replay.cut ran
-    have step := instruction h ok (fit op (by simp)) left (by
-      rintro t args target fields slots rfl i hit
-      have eq := ready [] t args target fields slots xs rfl i hit
-      simp only [offset,List.flatMap_nil,net_nil,Int.sub_zero] at eq
-      omega)
-    have next : Ready g m xs := by
-      intro pre t args target fields slots post eq i hit
-      rw [advance left step]
-      exact ready (op :: pre) t args target fields slots post (by rw [eq]; rfl) i hit
+    have step := instruction h ok (fit op (by simp)) left ready.head
+    have next := ready.next left step
     exact step.append (ih (fun x mem => fit x (List.mem_cons_of_mem _ mem)) right next)
 
 theorem Ready.front {pre post} (ready : Ready f a ops) (eq : ops = pre ++ post) :

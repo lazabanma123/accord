@@ -23,8 +23,8 @@ def Cause (code : CheckedProcedures) (n d : Nat) (childFault : ChildProof)
         ∃ done, executeCode code.items (d+1) q.code start = .ok done ∧
           Status caller done args q.output target fields ∧
           ExitPorts.Exact args q.output (Cross q args fields) done ∧
-          (Cross q args fields → done.env 0 = some 0) ∧
-          Obstacle caller done q.output err ∧
+          (Cross q args fields → Preserved caller done) ∧
+          Obstacle done q.output err ∧
           back q caller args target fields done = .error err))
   | _ => True
 
@@ -69,7 +69,12 @@ private theorem describe {op ys}
     cases found
     have modes := Route.modes_eq (Bool.and_eq_true_iff.mp fit).1
     have heap := service h next pick modes entry proof ok
-    obtain ⟨names,stage⟩ := transfer modes entry proof ok facts heap bad
+    have allow := next.allOps (Access.allowed h.member)
+    have valid := (Access.walk Access.reuse ran.walk h.entry.2.1
+      (fun _ m => allow _ (List.mem_append_left _ m))).2.valid
+    have permit := Access.permit (allow (.invoke t args target fields slots) (by simp))
+    obtain ⟨names,stage⟩ := transfer modes entry proof ok facts valid permit
+      (Transfer.receivers h.member next) heap bad
     exact .inr ⟨done,ok,facts,names,heap,stage,bad⟩
 
 /-- 不假设实参存在、无别名、堆有效或预算充足。沿真实的直接调用链递归，

@@ -57,7 +57,7 @@ theorem completed (bound : Tracked rootFrame f) (r : Route ps d sub f op)
     fun h => ⟨h.stack,fun _ => h⟩
   unfold step at ok
   cases r with
-  | basic plain => exact full (basic bound plain ok)
+  | basic plain => exact full (basic bound plain ok).toChange
   | refused err reject => rw [reject] at ok; contradiction
   | partialApp name args caller popped save =>
     rw [save] at ok

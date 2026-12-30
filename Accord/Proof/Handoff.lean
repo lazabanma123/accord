@@ -22,7 +22,7 @@ private theorem names {ids slots : List Nat} (fit : ids.length = slots.length) :
       simp only [List.length_cons, Nat.succ.injEq] at fit
       exact congrArg (List.cons (.create x 0 0)) (ih fit)
 
-private theorem columns (fields : List (Nat × Ty)) :
+theorem ResultPorts.owners_eq (fields : List (Nat × Ty)) :
     ResultPorts.owners fields = (fields.filter (·.2.resource)).map Prod.fst := by
   induction fields with
   | nil => rfl
@@ -49,11 +49,11 @@ private theorem exactOfFit (op : Op) (fit : op.hintsFit) : op.exactHandoff := by
   | invoke =>
     simp only [Op.hintsFit, beq_iff_eq] at fit
     simp only [Op.exactHandoff, Op.effects, List.map_append, names fit]
-    simp only [ResultPorts.targets,columns,List.map_append]
+    simp only [ResultPorts.targets,ResultPorts.owners_eq,List.map_append]
   | openCell =>
     simp only [Op.hintsFit, beq_iff_eq] at fit
-    simpa only [Op.exactHandoff, Op.effects, columns] using names fit
-  | «seal» => simp [Op.exactHandoff, Op.effects, columns, Function.comp_def, Projection.Replay.eraseHint]
+    simpa only [Op.exactHandoff, Op.effects, ResultPorts.owners_eq] using names fit
+  | «seal» => simp [Op.exactHandoff, Op.effects, ResultPorts.owners_eq, Function.comp_def, Projection.Replay.eraseHint]
   | elements action =>
     cases action <;> simp [Op.exactHandoff, Op.effects] <;> split <;> rfl
   | _ => trivial
