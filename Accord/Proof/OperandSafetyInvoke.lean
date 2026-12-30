@@ -56,10 +56,12 @@ theorem invoke_stack {g : Frame} {d} {sub : ChildProof}
     split
     · rename_i known
       simp only [Bool.and_eq_true,Option.isNone_iff_eq_none] at known
-      obtain ⟨⟨rfl,empty⟩,scalar⟩ := known
+      obtain ⟨rfl,empty⟩ := known
       rw [empty] at back
       have input := direct fit good picked entered s!"Call {p.name}"
-      exact one (f := landed) (leaves_scalar back ((offer checked input (.direct entered _) (raw.direct entered _) ran).scalar scalar))
+      obtain ⟨v,hv,good⟩ := (offer checked input (.direct entered _) (raw.direct entered _) ran).result
+      obtain ⟨vs,stk⟩ := leaves_value back hv
+      exact singleton (f := landed) fun _ => ⟨v,vs,stk,good⟩
     exact singleton (f := landed) (fun ne => False.elim (ne rfl))
 
 end Accord.Run.Entry.Operand.Call

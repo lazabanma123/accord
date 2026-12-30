@@ -26,10 +26,7 @@ private theorem provisions (pass : valid ps t) (h : p ∈ ps) :
     obtain ⟨ne,arg⟩ := Bool.and_eq_true_iff.mp
       (List.all_eq_true.mp (Bool.and_eq_true_iff.mp (check p member)).2 _ param)
     exact ⟨by simpa using ne,List.all_eq_true.mp arg _ found⟩
-  · intro known
-    have ret := claims.1
-    simp only [known,Bool.not_true,Bool.false_or] at ret
-    exact List.all_eq_true.mp ret _ mem
+  · exact List.all_eq_true.mp claims.1 _ mem
   · intro known
     have ret := claims.2
     simp only [known,Bool.not_true,Bool.false_or] at ret
@@ -92,7 +89,6 @@ theorem delivered (pass : valid code.items t) (eq : n + d = 129)
     case branch =>
       rw [out]
       exact fun req _ _ _ _ _ hit => done.branch req hit
-    intro req
     have empty : f.stack = [] := by
       cases start with
       | main => rfl
@@ -100,8 +96,7 @@ theorem delivered (pass : valid code.items t) (eq : n + d = 129)
       | closure fill => rw [Route.spread_shape fill]
     obtain ⟨v,hv⟩ := Option.isSome_iff_exists.mp (ReturnControl.end_state member tracked empty ok).2.2
     have heq : last.result = some v := by rw [out] at hv; exact hv
-    obtain ⟨k,rfl⟩ := done.scalar req v heq
-    exact ⟨k,hv⟩
+    exact ⟨v,hv,done.result v heq⟩
 
 theorem current (audit : valid code.items t) (depth : d ≤ 128)
     (h : Access.Verified code n d p f) (start : Start f) (input : Incoming code.items t p f)
@@ -152,7 +147,7 @@ theorem Params.closure {tk count name args caller child ix}
     (filled : Route.spread caller args q.arity = .ok (child,ix)) :
     Params code.items q child := by
   obtain ⟨_,fit,_,good,raw⟩ := Call.current audit depth h start input.1 input.2 here
-  exact ⟨Call.indirect fit good pick loaded arity filled,raw.closure loaded filled⟩
+  exact ⟨Call.indirect raw fit good pick loaded arity filled,raw.closure loaded filled⟩
 
 def Inputs (f : Frame) : Op → Prop
   | .mem (.create _ slot _) _ => Memory.Scalar f ∧ f.heap.data slot = none

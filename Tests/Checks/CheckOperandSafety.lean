@@ -58,6 +58,33 @@ private def callback (v : Op) := OperandSafety.Calls.check <|
 #guard callback (.get 1)
 #guard !callback (.pack 0)
 
+-- 两个不同种类的实参。每次调用、分两次调用、建闭包时先捕获一项，都按同一顺序装入。
+private def pickArg (position : Nat) (xs : List Op) :=
+  OperandSafety.Calls.check <| (program (.block (xs ++ [create]))).push
+    (target 2 [.get position,.ret])
+
+private def together := [Op.function "target" 0,.push 7,.function "target" 0,.apply tk 2]
+private def gradual := [Op.function "target" 0,.push 7,.apply tk 1,.function "target" 0,.apply tk 1]
+private def closing := [Op.push 7,.function "target" 1,.function "target" 0,.apply tk 1]
+#guard pickArg 1 together
+#guard !pickArg 2 together
+#guard pickArg 1 gradual
+#guard !pickArg 2 gradual
+#guard pickArg 1 closing
+#guard !pickArg 2 closing
+#guard !checked [.function "target" 0,create]
+#guard !pickArg 1 [.function "target" 0,.push 7,.apply tk 1]
+
+private def returnedFn (value : Op) :=
+  let producer : Procedure := {target 0 [value,.function "target" 1,.ret] with name := "maker"}
+  OperandSafety.Calls.check <|
+    ((program (.block [.function "maker" 0,.apply tk 0,.apply tk 0,create])).push
+      producer).push (target 1 [.get 1,.ret])
+
+#guard returnedFn (.push 7)
+#guard !returnedFn (.function "maker" 0)
+#guard !returnedFn (.pack 0)
+
 -- 第三列由所有实际 pack 决定，不能只采信读取点的字段编号。
 private def record (field : Op) :=
   checked [.push 1,.pack 0,field,.push 4,.pack 4,.field 2,write]
@@ -107,4 +134,9 @@ def main : IO Unit := do
     let out ← IO.ofExcept p.run
     if name == "parallel-pool" && out.value != 42 then
       throw (IO.userError s!"返回列与记录字段的综合样本结果错误 {out.value}")
+  for name in ["apply-frame","calls-owned","f64","math-task","parallel88-fold","parallel88-group"] do
+    let p ← IO.ofExcept (checkProgram (← SourceText.load s!"Tests/fixtures/{name}.ac")
+      (grants := ["Thread"]))
+    let out ← IO.ofExcept (p.run false 1000000)
+    unless out.value == 42 do throw (IO.userError s!"{name} 结果错误 {out.value}")
   IO.println "operand safety OK"

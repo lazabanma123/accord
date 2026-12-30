@@ -13,18 +13,38 @@ end Accord.OperandSafety
 
 namespace Accord.OperandSafety.Calls
 
+-- 捕获环境只展开一层，已有环境的函数作为实参时可以退回未知。
+inductive CaptureMark where
+  | opaque
+  | scalar
+  | worker
+  | named (name : String)
+  deriving DecidableEq, Inhabited, Repr
+
 inductive Mark where
   | opaque
   | scalar
   | worker
-  | closure (name : String) (count : Nat)
+  | closure (name : String) (bound : List CaptureMark)
   deriving DecidableEq, Inhabited, Repr
+
+def Mark.capture : Mark → CaptureMark
+  | .scalar => .scalar
+  | .worker => .worker
+  | .closure name [] => .named name
+  | _ => .opaque
+
+def CaptureMark.resume : CaptureMark → Mark
+  | .scalar => .scalar
+  | .worker => .worker
+  | .named name => .closure name []
+  | .opaque => .opaque
 
 abbrev Names := List (Nat × Mark)
 
 structure Claim where
   params : Names := []
-  scalar : Bool := false
+  result : Mark := .opaque
   branch : Bool := false
   deriving BEq, Inhabited, Repr
 

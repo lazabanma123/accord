@@ -1,4 +1,4 @@
-import Accord.Proof.OperandSafetyFacts
+import Accord.Proof.OperandSafetyCapture
 
 /-! 普通指令保留栈上的函数来源。写回范围之外的局部变量沿用旧标记，
     set 的新标记来自实际弹出的值。 -/
@@ -53,12 +53,48 @@ private theorem consumed {i label} (ok : Run.memory f i label = .ok g)
     | (obtain ⟨_,_,rest⟩ := bind_ok ok; clear ok; revert rest; intro ok)
     | split at ok
 
+
+private theorem int_tail {v} (ok : popInt f = .ok (v,g)) : g.stack = f.stack.tail := by
+  cases stk : f.stack with
+  | nil => simp only [popInt,pop,stk] at ok; contradiction
+  | cons x xs =>
+    cases x <;> simp only [popInt,pop,stk,pure_bind] at ok <;> try contradiction
+    cases ok; rfl
+
+-- 浮点运算仅在解释器成功时产生标量。操作数下面可能还保留着待调用的函数。
+private theorem floating_stack {tk k} (fit : Matches ps t s f)
+    (ok : step ps d f (.floating tk k) = .ok g) :
+    Stack ps t (push ps t s (.floating tk k)) g.stack := by
+  simp only [step,executeOp] at ok
+  obtain ⟨⟨x,b⟩,input,res⟩ := bind_ok ok
+  have tail := fit.stack.tail
+  rw [← int_tail input] at tail
+  cases k with
+  | binary k =>
+    obtain ⟨⟨y,z⟩,second,res⟩ := bind_ok res
+    have tail2 := tail.tail
+    rw [← int_tail second] at tail2
+    obtain ⟨v,ran,eq⟩ := bind_ok res
+    cases eq
+    have scalar : ∃ j, v = .scalar j := by
+      cases k <;> try contradiction
+      all_goals cases ran; exact ⟨_,rfl⟩
+    simp only [push,show s.stack.drop 2 = s.stack.tail.tail by
+      cases s.stack with | nil => rfl | cons _ xs => cases xs <;> rfl]
+    exact tail2.cons (m := .scalar) (v := v) scalar
+  | toInt =>
+    dsimp only at res
+    split at res <;> try contradiction
+    cases res
+    exact tail.cons ⟨_,rfl⟩
+  | _ => cases res; exact tail.cons ⟨_,rfl⟩
+
 theorem basic_stack (tracked : Tracked a f) (raw : Raw ps t f) (fit : Matches ps t s f) (plain : ordinary op)
     (ok : step ps d f op = .ok g) : Stack ps t (push ps t s op) g.stack := by
   cases op
   case invoke | apply => contradiction
   case' mem i _ => cases i
-  case' function _ n => cases n
+  case floating => exact floating_stack fit ok
   all_goals try exact nil
   case field i =>
     rw [push]
@@ -112,13 +148,14 @@ theorem basic_stack (tracked : Tracked a f) (raw : Raw ps t f) (fit : Matches ps
       have h := fit.stack.tail
       rw [stk] at h
       exact h
-  case zero =>
+  case function name n =>
     obtain ⟨⟨vs,r⟩,p,done⟩ := bind_ok ok
-    have len := (Active.stack_order p).2
-    have empty : vs = [] := List.length_eq_zero_iff.mp len
-    subst vs
     cases done
-    exact singleton (f := _) (fun _ => ⟨_,_,rfl,[],rfl,rfl,by simp⟩)
+    rw [push]
+    split
+    · rename_i enough
+      exact (fit.stack.remains (s := s) (a := f) p).cons ⟨vs,rfl,fit.stack.captures (s := s) (a := f) p enough⟩
+    exact nil
   case worker tk name =>
     cases ok
     rw [push]

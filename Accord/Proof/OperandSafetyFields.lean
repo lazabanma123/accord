@@ -88,7 +88,7 @@ theorem preserve (offer : Offers ps t d sub) (raw : Raw ps t f) (fit : Matches p
     obtain ⟨done,ran,out⟩ := bind_ok ok
     obtain ⟨_,fin,eq⟩ := bind_ok out
     cases eq
-    have input := indirect fit good picked loaded arity filled
+    have input := indirect raw fit good picked loaded arity filled
     have h := offer proof input (.closure filled) (raw.closure loaded filled) ran
     have caller := (Origin.Sourced.loaded raw loaded).2.2
     exact ⟨caller.stack.cons (Origin.Sourced.finished h.raw fin),caller.vars,caller.result,caller.trees⟩

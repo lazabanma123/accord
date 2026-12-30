@@ -6,31 +6,33 @@ namespace Accord.OperandSafety.Calls
 
 def pick (ps : Array Procedure) (name : String) := ps.find? (·.name == name)
 
-/-- 部分应用只保留已核实为标量的捕获。普通 apply 不从任意闭包猜测目标。 -/
-def target (s : Row) (n : Nat) : Mark :=
-  if n == 1 && s.top == .scalar then s.stack[1]?.getD .opaque else .opaque
+-- 真实栈序是最后一项在上。闭包中的旧实参排在新增实参之前。
+def target (s : Row) (n : Nat) : Mark := s.stack[n]?.getD .opaque
+
+def captures (s : Row) (n : Nat) : List CaptureMark :=
+  (s.stack.take n).reverse.map Mark.capture
 
 def callback (t : Table) (ps : Array Procedure) (name : String) : Bool :=
   match pick ps name with
-  | some p => p.arity == 1 && (claim t p.name).scalar &&
+  | some p => p.arity == 1 && (claim t p.name).result == .scalar &&
       (claim t p.name).params.all fun arg => arg.2 == .scalar
   | none => false
 
 def applied (ps : Array Procedure) (t : Table) (s : Row) (n : Nat) : Mark :=
   match target s n with
-  | .worker => .scalar
-  | .closure name k =>
+  | .worker => if n == 1 then .scalar else .opaque
+  | .closure name bound =>
     match pick ps name with
     | some p =>
-      if k+1 < p.arity then .closure name (k+1) else
-      if (claim t p.name).scalar then .scalar else .opaque
+      let args := bound ++ captures s n
+      if args.length < p.arity then .closure name args else (claim t p.name).result
     | none => .opaque
   | _ => .opaque
 
 def returned (ps : Array Procedure) (t : Table) (name : String)
     (cols : Option (List (Nat × Ty))) : Mark :=
   match pick ps name with
-  | some p => if cols.isNone && p.output.isNone && (claim t p.name).scalar then .scalar else .opaque
+  | some p => if cols.isNone && p.output.isNone then (claim t p.name).result else .opaque
   | none => .opaque
 
 def push (ps : Array Procedure) (t : Table) (s : Row) : Op → List Mark
@@ -39,9 +41,12 @@ def push (ps : Array Procedure) (t : Table) (s : Row) : Op → List Mark
   | .set _ | .mem (.write ..) _ | .mem (.create ..) _ | .fresh .. | .acquire .. => s.stack.tail
   | .binary _ k _ => if k == .addOverflow then [] else [.scalar]
   | .field i => if t.fields.contains i then [.scalar] else []
-  | .function name 0 => [.closure name 0]
+  | .floating _ (.binary _) => .scalar :: s.stack.drop 2
+  | .floating .. => .scalar :: s.stack.tail
+  | .function name n =>
+    if n ≤ s.stack.length then .closure name (captures s n) :: s.stack.drop n else []
   | .worker _ name => if callback t ps name then [.worker] else []
-  | .apply _ n => [applied ps t s n]
+  | .apply _ n => applied ps t s n :: s.stack.drop (n+1)
   | .invoke tk _ _ cols _ => [returned ps t tk.text cols]
   | .storage k => List.replicate (stored k) .scalar
   | .elements (.relocate ..) _ => [.scalar,.scalar]
@@ -90,14 +95,18 @@ def sent (s : Row) (args : List (Passing × Nat)) (i : Nat) : Mark :=
   | some (.value,_) => s.stack[(args.drop i).countP (·.1 == .value)]?.getD .opaque
   | _ => .opaque
 
-def supports (p : Procedure) (param : Nat × Mark) (site : Site) : Bool :=
+def supports (ps : Array Procedure) (p : Procedure) (param : Nat × Mark) (site : Site) : Bool :=
   let s := site.1
   match site.2 with
   | .invoke tk args .. => tk.text != p.name || sent s args param.1 == param.2
   | .apply _ n =>
-    match (if n == 0 then s.top else target s n) with
-    | .worker => n == 1
-    | .closure name _ => name != p.name || param.2 == .scalar
+    !PortScan.usesEmpty ps p.name ||
+    match target s n with
+    | .worker => n == 1 && s.top == .scalar
+    | .closure name bound =>
+      let args := bound ++ captures s n
+      name != p.name || args.length != p.arity ||
+        (param.1 != 0 && (args[param.1-1]?.map CaptureMark.resume) == some param.2)
     | _ => false
   | _ => true
 
@@ -133,8 +142,8 @@ def scan (ps : Array Procedure) (t : Table) (s : Row) : Code → Report
 def sites (ps : Array Procedure) (t : Table) (p : Procedure) :=
   (scan ps t (starts t p) p.code).sites
 
-def scalarRet : Site → Bool
-  | (s,.ret) => s.top == .scalar
+def delivers (m : Mark) : Site → Bool
+  | (s,.ret) => m == .opaque || s.top == m
   | _ => true
 
 -- 对每个实际 pack 验证被选字段。短记录没有该字段，成功 field 已排除越界。
@@ -156,29 +165,45 @@ def valid (ps : Array Procedure) (t : Table) : Bool :=
   all.all (fun site => need site.1 site.2 && t.fields.all (fun i => protects i site)) &&
     ps.all fun p =>
     let c := claim t p.name
-    (!c.scalar || (sites ps t p).all scalarRet) &&
+    (sites ps t p).all (delivers c.result) &&
     (!c.branch || (sites ps t p).all (gives t)) &&
-    c.params.all (fun param => param.2 != .opaque && all.all (supports p param))
+    c.params.all (fun param => param.2 != .opaque && all.all (supports ps p param))
 
 private def seed (p : Procedure) : Claim :=
   let calls := !p.code.allOps (fun | .apply .. => false | _ => true)
   let params := (List.range p.arity).map fun i =>
     (i+1, if calls && i == 0 && p.modes.any (·.heap) then Mark.worker else .scalar)
-  {params, scalar := true, branch := true}
+  {params, result := .scalar, branch := true}
 
-def revise (ps : Array Procedure) (t : Table) : Table :=
+-- 从实参提出函数值候选。部分应用也能提供线索，验收仍看每个完整调用。
+private def suggest (p : Procedure) (i : Nat) : Site → Option Mark
+  | (s,.apply _ n) => do
+    let .closure name bound := target s n | none
+    if name != p.name then none else (bound ++ captures s n)[i-1]?.map CaptureMark.resume
+  | (s,.invoke tk args ..) => if tk.text == p.name then some (sent s args i) else none
+  | _ => none
+
+private def proposal (xs : List Site) : Mark :=
+  let value := (xs.findSome? fun (s,op) =>
+    match op with | .ret => some s.top | _ => none).getD .opaque
+  if xs.all (delivers value) then value else .opaque
+
+def revise (ps : Array Procedure) (t : Table) (propose : Bool := false) : Table :=
   let all := ps.toList.flatMap (sites ps t)
   let claims := ps.toList.map fun p =>
-    let c := claim t p.name
-    (p.name,{ scalar := c.scalar && (sites ps t p).all scalarRet
-              branch := c.branch && (sites ps t p).all (gives t)
-              params := c.params.filter (fun param => all.all (supports p param)) })
+    let xs := sites ps t p
+    let params := (seed p).params.filterMap fun (i,m) =>
+      let value := (all.findSome? (suggest p i)).getD m
+      if value != .opaque && (propose || all.all (supports ps p (i,value))) then some (i,value) else none
+    (p.name,{ result := proposal xs, branch := xs.all (gives t), params })
   {t with claims,fields := t.fields.filter (fun i => all.all (protects i))}
 
 def infer (ps : Array Procedure) (tag : Int) : Table := Id.run do
   let fields := ps.toList.flatMap fun p =>
     Active.collect (fun | .field i => [i] | _ => []) p.code
   let mut t : Table := ⟨ps.toList.map (fun p => (p.name,seed p)),fields.eraseDups,tag⟩
+  -- 先填充形参中的函数名，否则未解析的间接调用会同时抹掉所有候选。
+  t := revise ps t true
   for _ in [:ps.size+1] do
     let u := revise ps t
     if u == t then break

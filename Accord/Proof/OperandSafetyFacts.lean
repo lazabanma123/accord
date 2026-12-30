@@ -38,12 +38,21 @@ end Accord.Run.Entry.Operand
 namespace Accord.Run.Entry.Operand.Call
 open Accord.OperandSafety.Calls Physical Acceptance
 
+def CapturedValue (ps : Array Procedure) (t : Table) : CaptureMark → Value → Prop
+  | .opaque, _ => True
+  | .scalar, v => ∃ k, v = .scalar k
+  | .worker, v => ∃ name, v = .closure name [] ∧ callback t ps name
+  | .named name, v => v = .closure name []
+
+structure Captured (ps : Array Procedure) (t : Table) (ms : List CaptureMark) (vs : List Value) : Prop where
+  size : ms.length = vs.length
+  entry : ∀ ⦃i : Nat⦄ ⦃m v⦄, ms[i]? = some m → vs[i]? = some v → CapturedValue ps t m v
+
 def Holds (ps : Array Procedure) (t : Table) : Mark → Value → Prop
   | .opaque, _ => True
   | .scalar, v => ∃ k, v = .scalar k
   | .worker, v => ∃ name, v = .closure name [] ∧ callback t ps name
-  | .closure name k, v =>
-    ∃ vs : List Value, v = .closure name vs ∧ vs.length = k ∧ ∀ x ∈ vs, ∃ j, x = .scalar j
+  | .closure name ms, v => ∃ vs : List Value, v = .closure name vs ∧ Captured ps t ms vs
 
 def Locals (ps : Array Procedure) (t : Table) (xs : Names) (f : Frame) :=
   ∀ ⦃i m⦄, (i,m) ∈ xs → ∀ ⦃v⦄, f.vars[i]? = some v → Holds ps t m v
@@ -77,11 +86,11 @@ def Incoming (ps : Array Procedure) (t : Table) (p : Procedure) (f : Frame) :=
 
 def ValidSite (ps : Array Procedure) (t : Table) (s : Row) (op : Op) :=
   ∀ ⦃p⦄, p ∈ ps → ∀ ⦃i m⦄, (i,m) ∈ (claim t p.name).params →
-    m ≠ .opaque ∧ supports p (i,m) (s,op)
+    m ≠ .opaque ∧ supports ps p (i,m) (s,op)
 
 structure Delivered (ps : Array Procedure) (t : Table) (p : Procedure) (f : Frame) : Prop where
   raw : Raw ps t f
-  scalar : (claim t p.name).scalar → ∃ k, f.result = some (.scalar k)
+  result : ∃ v, f.result = some v ∧ Holds ps t (claim t p.name).result v
   branch : (claim t p.name).branch → Pair t.tag f
 
 def Offers (ps : Array Procedure) (t : Table) (d : Nat) (sub : ChildProof) :=

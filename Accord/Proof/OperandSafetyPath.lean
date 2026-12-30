@@ -12,12 +12,12 @@ variable {ps : Array Procedure} {t : Table} {s : Row} {a f g : Frame}
 
 def Ready (ps : Array Procedure) (t : Table) (r : Claim) (q : List (Row × Op)) :=
   ∀ ⦃s op⦄, (s,op) ∈ q → need s op ∧ ValidSite ps t s op ∧
-    (r.scalar → scalarRet (s,op)) ∧ (r.branch → gives t (s,op)) ∧
+    (delivers r.result (s,op)) ∧ (r.branch → gives t (s,op)) ∧
     Origin.Listed ps op ∧ Fields t s op
 
 structure Returns (ps : Array Procedure) (t : Table) (r : Claim) (f : Frame) : Prop where
   raw : Raw ps t f
-  scalar : r.scalar → ∀ v, f.result = some v → ∃ k, v = .scalar k
+  result : ∀ v, f.result = some v → Holds ps t r.result v
   branch : r.branch → Pair t.tag f
 
 def Live (ps : Array Procedure) (t : Table) (r : Claim) (s : Row) (f : Frame) :=
@@ -49,7 +49,7 @@ theorem Live.clock (fit : Live ps t r s f) (ok : tick f = .ok g) : Live ps t r s
   cases ok
   refine ⟨⟨fit.1.stack,fit.1.vars,fit.1.entry,?_,fit.1.info.facts,
       fun _ _ hit => fit.1.info.guarded hit,fit.1.info.fresh⟩,
-    Origin.Sourced.same fit.2.raw rfl rfl rfl rfl,fit.2.scalar,
+    Origin.Sourced.same fit.2.raw rfl rfl rfl rfl,fit.2.result,
     fun req _ _ _ _ _ hit => fit.2.branch req hit⟩
   have test := fit.1.info.test
   cases mark : s.test <;> rw [mark] at test <;> exact test
@@ -96,21 +96,24 @@ theorem Live.test {b} (fit : Live ps t r s f) (ok : popCond f = .ok (b,g)) :
     cases pop
     rw [stk] at h
     exact ⟨⟨h,vars,by simp [selected],trivial,by simp [Active.Knows,selected],
-      by simp [selected],fit.1.info.fresh⟩,raw,fit.2.scalar,
+      by simp [selected],fit.1.info.fresh⟩,raw,fit.2.result,
       fun req _ _ _ _ _ hit => fit.2.branch req hit⟩
 
 private theorem update (start : Tracked a f) (fit : Live ps t r s f)
-    (required : r.scalar → scalarRet (s,op)) (route : Route ps d sub f op)
-    (ok : step ps d f op = .ok g) : r.scalar → ∀ v, g.result = some v → ∃ k, v = .scalar k := by
-  intro mark v val
+    (required : delivers r.result (s,op)) (route : Route ps d sub f op)
+    (ok : step ps d f op = .ok g) : ∀ v, g.result = some v → Holds ps t r.result v := by
+  intro v val
   by_cases ret : op = .ret
   · subst op
-    have top : s.top = .scalar := beq_iff_eq.mp (required mark)
-    obtain ⟨k,tail,stk⟩ := fit.1.scalar top
+    by_cases unknown : r.result = .opaque
+    · rw [unknown]; trivial
+    have top : s.top = r.result := by simpa [delivers,unknown] using required
+    obtain ⟨w,tail,stk,holds⟩ := fit.1.stack.top (s := s) (f := f) top unknown
     simp only [step,executeOp,pop,stk,pure_bind] at ok
     cases ok
-    exact ⟨k,(Option.some.inj val).symm⟩
-  exact fit.2.scalar mark v ((result_kept start route ok ret).symm.trans val)
+    cases val
+    exact holds
+  exact fit.2.result v ((result_kept start route ok ret).symm.trans val)
 
 private theorem through (next : Route.Children ps d sub) (move : Move ps t d sub)
     (start : Tracked a f) (fit : Live ps t r s f)
