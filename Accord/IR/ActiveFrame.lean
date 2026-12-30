@@ -145,14 +145,23 @@ def writebacks (table : Table) (name : String) : Nat → List (Passing × Nat) �
     let tail := writebacks table name (i+1) rest
     if (m == .owned || m == .shared) && table.writebacks.contains (name,i) then x :: tail else tail
 
+-- 另一组复合结果到达时，先前的标签只在被写过的位置失效。
+-- 两组返回互相独立。组合过多时放弃旧行关联，保留所有可能空列。
+def incoming (s : State) (op : Op) (fresh : List Case) (back : List Nat) : State :=
+  if s.cases.length * fresh.length ≤ 128 then
+    { holes := back ++ s.holes
+      facts := keep (touched op) s.facts
+      cases := (s.cases.flatMap fun a => fresh.map fun b =>
+        ⟨a.holes ++ b.holes, keep (touched op) a.facts ++ b.facts⟩).eraseDups }
+  else { holes := back ++ s.possible, cases := fresh }
+
 def advance (table : Table) (s : State) (op : Op) : State :=
   match op with
   | op@(.invoke t args _ fields _) =>
     let holes := writebacks table t.text 1 args
     if (ResultPorts.owners (fields.getD [])).isEmpty then
       {regular s op with holes := holes ++ s.holes}
-    else { holes := holes ++ s.possible
-           cases := (table.results t.text).map (receive (fields.getD [])) }
+    else incoming s op ((table.results t.text).map (receive (fields.getD []))) holes
   | _ => regular s op
 
 def consistent (k : Nat) (n : Int) (left : Bool) (c : Case) :=

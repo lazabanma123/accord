@@ -12,8 +12,8 @@ structure Good (table : Table) (name : String) (r : Report) : Prop where
 def Valid (table : Table) (ps : Array Procedure) :=
   ∀ p ∈ ps, validate table p
 
-def Starts (s : State) (f : Frame) : Code → Prop
-  | c@(.loop ..) => Fits (stable s c) f
+def Starts (table : Table) (s : State) (f : Frame) : Code → Prop
+  | c@(.loop ..) => Fits (stable table s c) f
   | _ => Fits s f
 
 def Arrives (table : Table) (name : String)
@@ -55,11 +55,11 @@ theorem accounted (ok : Valid table ps) (member : p ∈ ps)
   have seen := List.all_eq_true.mp h.1.1.2 i (bound m)
   simpa [Nat.not_lt_of_ge le] using seen
 
-theorem Fits.starts (h : Fits s f) (c : Code) : Starts s f c := by
+theorem Fits.starts (h : Fits s f) (c : Code) : Starts table s f c := by
   cases c <;> try exact h
   exact h.stabilize _
 
-theorem Starts.clock (h : Starts s f c) (clk : tick f = .ok g) : Starts s g c := by
+theorem Starts.clock (h : Starts table s f c) (clk : tick f = .ok g) : Starts table s g c := by
   cases c <;> exact Fits.clock h clk
 
 theorem separated (h : Good table name (combine r t s)) :
@@ -69,7 +69,7 @@ theorem separated (h : Good table name (combine r t s)) :
     ⟨fun _ m => sent (List.mem_append_right _ m),fun _ m => rows (List.mem_append_right _ m)⟩⟩
 
 theorem loop_checks (h : Good table name (scan table s (.loop test body))) :
-    let round := Active.stable s (.loop test body)
+    let round := Active.stable table s (.loop test body)
     (block table round test).calls ⊆ table.entries ∧ Good table name (scan table round body) := by
   rw [scan] at h
   obtain ⟨sent,rows⟩ := h

@@ -35,9 +35,14 @@ def combine (x y : Report) (post : State) : Report :=
 def join (x y : State) : State :=
   {holes := (x.holes ++ y.holes).eraseDups, cases := (x.cases ++ y.cases).eraseDups}
 
-def targets : Op → List Nat
+-- 循环内调用只可能把摘要列出的形参写成占位。对复合结果保留所有资源列。
+def issued (table : Table) (holes : List Nat) : Op → List Nat
+  | .invoke t args _ fields _ => writebacks table t.text 1 args ++ ResultPorts.owners (fields.getD [])
+  | op => added holes op
+
+def targets (table : Table) : Op → List Nat
   | .mem (.move _ y) _ | .duplicate _ y .. => [y]
-  | op => added [] op
+  | op => issued table [] op
 
 def collect (keys : Op → List Nat) : Code → List Nat
   | .block ops => ops.flatMap keys
@@ -47,17 +52,17 @@ def collect (keys : Op → List Nat) : Code → List Nat
 
 -- 先只列出入口和循环中直接产生的占位。如果每个移动和复制也保持这个
 -- 上界，就不必把所有目标都列为空列。验证不通过时退回完整的目标集合。
-def loopHoles (s : State) (c : Code) : List Nat :=
-  let guess := (s.holes ++ collect (added []) c).eraseDups
+def loopHoles (table : Table) (s : State) (c : Code) : List Nat :=
+  let guess := (s.holes ++ collect (issued table []) c).eraseDups
   let possible := guess ++ s.cases.flatMap Case.holes
-  if (collect (added possible) c).all guess.contains then guess
-  else (s.holes ++ collect targets c).eraseDups
+  if (collect (issued table possible) c).all guess.contains then guess
+  else (s.holes ++ collect (targets table) c).eraseDups
 
 -- 不枚举循环次数。写回或重新赋值的标签不能沿用，可能新增占位的列
 -- 统一进入上界。其余列保留来自同一行的条件，包括循环外的枚举标签。
-def stable (s : State) (c : Code) : State :=
+def stable (table : Table) (s : State) (c : Code) : State :=
   let out := collect FrameInputs.touched c
-  {holes := loopHoles s c
+  {holes := loopHoles table s c
    facts := keep out s.facts
    cases := (s.cases.map fun row => {row with facts := keep out row.facts}).eraseDups}
 
@@ -75,7 +80,7 @@ def scan (table : Table) (s : State) : Code → Report
     let y := scan table (choose s false) b
     combine x y (join x.post y.post)
   | loop@(.loop test body) =>
-    let round := stable s loop
+    let round := stable table s loop
     let r := block table round test
     let c := scan table round body
     {post := round, calls := r.calls ++ c.calls, results := c.results, exits := c.exits,

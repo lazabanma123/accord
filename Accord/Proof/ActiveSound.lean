@@ -36,7 +36,7 @@ theorem delivered (pass : Valid table code.items) (eq : n+d = 129)
     rw [Sound,ok] at checked
     obtain ⟨member,start,last,_,_,_,_,exit,path,_⟩ := checked
     have good := (provisions pass member).2
-    have out := trace (children (by omega)) offer start path (inputs.starts _) good
+    have out := (trace (children (by omega)) offer start path (inputs.starts _) good).1
     have returned := (ReturnControl.end_state member start empty ok).1
     rw [returned] at out
     obtain ⟨⟨row,mem,evidence⟩,bound⟩ := out

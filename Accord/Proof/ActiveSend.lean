@@ -80,14 +80,79 @@ theorem allowed (h : Fits s f) (pass : calls s op ⊆ table.entries) : Allowed t
     · exact enter_values (b := b) both h.reads entry
     exact sentHere
 
+private theorem incoming_fits {back : List Nat} {fresh : List Case} {c : Case}
+    (h : Fits s f) (ch : Changes f g (FrameInputs.touched op) (Activation.added f.vacant op))
+    (member : c ∈ fresh) (facts : Knows g c.facts)
+    (holes : g.vacant ⊆ back ++ f.vacant ++ c.holes) : Fits (incoming s op fresh back) g := by
+  unfold incoming
+  split
+  · obtain ⟨a,inA,known,old⟩ := h.cases
+    refine ⟨h.certain.keep ch, ⟨_,List.mem_eraseDups.mpr (List.mem_flatMap.mpr
+      ⟨a,inA,List.mem_map.mpr ⟨c,member,rfl⟩⟩),?_,?_⟩,trivial,.unknown,by simp [Reads]⟩
+    · intro i n hit
+      exact (List.mem_append.mp hit).elim (fun m => known.keep ch m) (fun m => facts m)
+    intro i mem
+    rcases List.mem_append.mp (holes mem) with left|right
+    · rcases List.mem_append.mp left with x|x
+      · exact List.mem_append_left _ (List.mem_append_left _ x)
+      rcases List.mem_append.mp (old x) with v|v
+      · exact List.mem_append_left _ (List.mem_append_right _ v)
+      exact List.mem_append_right _ (List.mem_append_left _ v)
+    exact List.mem_append_right _ (List.mem_append_right _ right)
+  refine ⟨by simp [Knows],⟨c,member,facts,?_⟩,trivial,.unknown,by simp [Reads]⟩
+  intro i mem
+  exact List.mem_append.mpr ((List.mem_append.mp (holes mem)).imp_left fun before =>
+    List.mem_append.mpr ((List.mem_append.mp before).imp_right (fun old => h.possible old)))
+
+
+/-- 一串真实指令保持每个对其占位来源封闭的集合。用实际路径组合，
+    因此 continue、break 与条件求值不需要单独猜测循环次数。 -/
+def Flow (table : Table) (xs : List Op) (f g : Frame) :=
+  ∀ u : List Nat, f.vacant ⊆ u → xs.flatMap (issued table u) ⊆ u → g.vacant ⊆ u
+
+theorem Flow.idle (same : g.vacant = f.vacant) : Flow table [] f g := by
+  exact fun _ h _ => same ▸ h
+
+theorem Flow.clock (clk : tick f = .ok g) : Flow table [] f g := by
+  unfold tick at clk
+  split at clk <;> cases clk
+  exact .idle rfl
+
+theorem Flow.test {b} (pop : popCond f = .ok (b,g)) : Flow table [] f g := by
+  unfold popCond at pop
+  obtain ⟨⟨_,_⟩,ok,eq⟩ := bind_ok pop
+  cases eq
+  exact .idle (by rw [popInt_shape ok])
+
+theorem Flow.append {xs ys : List Op} {m : Frame} (a : Flow table xs f m)
+    (b : Flow table ys m g) : Flow table (xs ++ ys) f g := by
+  intro u start closed
+  rw [List.flatMap_append] at closed
+  exact b _ (a _ start (fun _ h => closed (List.mem_append_left _ h)))
+    (fun _ h => closed (List.mem_append_right _ h))
+
+theorem issued_mono {xs ys : List Nat} (op : Op) (more : xs ⊆ ys) :
+    issued table xs op ⊆ issued table ys op := by
+  cases op <;> simp only [issued] <;> first | exact List.Subset.refl _ | exact added_mono _ more
+
+private theorem ordinary_flow
+    (same : ∀ u, issued table u op = Activation.added u op)
+    (ch : Changes f g (FrameInputs.touched op) (Activation.added f.vacant op)) :
+    Flow table [op] f g := by
+  intro u start closed i gap
+  rcases ch.vacant gap with old|new
+  · exact start old
+  simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,same] at closed
+  exact closed (added_mono op start new)
+
 theorem transition (ih : Offers table ps d sub) (h : Fits s f)
     (pass : calls s op ⊆ table.entries) (bound : Tracked root f)
     (route : Route ps d sub f op) (ok : step ps d f op = .ok g) :
-    Fits (advance table s op) g := by
+    Fits (advance table s op) g ∧ Flow table [op] f g := by
   have regularStep := regular_step h bound route ok
   have grant := allowed h pass
   have changes := (completed bound route ok).changes
-  cases op <;> try exact regularStep
+  cases op <;> try exact ⟨regularStep,ordinary_flow (fun _ => rfl) changes⟩
   case invoke t args target fields slots =>
     rw [advance]
     cases route with
@@ -105,11 +170,20 @@ theorem transition (ih : Offers table ps d sub) (h : Fits s f)
       obtain ⟨landed,leaveOk,rfl,_⟩ := handoff done g ran res
       rw [← modes,List.length_map,id] at back
       rw [id] at used
+      have allCols := (received (row := none) leaveOk back trivial).2
+      rw [(enter_mixed entry).1] at allCols
+      constructor
+      case right =>
+        intro u start closed i mem
+        simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,issued] at closed
+        rcases List.mem_append.mp (allCols mem) with first|last
+        · exact (List.mem_append.mp first).elim
+            (fun m => closed (List.mem_append_left _ m)) (fun m => start m)
+        exact closed (List.mem_append_right _ last)
       split
       · rename_i empty
         have noCols : ResultPorts.owners (fields.getD []) = [] := List.isEmpty_iff.mp empty
-        have holes := (received (row := none) leaveOk back trivial).2
-        rw [(enter_mixed entry).1] at holes
+        have holes := allCols
         simp only [receive,noCols,List.append_nil] at holes
         obtain ⟨c,member,known,old⟩ := h.cases
         refine ⟨regularStep.certain,?_,regularStep.stack,regularStep.exportRow,regularStep.reads⟩
@@ -121,12 +195,6 @@ theorem transition (ih : Offers table ps d sub) (h : Fits s f)
           (fun m => (List.mem_append.mp (old m)).imp Or.inr Or.inr)
       obtain ⟨facts,holes⟩ := received leaveOk back describes
       rw [(enter_mixed entry).1] at holes
-      refine ⟨by simp [Knows],
-        ⟨receive (fields.getD []) row,List.mem_map.mpr ⟨_,used,rfl⟩,facts,?_⟩,trivial,.unknown,by simp [Reads]⟩
-      intro i mem
-      rcases List.mem_append.mp (holes mem) with before|after
-      · exact List.mem_append_left _ (List.mem_append.mpr
-          ((List.mem_append.mp before).imp_right (fun old => h.possible old)))
-      exact List.mem_append_right _ after
+      exact incoming_fits h changes (List.mem_map.mpr ⟨_,used,rfl⟩) facts holes
 
 end Accord.Active

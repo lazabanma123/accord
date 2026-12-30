@@ -24,14 +24,14 @@ private theorem tail_names (table : Table) (s : State) (xs ys : List Op) :
 
 theorem allowed_before {names : List Nat} (next : Route.Children ps d sub) (offer : Offers table ps d sub)
     (start : Tracked a f) (site : Before ps d c f op g)
-    (fits : Starts s f c) (pass : Good table name (scan table s c)) :
+    (fits : Starts table s f c) (pass : Good table name (scan table s c)) :
     (scan table s c).unresolved ⊆ names → Allowed table g op ∧ Listed names g op := by
   induction site generalizing s with
   | clock clk _ ih => exact ih (start.clock clk) (fits.clock clk) pass
   | block eq run clk =>
     intro cover
     rw [eq,scan] at pass cover
-    obtain ⟨_,h,tail⟩ := through next offer start run fits pass.sent
+    obtain ⟨_,h,tail,_⟩ := through next offer start run fits pass.sent
     refine ⟨allowed (h.clock clk) (fun _ m => tail (List.mem_append_left _ m)),?_⟩
     intro i atOp gap
     apply cover
@@ -48,7 +48,7 @@ theorem allowed_before {names : List Nat} (next : Route.Children ps d sub) (offe
     rw [scan] at pass cover
     obtain ⟨x,y⟩ := separated pass
     have here : Fits _ _ := fits
-    have h : Fits _ _ := trace next offer start actual (here.starts _) x
+    have h : Fits _ _ := (trace next offer start actual (here.starts _) x).1
     exact ih (Walk.trace next start actual).last (h.starts _) y (fun _ m => cover (List.mem_append_right _ m))
   | branch cond _ ih =>
     intro cover
@@ -70,12 +70,13 @@ theorem allowed_before {names : List Nat} (next : Route.Children ps d sub) (offe
   | body cond _ ih =>
     intro cover
     rw [scan] at cover
-    obtain ⟨valid,before⟩ := condition next start cond fits
+    obtain ⟨valid,before,_⟩ := condition next offer start cond fits pass
     exact ih valid (before.starts _) (loop_checks pass).2 (fun _ m => cover (List.mem_append_right _ m))
   | again cond body _ _ ih =>
-    obtain ⟨valid,before⟩ := condition next start cond fits
+    obtain ⟨valid,before,_⟩ := condition next offer start cond fits pass
     have walk := Walk.trace next valid body
+    have moves := (trace next offer valid body (before.starts _) (loop_checks pass).2).2
     obtain ⟨_,_,run⟩ := body
-    exact ih walk.last (iteration walk run.path before) pass
+    exact ih walk.last (iteration walk moves run.path before) pass
 
 end Accord.Active

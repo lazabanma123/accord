@@ -20,10 +20,10 @@ theorem through (next : Route.Children ps d sub) (ih : Offers table ps d sub)
     (start : Tracked a f) (ok : Drive.runOps tick (step ps d) ops f = .ok g) (fits : Fits s f)
     (pass : (block table s (ops ++ tail)).calls ⊆ table.entries) :
     Tracked a g ∧ Fits (block table s ops).post g ∧
-      (block table (block table s ops).post tail).calls ⊆ table.entries := by
+      (block table (block table s ops).post tail).calls ⊆ table.entries ∧ Flow table ops f g := by
   unfold Drive.runOps at ok
   induction ops generalizing s f with
-  | nil => simp at ok; cases ok; exact ⟨start,fits,pass⟩
+  | nil => simp at ok; cases ok; exact ⟨start,fits,pass,.idle rfl⟩
   | cons op rest more =>
     rw [List.foldlM_cons] at ok
     obtain ⟨m,one,run⟩ := bind_ok ok
@@ -32,13 +32,29 @@ theorem through (next : Route.Children ps d sub) (ih : Offers table ps d sub)
     obtain ⟨r,kept⟩ := inspect_step op bound next
     have post := transition ih (fits.clock clk) (fun _ x => pass (List.mem_append_left _ x))
       bound r stepOk
-    exact more (kept m stepOk) run post (fun _ x => pass (List.mem_append_right _ x))
+    obtain ⟨last,fits',restPass,moves⟩ := more (kept m stepOk) run post.1
+      (fun _ x => pass (List.mem_append_right _ x))
+    exact ⟨last,fits',restPass,(Flow.clock clk).append (post.2.append moves)⟩
 
 theorem through_block (next : Route.Children ps d sub) (ih : Offers table ps d sub)
     (start : Tracked a f) (ok : Drive.runOps tick (step ps d) ops f = .ok g) (fits : Fits s f)
     (pass : (block table s ops).calls ⊆ table.entries) :
-    Tracked a g ∧ Fits (block table s ops).post g := by
-  obtain ⟨t,h,_⟩ := through (tail := []) next ih start ok fits (by simpa)
-  exact ⟨t,h⟩
+    Tracked a g ∧ Fits (block table s ops).post g ∧ Flow table ops f g := by
+  obtain ⟨t,h,_,moves⟩ := through (tail := []) next ih start ok fits (by simpa)
+  exact ⟨t,h,moves⟩
+
+theorem condition {body side} (next : Route.Children ps d sub) (ih : Offers table ps d sub)
+    (start : Tracked a f) (ok : Drive.testCond tick popCond (step ps d) test f = .ok (side,g))
+    (h : Fits (stable table s (.loop test body)) f)
+    (pass : Good table name (scan table s (.loop test body))) :
+    Tracked a g ∧ Fits (stable table s (.loop test body)) g ∧ Flow table test f g := by
+  have walk := Walk.condition next start ok
+  unfold Drive.testCond at ok
+  obtain ⟨_,clk,rest⟩ := bind_ok ok
+  obtain ⟨_,run,pop⟩ := bind_ok rest
+  have moves := (through_block next ih (start.clock clk) run (h.clock clk) (loop_checks pass).1).2.2
+  have all : Flow table test f g := by
+    simpa using (Flow.clock clk).append (moves.append (Flow.test pop))
+  exact ⟨walk.last,along walk all (fun _ _ m => List.mem_append_left _ m) h,all⟩
 
 end Accord.Active

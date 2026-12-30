@@ -456,4 +456,28 @@ private def reports (ps : Array Procedure) (gaps : List Nat) : Bool :=
 #guard reports (loopRead true) []
 #guard reports (loopRead false) [2]
 
+-- 循环调用只把形参 1 写成占位，对应反序实参 2。另一实参必须仍可读。
+private def loopBack (x : Nat) : Array Procedure :=
+  let main : Procedure := {(caller .owned .owned 2) with
+    code := .seq (.block [.push 0,.mem (.create 0 0 0) "heap",
+      .push 42,.fresh 1 1 "x",.push 7,.fresh 2 2 "y"])
+      (.seq (.loop [.push 1] (.seq (.block [.invoke token [(.owned,2),(.owned,1)] none none [],
+        .drop]) (.exit .stop)))
+      (.seq (.block [.mem (.read x) "use",.ret,.mem (.free 2) "y",.mem (.free 1) "x",
+        .mem (.free 0) "heap"]) (.exit .returned)))}
+  #[main,(afterCall x false)[1]!]
+
+#guard reports (loopBack 1) []
+#guard reports (loopBack 2) [2]
+
+-- 两次独立解包。后一组结果不能覆盖前一组标签，也不能沿用被写回的旧标签。
+private def laterResult (writes : Bool) : Bool :=
+  let a : Active.State := {cases := [{facts := [(1,0)]},{holes := [2],facts := [(1,1)]}]}
+  let op := Op.invoke token (if writes then [(.update,1)] else []) none none []
+  let b := Active.incoming a op [{holes := [5],facts := [(4,1)]},{facts := [(4,0)]}] []
+  let c := Active.choose {b with top := .decision 1 0} true
+  c.possible.contains 2 == writes && c.possible.contains 5
+
+#guard laterResult true && laterResult false
+
 end Accord.Tests.CallEntry

@@ -139,6 +139,7 @@ open Accord
 #print axioms Active.copied
 #print axioms Active.accounted
 #print axioms Active.received
+#print axioms Active.Flow.append
 #print axioms Active.transition
 #print axioms Active.advance_row
 #print axioms Active.closed_holes
