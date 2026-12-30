@@ -5,7 +5,7 @@ import Accord.Proof.TreeCleanup
     释放子树可移除闭包，不会加入新的闭包。 -/
 namespace Accord.Run.Origin.Sourced
 open Physical
-variable {ps : Array Procedure} {f g : Frame}
+variable {ps : Policy} {f g : Frame}
 
 theorem memory {i label} (h : Sourced ps f) (ok : Run.memory f i label = .ok g) :
     Sourced ps g := by
@@ -70,11 +70,17 @@ theorem storage {op} (h : Sourced ps f) (ok : storageOp f op = .ok g) : Sourced 
   obtain ⟨⟨_,items⟩,loop,k⟩ := bind_ok rest
   cases k
   apply h.pushed
-  apply Known.record
-  have all := fold_ok (fun p : Int × List Value => Values ps p.2)
-    (by intro _ mem; simp at mem) loop (by
+  have all := fold_ok (fun p : Int × List Value => ∀ v ∈ p.2, ∃ j, v = Value.scalar j)
+    (by simp) loop (by
       rintro ⟨_,_⟩ _ p hp t hit
-      cases hit; exact hp.cons .scalar)
-  simpa [Values] using all
+      cases hit
+      intro x mem
+      rcases List.mem_cons.mp mem with rfl | h
+      · exact ⟨_,rfl⟩
+      exact hp _ h)
+  refine .record ?_ (Policy.numbers (by simpa using all))
+  intro v mem
+  obtain ⟨k,rfl⟩ := all v (by simpa using mem)
+  exact .scalar
 
 end Accord.Run.Origin.Sourced

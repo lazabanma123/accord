@@ -7,10 +7,10 @@ import Accord.Proof.OriginCalls
 namespace Accord.Run.Origin
 open Physical
 
-variable {ps : Array Procedure} {f g : Frame}
+variable {ps : Policy} {f g : Frame}
 
 private theorem overflow (x : Overflow) : Known ps (overflowValue x) := by
-  apply Known.record
+  refine .record ?_ (Policy.numbers (by simp))
   intro v mem
   simp at mem
   rcases mem with rfl | rfl <;> exact .scalar
@@ -27,7 +27,7 @@ private theorem number {t op r a b v} (ok : binary t op r a b = .ok v) : Known p
 namespace Sourced
 
 private theorem float {d run site op} (h : Sourced ps f)
-    (ok : executeOp ps d run f (.floating site op) = .ok g) : Sourced ps g := by
+    (ok : executeOp ps.program d run f (.floating site op) = .ok g) : Sourced ps g := by
   simp only [executeOp] at ok
   obtain ⟨⟨_,rest⟩,pop,tail⟩ := bind_ok ok
   have hr := h.integer pop
@@ -47,8 +47,9 @@ private theorem awaited {id} (h : Sourced ps f) (ok : waitTask f id = .ok g) :
   repeat' first | contradiction | split at rest
   all_goals cases rest; exact h.same rfl rfl rfl rfl
 
-theorem basic {d op run} (h : Sourced ps f) (atOp : Listed ps op) (plain : ordinary op)
-    (ok : executeOp ps d run f op = .ok g) : Sourced ps g := by
+theorem basic_with {d op run} (h : Sourced ps f) (atOp : Listed ps.program op) (plain : ordinary op)
+    (packed : ∀ ⦃n vs rest⦄, op = .pack n → popArgs f n = .ok (vs,rest) → ps.scalars vs.toArray)
+    (ok : executeOp ps.program d run f op = .ok g) : Sourced ps g := by
   cases op
   case apply | invoke => contradiction
   case floating => exact h.float ok
@@ -83,12 +84,12 @@ theorem basic {d op run} (h : Sourced ps f) (atOp : Listed ps op) (plain : ordin
     obtain ⟨⟨vs,rest⟩,pop,eq⟩ := bind_ok ok
     cases eq
     obtain ⟨bound,out⟩ := h.args pop
-    exact out.pushed (.record (by simpa [Values] using bound))
+    exact out.pushed (.record (by simpa [Values] using bound) (packed rfl pop))
   case field =>
     obtain ⟨⟨v,rest⟩,pop,eq⟩ := bind_ok ok
     obtain ⟨val,out⟩ := h.popped pop
     cases val <;> try contradiction
-    rename_i arr valid
+    rename_i arr valid _
     dsimp only at eq
     split at eq
     · rename_i x hit
@@ -125,6 +126,10 @@ theorem basic {d op run} (h : Sourced ps f) (atOp : Listed ps op) (plain : ordin
          revert k; intro ok
        | have h := (h.popped pop).2; cases z <;> dsimp only at k <;> revert k <;> intro ok)
     | split at ok
+
+theorem basic {ps : Array Procedure} {d op run} (h : Sourced ps f) (atOp : Listed ps op)
+    (plain : ordinary op) (ok : executeOp ps d run f op = .ok g) : Sourced ps g :=
+  h.basic_with atOp plain (fun _ _ _ _ _ _ _ impossible => impossible.elim) ok
 
 end Sourced
 end Accord.Run.Origin

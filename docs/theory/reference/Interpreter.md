@@ -219,6 +219,14 @@
 
 [Before.verified_site](../../../Accord/Proof/BeforeWalk.lean)从实际到达的位置恢复执行前缀、调用路线和权限。分析只使用这些位置上的结论。分支汇合时分别保留两侧的整数事实和返回行。若自动清理没有写回整数也不会新增占位，它会保留已经由 `gather` 确定的列。这个结论需要子调用遵守返回约定。
 
+### 整槽写入还需要什么
+
+[操作数复核](../../../Accord/IR/OperandSafetyCalls.lean)只跟踪资源操作所需的标量和函数来源。形参、返回列、受保护字段各有候选，使用前必须核对构造和调用。候选可以丢失，不能只凭类型名或栈高度认定一个值是标量。当前搜索先尝试标签 0 的分支关系。不满足这个猜测的安全过程可能需要更精细的分析。
+
+[inputs](../../../Accord/Proof/OperandSafety.lean)在实际走到某条指令时给出所需的栈顶标量，固定槽创建还给出槽为空的结论。证明覆盖直接调用和闭包应用。[字段不变量](../../../Accord/Proof/Origin.lean)递归进入记录、闭包捕获和存储树，默认的函数来源证明不要求字段为标量。
+
+[任务复核](../../../Accord/IR/TaskSafety.lean)按任务句柄与借读来源跟踪等待义务。移交句柄会一起移交义务，源对象在等待前不能被移走、改写或释放。未传给子帧的外部槽由子帧访问权限保护。[before](../../../Accord/Proof/TaskSafety.lean)将这份静态摘要对应到实际帧的待处理任务。两个任务可以同时只读同一个源。这个结论适用于解释器的任务表，不承诺真实调度器的活性。
+
 ### 装入后再取出的列
 
 [StoredShape.width](../../../Accord/IR/StoredShape.lean) 约定每条记录中必须活跃的前缀长度。整份程序共用一个边界，可以保护所有列、放开末尾若干列，或放弃对存储内容的假设。例如放开末尾两列时，四列记录只保护前两列，六列记录保护前四列。候选来自开箱指令，仍要逐个核对实际装箱点。可能重排元素的操作只能使用对任意位置都成立的约束。
@@ -265,6 +273,8 @@
 lake build
 lake env lean docs/theory/reference/Interpreter.lean
 lake env lean --run Tests/Checks/CheckProjection.lean
+lake env lean --run Tests/Checks/CheckOperandSafety.lean
+lake env lean --run Tests/Checks/CheckTaskSafety.lean
 lake env lean --run Tests/Checks/CheckFrames.lean
 lake exe accord --heap-limit 2 Tests/fixtures/reborrow.ac
 lake exe accord --heap-limit 1 Tests/fixtures/return-activation.ac

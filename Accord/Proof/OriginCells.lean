@@ -4,7 +4,7 @@ import Accord.Proof.Origin
     只跟踪构造位置，不要求容器区分标量和函数类型。 -/
 namespace Accord.Run.Origin
 open Physical
-variable {ps : Array Procedure} {f g : Frame} {xs : Array Stored} {v : Stored}
+variable {ps : Policy} {f g : Frame} {xs : Array Stored} {v : Stored}
 
 theorem Parts.pop (h : Parts ps xs) : Parts ps xs.pop := by
   intro x m

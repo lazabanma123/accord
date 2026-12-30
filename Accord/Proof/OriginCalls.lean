@@ -5,7 +5,7 @@ import Accord.Proof.CallRoute
     动态调用把捕获值和本次实参依次装入独立空帧。 -/
 namespace Accord.Run.Origin
 open Physical
-variable {ps : Array Procedure} {a b f g : Frame} {vs : List Value}
+variable {ps : Policy} {a b f g : Frame} {vs : List Value}
 
 theorem empty (exec : Execution) : Sourced ps {exec} :=
   ⟨by intro _ mem; simp at mem,by intro _ _ e; simp at e,
@@ -14,7 +14,7 @@ theorem empty (exec : Execution) : Sourced ps {exec} :=
 namespace Sourced
 
 theorem loaded {name n} (h : Sourced ps f) (read : Route.Loaded f a n name vs) :
-    Source ps name ∧ Values ps vs ∧ Sourced ps a := by
+    Source ps.program name ∧ Values ps vs ∧ Sourced ps a := by
   obtain ⟨args,rest,bound,popped,got,rfl⟩ := read
   obtain ⟨xs,tail⟩ := h.args popped
   obtain ⟨clos,out⟩ := tail.popped got

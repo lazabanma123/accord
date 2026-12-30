@@ -1,0 +1,110 @@
+import Accord.Proof.OperandSafety
+import Accord.Source
+
+/-! 运行 lake env lean --run Tests/Checks/CheckOperandSafety.lean。
+    投影相同、栈高相同的记录不能冒充标量。每个反例都直接检查 IR。 -/
+open Accord
+
+private def program (code : Code) : Array Procedure :=
+  #[⟨"main",0,[],[],none,code,#[],[],{}⟩]
+
+private def checked (xs : List Op) : Bool := OperandSafety.Calls.check (program (.block xs))
+
+private def newRoot := Op.mem (.create 0 0 0) "heap"
+private def write := Op.mem (.write 1 0) "a"
+private def create := Op.fresh 1 1 "a"
+
+#guard checked [.push 0,newRoot,.push 7,create,.push 42,write]
+#guard checked [.push 7,.acquire 1 1 "a"]
+#guard !checked [.pack 0,newRoot]
+#guard !checked [.push 0,newRoot,.push 0,newRoot]
+#guard !checked [.push 0,newRoot,.push 7,.mem (.create 1 0 0) "alias"]
+#guard !checked [.pack 0,create]
+#guard !checked [.text (.literal "bad"),write]
+#guard !checked [.push 1,.set 2,.pack 0,.set 2,.get 2,.acquire 1 1 "a"]
+#guard !checked [.push 3,.set 2,.push 0,.set 2,.get 2,write,write]
+#guard !OperandSafety.Calls.check (program (.seq (.block [.push 7]) (.branch (.block [create]) (.block []))))
+#guard !OperandSafety.Calls.check (program (.seq (.block [.push 7]) (.loop [.push 1] (.block [write]))))
+
+private def tk : Token := {text := "target",line := 1,col := 1}
+
+-- 故意伪造代码生成提示。仅第一列普通实参和实际返回语句才能影响验收。
+private def target (arity : Nat) (body : List Op) : Procedure :=
+  { name := "target", arity, widths := List.replicate arity 1
+    modes := List.replicate arity .value, output := none, warnings := #[]
+    code := .seq (.block body) (.exit .returned)
+    numbers := {result := true, ids := .ofList [1,2]} }
+
+private def sends (arg : Op) := OperandSafety.Calls.check <|
+  (program (.block [arg,.push 2,.invoke tk [(.value,0),(.value,0)] none none []])).push
+    (target 2 [.get 1,create,.push 0,.ret])
+
+private def receives (v : Op) := OperandSafety.Calls.check <|
+  (program (.block [.invoke tk [] none none [],create])).push (target 0 [v,.ret])
+
+private def curried (v : Op) := OperandSafety.Calls.check <|
+  (program (.block [.function "target" 0,v,.apply tk 1,.push 2,.apply tk 1,create])).push
+    (target 2 [.get 1,.ret])
+
+private def callback (v : Op) := OperandSafety.Calls.check <|
+  (program (.block [.worker tk "target",.push 2,.apply tk 1,create])).push (target 1 [v,.ret])
+
+#guard sends (.push 1)
+#guard !sends (.pack 0)
+#guard receives (.push 1)
+#guard !receives (.pack 0)
+#guard curried (.push 1)
+#guard !curried (.pack 0)
+#guard callback (.get 1)
+#guard !callback (.pack 0)
+
+-- 第三列由所有实际 pack 决定，不能只采信读取点的字段编号。
+private def record (field : Op) :=
+  checked [.push 1,.pack 0,field,.push 4,.pack 4,.field 2,write]
+
+#guard record (.push 3)
+#guard !record (.pack 0)
+#guard !checked [.push 1,.pack 1,.field 0,write,.pack 0,.pack 1]
+
+-- 标签不匹配的记录占位可安全跳过。测试前重写任一列、返回时覆盖或重名都要拒绝。
+private def conditional (tag : Int) (value : Op) (later : List Op := [])
+    (outputs : List (Nat × Ty) := [(3,.i32),(4,.i32)]) (after : List Op := []) (read : Nat := 4) :=
+  let ops : List Op := [.invoke tk [] none (some outputs) []] ++ later ++
+    [.get 3,.push 0,.binary tk .eq ⟨-99,99⟩]
+  let body : List Op := [.push tag,.set 1,value,.set 2,.gather [(1,.i32),(2,.i32)]] ++ after ++
+    [.push 0,.ret]
+  OperandSafety.Calls.check <|
+    (program (.seq (.block ops) (.branch (.block [.get read,write]) (.block [])))).push
+      (target 0 body)
+
+#guard conditional 0 (.push 1)
+#guard conditional 1 (.pack 0)
+#guard !conditional 0 (.pack 0)
+#guard !conditional 1 (.pack 0) [.push 0,.set 3]
+#guard !conditional 0 (.push 1) [.pack 0,.set 4]
+#guard !conditional 0 (.push 1) (outputs := [(3,.i32),(3,.i32)]) (read := 3)
+#guard !conditional 0 (.push 1) (outputs := [(3,.i32),(4,.i32),(4,.i32)])
+#guard !conditional 0 (.push 1) (after := [.pack 0,.set 2])
+
+private def variant (value : Op) : Array Procedure :=
+  program (.seq (.block [.push 0,newRoot,value,create,.mem (.free 1) "a",.mem (.free 0) "heap",
+    .push 42,.ret]) (.exit .returned))
+
+def main : IO Unit := do
+  let good ← IO.ofExcept (checkProcedures (variant (.push 7)))
+  let bad ← IO.ofExcept (checkProcedures (variant (.pack 0)))
+  unless OperandSafety.Calls.check good.items && !OperandSafety.Calls.check bad.items do
+    throw (IO.userError "栈高相同的空记录与标量没有区分")
+  let result ← IO.ofExcept (interpret good.items)
+  unless result.value == 42 do throw (IO.userError "标量样本结果错误")
+  let .error why := interpret bad.items | throw (IO.userError "记录载荷未触发解释器中断")
+  unless why.contains "需要标量" do throw (IO.userError why)
+  for name in ["bump","allocator","arena","vec","vec-owned","try-new","owned-list","move",
+      "tasks","par","ffi-device","godhood","positive","parallel-pool","primitives/counted","primitives/atomic-slot"] do
+    let p ← IO.ofExcept (checkProgram (← SourceText.load s!"examples/{name}.ac")
+      (grants := ["Audio","Thread","IO"]))
+    unless OperandSafety.Calls.check p.code.items do throw (IO.userError s!"标量复核回归 {name}")
+    let out ← IO.ofExcept p.run
+    if name == "parallel-pool" && out.value != 42 then
+      throw (IO.userError s!"返回列与记录字段的综合样本结果错误 {out.value}")
+  IO.println "operand safety OK"

@@ -109,7 +109,7 @@ theorem Verified.path (v : Verified code (n+1) d p s) :
 
 /-- 任意实际完成的动态应用，包括部分应用，取到的名字有构造指令见证。
     即使执行的目标恰名为 main，也不能靠入口名特例冒充闭包来源。 -/
-theorem application {ps d sub root last pre site k post ys f g a b}
+theorem application {ps : Array Procedure} {d sub root last pre site k post ys f g a b}
     (h : Sourced ps f)
     (atOp : Site ps d sub root last pre (.apply site k) post ys f g a b) :
     ∃ name args caller, Route.Loaded f caller k name args ∧ Source ps name ∧

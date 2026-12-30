@@ -1,4 +1,6 @@
 import Accord.Proof.ActiveFault
+import Accord.Proof.OperandSafety
+import Accord.Proof.TaskSafety
 import Accord.Proof.ElementMatch
 
 open Accord
@@ -75,6 +77,13 @@ open Accord
 #print axioms Run.Entry.Memory.mem
 #print axioms Run.Entry.Memory.progress
 #print axioms Run.Entry.Memory.necessary
+#print axioms Run.Entry.Operand.Call.delivered
+#print axioms Run.Entry.Operand.Params.direct
+#print axioms Run.Entry.Operand.Params.closure
+#print axioms Run.Entry.Operand.inputs
+#print axioms TaskSafety.delivered
+#print axioms TaskSafety.before
+#print axioms TaskSafety.clear
 #print axioms Run.Entry.Memory.succeeds_iff
 #print axioms Run.Entry.Memory.fails_iff
 #print axioms Run.Entry.Memory.blocked_iff

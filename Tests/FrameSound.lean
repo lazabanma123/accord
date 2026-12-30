@@ -277,7 +277,7 @@ private theorem nested_iff (name : String) : Origin.Safe literals (nested name) 
         cases leaf _ (List.mem_cons_self) with
         | value record =>
           cases record with
-          | record fields =>
+          | record fields _ =>
             cases fields _ (Array.mem_singleton.mpr rfl) with
             | closure _ captures =>
               cases captures _ (List.mem_cons_self) with
@@ -290,8 +290,9 @@ private theorem nested_iff (name : String) : Origin.Safe literals (nested name) 
     simp only [List.mem_singleton,forall_eq]
     apply Origin.Safe.value
     apply Origin.Known.record
-    simp only [Array.mem_singleton,forall_eq]
-    exact .closure literal (by simpa using Origin.Known.closure src (xs := []) (by simp))
+    · simp only [Array.mem_singleton,forall_eq]
+      exact .closure literal (by simpa using Origin.Known.closure src (xs := []) (by simp))
+    · intro _ _ impossible; contradiction
 
 example : Origin.Safe literals (nested "child") := (nested_iff _).mpr literal
 example : ¬ Origin.Safe literals (nested "main") := fun h => noMain ((nested_iff _).mp h)

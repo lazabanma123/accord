@@ -33,30 +33,47 @@ theorem Source.checked {name} (h : Source ps name) : PortScan.usesEmpty ps name 
   rw [Bool.or_eq_true]
   exact .inr (Array.any_eq_true.mpr ⟨i,bound,show (!ps[i].code.allOps (avoids name)) by simp [found]⟩)
 
-inductive Known (ps : Array Procedure) : Value → Prop
+/-- 函数来源由程序决定。调用点复核还可选择要求某些字段始终为标量。
+    仅有程序时不施加额外字段约束，旧来源证明无需载荷假设。 -/
+structure Policy where
+  program : Array Procedure
+  fields : Nat → Prop
+
+instance : Coe (Array Procedure) Policy := ⟨fun ps => ⟨ps,fun _ => False⟩⟩
+
+def Policy.scalars (rule : Policy) (xs : Array Value) :=
+  ∀ ⦃i : Nat⦄ ⦃v⦄, rule.fields i → xs[i]? = some v → ∃ k, v = .scalar k
+
+theorem Policy.numbers {rule : Policy} {xs : Array Value}
+    (all : ∀ v ∈ xs, ∃ k, v = Value.scalar k) : rule.scalars xs :=
+  fun _ v _ hit => all v (Array.mem_of_getElem? hit)
+
+inductive Known (ps : Policy) : Value → Prop
   | scalar : Known ps (.scalar k)
   | bytes : Known ps (.bytes data)
   | fixed : Known ps (.fixedArray l k edits)
-  | closure : Source ps name → (∀ x ∈ xs, Known ps x) → Known ps (.closure name xs)
-  | record : (∀ x ∈ xs, Known ps x) → Known ps (.record xs)
+  | closure : Source ps.program name → (∀ x ∈ xs, Known ps x) → Known ps (.closure name xs)
+  | record : (∀ x ∈ xs, Known ps x) → ps.scalars xs → Known ps (.record xs)
 
-inductive Safe (ps : Array Procedure) : Stored → Prop
+inductive Safe (ps : Policy) : Stored → Prop
   | vacant : Safe ps .vacant
   | value : Known ps v → Safe ps (.value v)
   | owned : (∀ x ∈ xs, Safe ps x) → Safe ps (.owned k xs)
 
-def Parts (ps : Array Procedure) (xs : Array Stored) := ∀ v ∈ xs, Safe ps v
-def Trees (ps : Array Procedure) (ts : Std.HashMap Nat (Array Stored)) :=
+def Parts (ps : Policy) (xs : Array Stored) := ∀ v ∈ xs, Safe ps v
+def Trees (ps : Policy) (ts : Std.HashMap Nat (Array Stored)) :=
   ∀ ⦃i : Nat⦄ ⦃xs⦄, ts[i]? = some xs → Parts ps xs
-def Vars (ps : Array Procedure) (m : Std.HashMap Nat Value) :=
+def Vars (ps : Policy) (m : Std.HashMap Nat Value) :=
   ∀ ⦃i : Nat⦄ ⦃v⦄, m[i]? = some v → Known ps v
-def Values (ps : Array Procedure) (vs : List Value) := ∀ v ∈ vs, Known ps v
+def Values (ps : Policy) (vs : List Value) := ∀ v ∈ vs, Known ps v
 
-structure Sourced (ps : Array Procedure) (f : Frame) : Prop where
+structure Sourced (ps : Policy) (f : Frame) : Prop where
   stack : Values ps f.stack
   vars : Vars ps f.vars
   result : ∀ ⦃v⦄, f.result = some v → Known ps v
   trees : Trees ps f.trees
+
+variable {ps : Policy}
 
 theorem Values.cons {xs} (h : Values ps xs) (v : Known ps x) : Values ps (x :: xs) := by
   intro y mem
