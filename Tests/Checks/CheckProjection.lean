@@ -8,6 +8,15 @@ import Tests.RuntimeChecks
     运行 lake env lean --run Tests/Checks/CheckProjection.lean。拒绝类别和原生对照由 CheckC11 检查。 -/
 open Accord
 
+-- 同一行可以只保护前缀。交换位置或向受保护列装入占位都必须使复核失败。
+private def protectedRow : Active.Table := {bound := some 1}
+private def recordFields : Active.Fields := [(7,.cell .i32), (8,.cell .i32)]
+#guard Active.packs protectedRow {holes := [8]} (.seal 1 recordFields)
+#guard !Active.packs protectedRow {holes := [7]} (.seal 1 recordFields)
+#guard !Active.packs {bound := none} {holes := [8]} (.seal 1 recordFields)
+#guard Active.extracted protectedRow (.openCell 1 recordFields []) == [8]
+#guard !Active.packs protectedRow {} (.elements (.swapLast 1 2) {size := 8,alignment := 8})
+
 -- 枚举计算指令，新增构造时必须显式决定是否直接产生整槽操作。
 -- 对没有直接映射的指令，只统计出现情况，不推断它没有资源影响。
 private def mapping : Op → String × Bool
@@ -406,7 +415,7 @@ def main : IO Unit := do
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"port audit: procedures={tally.total} with-call-names={tally.callsWithNames} empty-entries={tally.emptyEntries}"
   IO.println s!"payload audit: procedures={tally.withPayload} unresolved={tally.unresolved}"
-  unless tally.withPayload ≥ 160 && tally.unresolved ≤ 22 do
+  unless tally.withPayload ≥ 160 && tally.unresolved ≤ 7 do
     throw (IO.userError "整槽读写的有效列覆盖减少")
   IO.println s!"access audit: with-shared={tally.sharedFormals} with-resource-result={tally.resourceResults} need-arguments={tally.dependentResults}"
   unless tally.sharedFormals > 0 && tally.resourceResults > 0 do

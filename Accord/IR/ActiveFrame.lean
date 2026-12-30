@@ -1,4 +1,5 @@
 import Accord.IR.Activation
+import Accord.IR.StoredShape
 
 /-! 在复合返回值中同时保留已知整数和可能为空的资源位置。
     分支只按真实的整数比较排除与该路径矛盾的返回情况。 -/
@@ -19,6 +20,8 @@ structure Case where
 abbrev Call := String × Case
 
 structure Table where
+  -- 存储列的保护范围见 StoredShape.width。
+  bound : Option Nat := some 0
   -- 返回时仍可能为空的形参，编号从 1 开始。
   writebacks : List (String × Nat) := []
   entries : List Call := []
@@ -148,12 +151,27 @@ def writebacks (table : Table) (name : String) : Nat → List (Passing × Nat) �
 -- 另一组复合结果到达时，先前的标签只在被写过的位置失效。
 -- 两组返回互相独立。组合过多时放弃旧行关联，保留所有可能空列。
 def incoming (s : State) (op : Op) (fresh : List Case) (back : List Nat) : State :=
-  if s.cases.length * fresh.length ≤ 128 then
+  if s.cases.length * fresh.length ≤ 512 then
     { holes := back ++ s.holes
       facts := keep (touched op) s.facts
       cases := (s.cases.flatMap fun a => fresh.map fun b =>
         ⟨a.holes ++ b.holes, keep (touched op) a.facts ++ b.facts⟩).eraseDups }
   else { holes := back ++ s.possible, cases := fresh }
+
+-- 静态检查每个装入点，用同一上界解释所有取出点。交换元素时只接受
+-- 对任意位置都成立的约束。这里从不按标准库名称或类型名推测存储内容。
+def packs (table : Table) (s : State) : Op → Bool
+  | .seal _ xs => !(ResultPorts.owners (xs.take (Run.StoredShape.width table.bound xs.length))).any s.possible.contains
+  | .elements (.append _ x t) _ =>
+    (table.bound.isNone || table.bound == some 0) &&
+      (table.bound == some 0 || !t.resource || !s.possible.contains x)
+  | .elements (.swapLast ..) _ | .elements (.take ..) _ => table.bound.isNone || table.bound == some 0
+  | _ => true
+
+def extracted (table : Table) : Op → List Nat
+  | .openCell _ xs _ => ResultPorts.owners (xs.drop (Run.StoredShape.width table.bound xs.length))
+  | .elements (.take _ x t _) _ => if table.bound.isSome && t.resource then [x] else []
+  | _ => []
 
 def advance (table : Table) (s : State) (op : Op) : State :=
   match op with
@@ -162,6 +180,8 @@ def advance (table : Table) (s : State) (op : Op) : State :=
     if (ResultPorts.owners (fields.getD [])).isEmpty then
       {regular s op with holes := holes ++ s.holes}
     else incoming s op ((table.results t.text).map (receive (fields.getD []))) holes
+  | op@(.openCell ..) | op@(.elements ..) =>
+    {regular s op with holes := extracted table op ++ s.holes}
   | _ => regular s op
 
 def consistent (k : Nat) (n : Int) (left : Bool) (c : Case) :=

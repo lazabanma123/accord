@@ -1,6 +1,7 @@
 import Accord.Proof.ActiveRelay
 import Accord.Proof.ActiveScalars
 import Accord.Proof.ActiveSource
+import Accord.Proof.ActiveStored
 
 /-! 只给调用约定中实际传递的资源列建立输入条件。
     普通参数、未用的局部编号和无关空列不阻塞调用。 -/
@@ -9,7 +10,7 @@ open Run Run.Physical Run.Entry Acceptance
 
 def Covers (table : Table) (name : String) (args : List Input.Arg) (f : Frame) :=
   ∀ ⦃a b cross⦄, enter f args cross = .ok (a,b) →
-    ∀ label, Fits (table.start name) (stamp b label)
+    ∀ label, Bound table (table.start name) (stamp b label)
 
 def Allowed (table : Table) (f : Frame) : Op → Prop
   | .invoke t args .. => Covers table t.text args f
@@ -19,9 +20,9 @@ def Offered (table : Table) (name : String) (f : Frame) :=
   ∃ row ∈ table.results name, Encodes f row
 
 def Offers (table : Table) (ps : Array Procedure) (d : Nat) (sub : ChildProof) :=
-  ∀ ⦃p f g⦄, sub p f → Fits (table.start p.name) f → f.stack = [] →
+  ∀ ⦃p f g⦄, sub p f → Bound table (table.start p.name) f → f.stack = [] →
     executeCode ps (d+1) p.code f = .ok g →
-      Offered table p.name g ∧ Returned table p.name p.modes.length g
+      (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g
 
 variable {table : Table} {s : State} {f g root : Frame} {op : Op} {ps : Array Procedure}
     {d : Nat} {sub : ChildProof} {args : List Input.Arg} {name : String} {p : Procedure}
@@ -37,7 +38,7 @@ theorem Covers.hole {a b cross j m x} (cover : Covers table name args f)
   have h := (enter_mixed entry).2.binding j _ hit
   simp [Input.Bound,heap,gap] at h
   have mem : j+1 ∈ b.vacant := h.2
-  exact (cover entry "").possible mem
+  exact (cover entry "").1.possible mem
 
 private theorem sent {j m x holes} (hit : args[j]? = some (m,x))
     (heap : m.heap) (gap : x ∈ holes) (base : Nat) :
@@ -56,10 +57,11 @@ private theorem sent {j m x holes} (hit : args[j]? = some (m,x))
       rw [show j+1+base = j+(base+1) by omega,sends]
       split <;> simp [past]
 
-theorem allowed (h : Fits s f) (pass : calls s op ⊆ table.entries) : Allowed table f op := by
+theorem allowed (h : Fits s f) (trees : StoredShape.Trees table.bound f) (pass : calls s op ⊆ table.entries) : Allowed table f op := by
   cases op <;> try trivial
   case invoke t args _ _ _ =>
     intro a b cross entry label
+    refine ⟨?_,trees.direct entry label⟩
     obtain ⟨c,mem,known,holes⟩ := h.cases
     have sentHere : b.vacant ⊆ (sentCase s args c).holes := by
       intro i v
@@ -145,14 +147,30 @@ private theorem ordinary_flow
   simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,same] at closed
   exact closed (added_mono op start new)
 
-theorem transition (ih : Offers table ps d sub) (h : Fits s f)
+private theorem extract_flow
+    (same : ∀ u, issued table u op = extracted table op)
+    (out : g.vacant ⊆ f.vacant ++ extracted table op) :
+    Flow table [op] f g := by
+  intro u start closed i gap
+  simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,same] at closed
+  exact (List.mem_append.mp (out gap)).elim (fun m => start m) (fun m => closed m)
+
+theorem transition (ih : Offers table ps d sub) (input : Bound table s f) (packed : packs table s op)
     (pass : calls s op ⊆ table.entries) (bound : Tracked root f)
     (route : Route ps d sub f op) (ok : step ps d f op = .ok g) :
-    Fits (advance table s op) g ∧ Flow table [op] f g := by
+    Bound table (advance table s op) g ∧ Flow table [op] f g := by
+  have part := stored_step input packed bound route ok
+  have h := input.1
   have regularStep := regular_step h bound route ok
-  have grant := allowed h pass
+  have grant := allowed h input.2 pass
   have changes := (completed bound route ok).changes
-  cases op <;> try exact ⟨regularStep,ordinary_flow (fun _ => rfl) changes⟩
+  cases op <;> try exact ⟨⟨regularStep,part⟩,ordinary_flow (fun _ => rfl) changes⟩
+  case openCell =>
+    exact ⟨⟨fit_extract h regularStep changes part.2 (fun _ => rfl),part.1⟩,
+      extract_flow (fun _ => rfl) part.2⟩
+  case elements =>
+    exact ⟨⟨fit_extract h regularStep changes part.2 (fun _ => rfl),part.1⟩,
+      extract_flow (fun _ => rfl) part.2⟩
   case invoke t args target fields slots =>
     rw [advance]
     cases route with
@@ -165,9 +183,12 @@ theorem transition (ih : Offers table ps d sub) (h : Fits s f)
       unfold step at ok
       rw [call] at ok
       obtain ⟨done,ran,res⟩ := bind_ok ok
-      obtain ⟨⟨row,used,describes⟩,back⟩ := ih proof (permit entry _)
+      obtain ⟨⟨⟨row,used,describes⟩,back⟩,trees⟩ := ih proof (permit entry _)
         (Access.enter_shape (b := child) entry).2.2 ran
-      obtain ⟨landed,leaveOk,rfl,_⟩ := handoff done g ran res
+      obtain ⟨landed,leaveOk,rfl,shared⟩ := handoff done g ran res
+      have sameTrees := congrArg Frame.trees (enter_mixed entry).1
+      have original := input.2.of_eq sameTrees
+      have final := original.returned trees shared
       rw [← modes,List.length_map,id] at back
       rw [id] at used
       have allCols := (received (row := none) leaveOk back trivial).2
@@ -180,6 +201,7 @@ theorem transition (ih : Offers table ps d sub) (h : Fits s f)
         · exact (List.mem_append.mp first).elim
             (fun m => closed (List.mem_append_left _ m)) (fun m => start m)
         exact closed (List.mem_append_right _ last)
+      refine ⟨?_,final.of_eq rfl⟩
       split
       · rename_i empty
         have noCols : ResultPorts.owners (fields.getD []) = [] := List.isEmpty_iff.mp empty

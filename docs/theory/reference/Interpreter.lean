@@ -149,6 +149,12 @@ open Accord
 #print axioms Active.visit
 #print axioms Active.allowed_before
 #print axioms Active.delivered
+#print axioms Run.StoredShape.Trees.sealed
+#print axioms Run.StoredShape.Trees.opened
+#print axioms Run.StoredShape.Trees.elements
+#print axioms Run.StoredShape.Trees.returned
+#print axioms Active.stored_step
+#print axioms Active.fit_extract
 #print axioms Active.before
 #print axioms Active.stack_order
 #print axioms Active.enter_values

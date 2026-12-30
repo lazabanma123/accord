@@ -50,7 +50,7 @@ private theorem tracked (h : Access.Verified code n d p s) : Tracked s s := by
   exact o.2.1
 
 theorem supported (valid : Active.Valid table code.items) (depth : d ≤ 128)
-    (h : Access.Verified code n d p s) (inputs : Active.Fits (table.start p.name) s)
+    (h : Access.Verified code n d p s) (inputs : Active.Bound table (table.start p.name) s)
     (site : Before code.items d p.code s (.invoke t args target fields slots) f)
     (pick : code.items.find? (·.name == t.text) = some q) :
     Active.Covers table q.name args f := by
@@ -71,7 +71,7 @@ theorem active_exit {caller child done cross label}
   · have sound := (procedure_sound (depth := d+1) proof.member (tracked proof) (by omega)).1
     have live := (Active.delivered valid (by omega) sound
       (cover entry label)
-      (Access.enter_shape (b := child) entry).2.2 ok).2
+      (Access.enter_shape (b := child) entry).2.2 ok).1.2
     cases bad with
     | inactive i mem hit => exact clear i (live mem) hit
   obtain ⟨i,m,x,hit,heap,wanted,gap⟩ := Activation.missing pass entry proof ok bad
@@ -80,7 +80,7 @@ theorem active_exit {caller child done cross label}
 /-- 在已经到达的调用位置，子程序完成后一定能归还。 -/
 theorem direct_return {pre caller child done}
     (valid : Active.Valid table code.items) (depth : d < 128)
-    (h : Access.Verified code (n+1) d p s) (inputs : Active.Fits (table.start p.name) s)
+    (h : Access.Verified code (n+1) d p s) (inputs : Active.Bound table (table.start p.name) s)
     (site : Before code.items d p.code s (.invoke t args target fields slots) f)
     (next : ExecutionPrefix p.code (pre ++ [.invoke t args target fields slots]))
     (walk : Walk code.items d (Access.Verified code n (d+1)) s s pre f)
@@ -99,7 +99,7 @@ theorem direct_return {pre caller child done}
 /-- 对单个已到达的整槽原语，没有假定程序或当前指令执行成功。 -/
 theorem slot_failure_iff {op pre}
     (valid : Active.Valid table code.items) (depth : d ≤ 128)
-    (h : Access.Verified code (n+1) d p s) (inputs : Active.Fits (table.start p.name) s)
+    (h : Access.Verified code (n+1) d p s) (inputs : Active.Bound table (table.start p.name) s)
     (site : Before code.items d p.code s op f) (next : ExecutionPrefix p.code (pre ++ [op]))
     (walk : Walk code.items d (Access.Verified code n (d+1)) s s pre f)
     (whole : Memory.Whole op) :
@@ -112,7 +112,7 @@ theorem slot_failure_iff {op pre}
     不假设调用成功、资源列已激活或其他过程的待查清单也为空。 -/
 theorem read_progress {x label pre}
     (valid : Active.Valid table code.items) (depth : d ≤ 128)
-    (h : Access.Verified code (n+1) d p s) (inputs : Active.Fits (table.start p.name) s)
+    (h : Access.Verified code (n+1) d p s) (inputs : Active.Bound table (table.start p.name) s)
     (site : Before code.items d p.code s (.mem (.read x) label) f)
     (next : ExecutionPrefix p.code (pre ++ [.mem (.read x) label]))
     (walk : Walk code.items d (Access.Verified code n (d+1)) s s pre f)
@@ -124,7 +124,7 @@ theorem read_progress {x label pre}
 /-- 写入还要提供标量，且未完成的任务不能占用该槽。 -/
 theorem write_progress {x v label pre}
     (valid : Active.Valid table code.items) (depth : d ≤ 128)
-    (h : Access.Verified code (n+1) d p s) (inputs : Active.Fits (table.start p.name) s)
+    (h : Access.Verified code (n+1) d p s) (inputs : Active.Bound table (table.start p.name) s)
     (site : Before code.items d p.code s (.mem (.write x v) label) f)
     (next : ExecutionPrefix p.code (pre ++ [.mem (.write x v) label]))
     (walk : Walk code.items d (Access.Verified code n (d+1)) s s pre f)
@@ -177,7 +177,7 @@ variable {table : Active.Table} {code : CheckedProcedures}
     {target : Option Nat} {slots : List Nat}
 
 theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
-    (inputs : Active.Fits (table.start p.name) s) (failure : Located code err n d p s) :
+    (inputs : Active.Bound table (table.start p.name) s) (failure : Located code err n d p s) :
     Chain table code err d p s := by
   induction n generalizing d p s with
   | zero => rw [Located] at failure; contradiction
@@ -224,7 +224,7 @@ theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
         | error error =>
           rw [body] at bad; cases bad
           exact .applied room site popped pick len fill called body
-            (ih room (Active.empty_start empty.2) (locate child body))
+            (ih room ⟨Active.empty_start empty.2,StoredShape.Trees.closure fill⟩ (locate child body))
         | ok done =>
           obtain ⟨_,v,ok⟩ := Closure.completed source popped pick fill child body
           rw [body] at bad
@@ -255,7 +255,7 @@ theorem runSource_chain {src : SourceText} {trace fuel limit target limits grant
   obtain ⟨_,main,pick,reason⟩ := runSource_located checked failed
   refine ⟨main,pick,?_⟩
   rcases reason with stopped|⟨t,ok,_,rest⟩
-  · have cause := chain (Active.from_check cert) (by decide) (Active.empty_start rfl) stopped
+  · have cause := chain (Active.from_check cert) (by decide) ⟨Active.empty_start rfl,StoredShape.Trees.empty rfl⟩ stopped
     rw [Located] at stopped
     exact .inl ⟨stopped.2.1,cause⟩
   exact .inr ⟨t,ok,rest⟩

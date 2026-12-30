@@ -15,6 +15,7 @@ def uncertain (s : State) (op : Op) :=
 
 structure Report where
   post : State
+  packed : Bool := true
   calls : List Call := []
   results : List Row := []
   -- 只合并实际 return 处的可能空列，不拿分支汇合后的状态判断返回值。
@@ -26,10 +27,10 @@ def block (table : Table) : State → List Op → Report
   | s, [] => { post := s }
   | s, op::ops =>
     let r := block table (advance table s op) ops
-    {r with calls := calls s op ++ r.calls, unresolved := uncertain s op ++ r.unresolved}
+    {r with packed := packs table s op && r.packed, calls := calls s op ++ r.calls, unresolved := uncertain s op ++ r.unresolved}
 
 def combine (x y : Report) (post : State) : Report :=
-  ⟨post,x.calls ++ y.calls,x.results ++ y.results,x.exits ++ y.exits,
+  ⟨post,x.packed && y.packed,x.calls ++ y.calls,x.results ++ y.results,x.exits ++ y.exits,
     x.unresolved ++ y.unresolved⟩
 
 def join (x y : State) : State :=
@@ -38,6 +39,7 @@ def join (x y : State) : State :=
 -- 循环内调用只可能把摘要列出的形参写成占位。对复合结果保留所有资源列。
 def issued (table : Table) (holes : List Nat) : Op → List Nat
   | .invoke t args _ fields _ => writebacks table t.text 1 args ++ ResultPorts.owners (fields.getD [])
+  | op@(.openCell ..) | op@(.elements ..) => extracted table op
   | op => added holes op
 
 def targets (table : Table) : Op → List Nat
@@ -83,7 +85,7 @@ def scan (table : Table) (s : State) : Code → Report
     let round := stable table s loop
     let r := block table round test
     let c := scan table round body
-    {post := round, calls := r.calls ++ c.calls, results := c.results, exits := c.exits,
+    {post := round, packed := r.packed && c.packed, calls := r.calls ++ c.calls, results := c.results, exits := c.exits,
       unresolved := r.unresolved ++ c.unresolved}
 
 def report (table : Table) (p : Procedure) :=
@@ -94,14 +96,15 @@ def validate (table : Table) (p : Procedure) : Bool :=
   let live := !(p.output.any r.exits.contains) ||
     (checked p && !(demand p).any (table.inputs p.name).contains)
   let back := r.exits.all fun i => p.modes.length < i || table.writebacks.contains (p.name,i)
-  live && back && r.calls.all table.entries.contains && r.results.all (table.results p.name).contains
+  r.packed && live && back && r.calls.all table.entries.contains && r.results.all (table.results p.name).contains
 
 def generate (ps : Array Procedure) (table : Table) : Table :=
   ps.foldl (fun acc p =>
     let r := report table p
-    { writebacks := (r.exits.eraseDups.filter (· ≤ p.modes.length)).map (p.name,·) ++ acc.writebacks
+    { bound := table.bound
+      writebacks := (r.exits.eraseDups.filter (· ≤ p.modes.length)).map (p.name,·) ++ acc.writebacks
       entries := r.calls.eraseDups ++ acc.entries,
-      rows := (r.results.eraseDups.map (p.name,·)) ++ acc.rows }) {}
+      rows := (r.results.eraseDups.map (p.name,·)) ++ acc.rows }) {bound := table.bound}
 
 def propose (ps : Array Procedure) (s : Table) : Nat → Table
   | 0 => s
@@ -111,9 +114,26 @@ def propose (ps : Array Procedure) (s : Table) : Nat → Table
 
 -- 一轮先传入实参，下一轮才可能回传结果。预算只限制候选搜索，
 -- 到达上限仍要复核全表，绝不把超时当成证明。
-def infer (ps : Array Procedure) :=
+def inferWith (ps : Array Procedure) (bound : Option Nat) :=
   let steps := ps.foldl (fun n p => n + 1 + p.modes.countP Passing.heap) 1
-  propose ps {} (2*steps)
+  propose ps {bound} (2*steps)
+
+private def cuts : Op → List Nat
+  | .openCell _ fields _ => fields.zipIdx.filterMap fun ((_,t),i) =>
+    if t.resource then some (fields.length-(i+1)) else none
+  | _ => []
+
+-- 先试所有列均为值。若有未激活列，只试实际开箱时使用的前缀边界。
+-- 预算耗尽时保留原来的无约束分析。每个候选仍须逐过程证明。
+def infer (ps : Array Procedure) : Table := Id.run do
+  let full := inferWith ps none
+  if ps.all (fun p => (report full p).packed) then return full
+  let ns := (ps.toList.flatMap fun p => collect cuts p.code).eraseDups.mergeSort (· ≤ ·)
+  for n in ns.take 8 do
+    if n == 0 then continue
+    let candidate := inferWith ps (some n)
+    if ps.all (fun p => (report candidate p).packed) then return candidate
+  return inferWith ps (some 0)
 
 def check (ps : Array Procedure) : Bool :=
   let table := infer ps

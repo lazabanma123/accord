@@ -18,16 +18,16 @@ private theorem children (eq : n + (d+1) = 129) :
   exact bound
 
 private theorem send_back (pass : Valid table code.items) (proof : Sound code n d p f)
-    (out : Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) :
-    Offered table p.name g ∧ Returned table p.name p.modes.length g := by
+    (out : (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g) :
+    (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g := by
   cases n <;> rw [Sound] at proof
   · contradiction
-  exact ⟨out.1,accounted pass proof.1 out.2⟩
+  exact ⟨⟨out.1.1,accounted pass proof.1 out.1.2⟩,out.2⟩
 
 theorem delivered (pass : Valid table code.items) (eq : n+d = 129)
-    (checked : Sound code n d p f) (inputs : Fits (table.start p.name) f)
+    (checked : Sound code n d p f) (inputs : Bound table (table.start p.name) f)
     (empty : f.stack = []) (ok : executeCode code.items d p.code f = .ok g) :
-    Offered table p.name g ∧ g.vacant ⊆ (report table p).exits := by
+    (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g := by
   induction n generalizing d p f g with
   | zero => rw [Sound] at checked; contradiction
   | succ n ih =>
@@ -39,12 +39,12 @@ theorem delivered (pass : Valid table code.items) (eq : n+d = 129)
     have out := (trace (children (by omega)) offer start path (inputs.starts _) good).1
     have returned := (ReturnControl.end_state member start empty ok).1
     rw [returned] at out
-    obtain ⟨⟨row,mem,evidence⟩,bound⟩ := out
-    refine ⟨⟨row,mem,Encodes.restrict evidence ?_ ?_ ?_⟩,?_⟩
+    obtain ⟨⟨⟨row,mem,evidence⟩,bound⟩,trees⟩ := out
+    refine ⟨⟨⟨row,mem,Encodes.restrict evidence ?_ ?_ ?_⟩,?_⟩,trees.of_eq (by rw [exit])⟩
     all_goals rw [exit] <;> first | rfl | exact List.Subset.refl _ | exact bound | intro; rfl
 
 theorem before (pass : Valid table code.items) (depth : d ≤ 128) (member : p ∈ code.items)
-    (start : Tracked f f) (inputs : Fits (table.start p.name) f)
+    (start : Tracked f f) (inputs : Bound table (table.start p.name) f)
     (site : Before code.items d p.code f op g) :
     Allowed table g op ∧ Listed (report table p).unresolved g op := by
   have offer : Offers table code.items d (Sound code (128-d) (d+1)) :=

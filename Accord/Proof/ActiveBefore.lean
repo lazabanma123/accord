@@ -31,29 +31,29 @@ theorem allowed_before {names : List Nat} (next : Route.Children ps d sub) (offe
   | block eq run clk =>
     intro cover
     rw [eq,scan] at pass cover
-    obtain ⟨_,h,tail,_⟩ := through next offer start run fits pass.sent
-    refine ⟨allowed (h.clock clk) (fun _ m => tail (List.mem_append_left _ m)),?_⟩
+    obtain ⟨_,h,tail,_⟩ := through next offer start run fits ⟨pass.sent,pass.packed⟩
+    refine ⟨allowed (h.clock clk).1 (h.clock clk).2 (fun _ m => tail (List.mem_append_left _ m)),?_⟩
     intro i atOp gap
     apply cover
     apply tail_names
     apply List.mem_append_left
-    simp [uncertain,atOp,(h.clock clk).possible gap]
+    simp [uncertain,atOp,(h.clock clk).1.possible gap]
   | first _ ih =>
     intro cover
     rw [scan] at pass cover
-    have here : Fits _ _ := fits
+    have here : Bound table _ _ := fits
     exact ih start (here.starts _) (separated pass).1 (fun _ m => cover (List.mem_append_left _ m))
   | next actual _ ih =>
     intro cover
     rw [scan] at pass cover
     obtain ⟨x,y⟩ := separated pass
-    have here : Fits _ _ := fits
-    have h : Fits _ _ := (trace next offer start actual (here.starts _) x).1
+    have here : Bound table _ _ := fits
+    have h : Bound table _ _ := (trace next offer start actual (here.starts _) x).1
     exact ih (Walk.trace next start actual).last (h.starts _) y (fun _ m => cover (List.mem_append_right _ m))
   | branch cond _ ih =>
     intro cover
     rw [scan] at pass cover
-    have here : Fits _ _ := fits
+    have here : Bound table _ _ := fits
     have h := here.choose cond
     split at ih
     · rename_i eq
@@ -65,18 +65,18 @@ theorem allowed_before {names : List Nat} (next : Route.Children ps d sub) (offe
   | test clk _ ih =>
     intro cover
     rw [scan] at cover
-    exact ih (start.clock clk) (Fits.clock fits clk) (block_check (loop_checks pass).1)
+    exact ih (start.clock clk) (Bound.clock fits clk) (block_check (loop_checks pass).1)
       (fun _ m => cover (List.mem_append_left _ m))
   | body cond _ ih =>
     intro cover
     rw [scan] at cover
     obtain ⟨valid,before,_⟩ := condition next offer start cond fits pass
     exact ih valid (before.starts _) (loop_checks pass).2 (fun _ m => cover (List.mem_append_right _ m))
-  | again cond body _ _ ih =>
+  | again cond body back _ ih =>
     obtain ⟨valid,before,_⟩ := condition next offer start cond fits pass
     have walk := Walk.trace next valid body
-    have moves := (trace next offer valid body (before.starts _) (loop_checks pass).2).2
+    obtain ⟨atEnd,moves⟩ := trace next offer valid body (before.starts _) (loop_checks pass).2
     obtain ⟨_,_,run⟩ := body
-    exact ih walk.last (iteration walk moves run.path before) pass
+    exact ih walk.last ⟨iteration walk moves run.path before.1,recovered atEnd back⟩ pass
 
 end Accord.Active

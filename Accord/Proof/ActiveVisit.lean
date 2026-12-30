@@ -8,6 +8,12 @@ variable {table : Table} {s : State} {a f g : Frame} {xs : List Op}
     {ps : Array Procedure} {d : Nat} {sub : ChildProof} {name : String}
     {c : Code} {out : Option Exit}
 
+theorem recovered {r : Report} (post : Arrives table name r g out)
+    (back : out = none ∨ out = some .again) : StoredShape.Trees table.bound g := by
+  rcases back with rfl|rfl
+  · exact post.2
+  · exact post
+
 theorem visit (next : Route.Children ps d sub) (offer : Offers table ps d sub)
     (start : Tracked a f) (actual : Drive.Visit tick popCond (step ps d) c f g xs out)
     (fits : Starts table s f c) (pass : Good table name (scan table s c)) :
@@ -15,56 +21,57 @@ theorem visit (next : Route.Children ps d sub) (offer : Offers table ps d sub)
   induction actual generalizing s with
   | block ok =>
     rw [scan] at pass ⊢
-    exact (through_block next offer start ok fits pass.sent).2
+    exact (through_block next offer start ok fits ⟨pass.sent,pass.packed⟩).2
   | @exit e =>
-    have h : Fits _ _ := fits
+    have h : Bound table _ _ := fits
     refine ⟨?_,.idle rfl⟩
     cases e
     case returned =>
-      obtain ⟨row,hit,known⟩ := h.exportRow
-      exact ⟨⟨row,pass.rows hit,known⟩,h.possible⟩
-    all_goals trivial
+      obtain ⟨row,hit,known⟩ := h.1.exportRow
+      exact ⟨⟨⟨row,pass.rows hit,known⟩,h.1.possible⟩,h.2⟩
+    all_goals exact h.2
   | next clk left clk' _ first last =>
     rw [scan] at pass ⊢
     obtain ⟨x,y⟩ := separated pass
     have mid := (Walk.visit next (start.clock clk) left).last
-    have here : Fits _ _ := fits
+    have here : Bound table _ _ := fits
     obtain ⟨ok,moves⟩ := first (start.clock clk) ((here.clock clk).starts _) x
-    have fit : Fits _ _ := ok
+    have fit : Bound table _ _ := ok
     obtain ⟨done,more⟩ := last (mid.clock clk') ((fit.clock clk').starts _) y
     exact ⟨then_last done,((Flow.clock clk).append moves).append ((Flow.clock clk').append more)⟩
   | @skip _ _ _ _ _ ex _ clk _ first =>
     rw [scan] at pass ⊢
-    have here : Fits _ _ := fits
+    have here : Bound table _ _ := fits
     have seen := first (start.clock clk) ((here.clock clk).starts _) (separated pass).1
     exact ⟨then_first seen.1,(Flow.clock clk).append seen.2⟩
   | left cond clk _ first =>
     rw [scan] at pass ⊢
-    have here : Fits _ _ := fits
+    have here : Bound table _ _ := fits
     obtain ⟨done,moves⟩ := first ((start.test cond).clock clk)
       (((here.choose cond).clock clk).starts _) (separated pass).1
     exact ⟨merged (.inl done),(Flow.test cond).append ((Flow.clock clk).append moves)⟩
   | right cond clk _ last =>
     rw [scan] at pass ⊢
-    have here : Fits _ _ := fits
+    have here : Bound table _ _ := fits
     obtain ⟨done,moves⟩ := last ((start.test cond).clock clk)
       (((here.choose cond).clock clk).starts _) (separated pass).2
     exact ⟨merged (.inr done),(Flow.test cond).append ((Flow.clock clk).append moves)⟩
   | done cond => exact (condition next offer start cond fits pass).2
   | stop cond clk body first =>
     obtain ⟨valid,before,test⟩ := condition next offer start cond fits pass
-    have moves := (first (valid.clock clk) ((before.clock clk).starts _) (loop_checks pass).2).2
-    exact ⟨iteration (Walk.visit next (valid.clock clk) body) moves body.path (before.clock clk),
+    obtain ⟨atEnd,moves⟩ := first (valid.clock clk) ((before.clock clk).starts _) (loop_checks pass).2
+    exact ⟨⟨iteration (Walk.visit next (valid.clock clk) body) moves body.path (before.clock clk).1,atEnd⟩,
       test.append ((Flow.clock clk).append moves)⟩
   | ret cond clk _ ih =>
     obtain ⟨valid,before,test⟩ := condition next offer start cond fits pass
     obtain ⟨res,moves⟩ := ih (valid.clock clk) ((before.clock clk).starts _) (loop_checks pass).2
     exact ⟨res,test.append ((Flow.clock clk).append moves)⟩
-  | again cond clk body _ _ first rest =>
+  | again cond clk body back _ first rest =>
     obtain ⟨valid,before,test⟩ := condition next offer start cond fits pass
     have walk := Walk.visit next (valid.clock clk) body
-    have moves := (first (valid.clock clk) ((before.clock clk).starts _) (loop_checks pass).2).2
-    obtain ⟨res,more⟩ := rest walk.last (iteration walk moves body.path (before.clock clk)) pass
+    obtain ⟨atEnd,moves⟩ := first (valid.clock clk) ((before.clock clk).starts _) (loop_checks pass).2
+    have trees := recovered atEnd back
+    obtain ⟨res,more⟩ := rest walk.last ⟨iteration walk moves body.path (before.clock clk).1,trees⟩ pass
     exact ⟨res,(test.append ((Flow.clock clk).append moves)).append more⟩
 
 theorem trace (next : Route.Children ps d sub) (offer : Offers table ps d sub)
