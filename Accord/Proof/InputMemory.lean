@@ -1,12 +1,13 @@
 import Accord.Proof.InputCells
 import Accord.Proof.CallRoute
+import Accord.IR.ReturnControl
 
 /-! 跟踪变量、默认堆、值栈长度和待交回的字段。只有 gather
     可以替换字段列表。这里不需要标量的具体取值。 -/
 namespace Accord.Run.Entry
 open SHITalgebra Physical FrameInputs
 
-def resultAfter (f : Frame) : Op → Option ReturnCheck.Fields
+def bundleAfter (f : Frame) : Op → Option ReturnCheck.Fields
   | .gather xs => some xs
   | _ => f.bundle
 
@@ -14,7 +15,8 @@ structure Change (f g : Frame) (op : Op) : Prop where
   vars : ∀ ⦃i⦄, i ∈ f.vars ∨ i ∈ writes op → i ∈ g.vars
   heap : ∀ b : Bool, (b → f.env 0 = some 0) → root b op → g.env 0 = some 0
   stack : g.stack.length = CallStack.height f.stack.length op
-  bundle : g.bundle = resultAfter f op
+  bundle : g.bundle = bundleAfter f op
+  value : g.result.isSome = ReturnControl.result f.result.isSome op
 
 structure LocalChange (f g : Frame) (op : Op) : Prop extends Change f g op where
   store : Covers f g (Guarded f op)
@@ -23,23 +25,26 @@ variable {s : State} {a f g : Frame} {op : Op} {label : String}
 
 theorem Change.simple (noRoot : root false op = false) (noNames : writes op = [])
     (env : g.env = f.env) (vars : g.vars = f.vars)
-    (bundle : g.bundle = resultAfter f op)
+    (bundle : g.bundle = bundleAfter f op)
+    (value : g.result.isSome = ReturnControl.result f.result.isSome op)
     (stack : g.stack.length = CallStack.height f.stack.length op) : Change f g op := by
-  refine ⟨by simp [noNames,vars],?_,stack,bundle⟩
+  refine ⟨by simp [noNames,vars],?_,stack,bundle,value⟩
   rintro (_|_) h ok
   · rw [noRoot] at ok; contradiction
   rw [env]; exact h rfl
 
 theorem LocalChange.simple (noRoot : root false op = false) (noNames : writes op = [])
-    (env : g.env = f.env) (vars : g.vars = f.vars) (bundle : g.bundle = resultAfter f op)
+    (env : g.env = f.env) (vars : g.vars = f.vars) (bundle : g.bundle = bundleAfter f op)
+    (value : g.result.isSome = ReturnControl.result f.result.isSome op)
     (data : g.heap.data = f.heap.data) (epochs : g.heap.epoch = f.heap.epoch)
     (jobs : g.pending = f.pending) (stack : g.stack.length = CallStack.height f.stack.length op) : LocalChange f g op :=
-  ⟨Change.simple noRoot noNames env vars bundle stack,.same env data epochs jobs⟩
+  ⟨Change.simple noRoot noNames env vars bundle value stack,.same env data epochs jobs⟩
 
 theorem Cells.change (noRoot : root false op = false)
     (size : CallStack.height f.stack.length op = f.stack.length)
-    (keep : resultAfter f op = f.bundle) (h : Cells f g (writes op)) : LocalChange f g op := by
-  refine ⟨⟨fun _ m => h.vars m,?_,by rw [h.stack,size],h.bundle.trans keep.symm⟩,
+    (keep : bundleAfter f op = f.bundle) (ret : ReturnControl.result f.result.isSome op = f.result.isSome)
+    (h : Cells f g (writes op)) : LocalChange f g op := by
+  refine ⟨⟨fun _ m => h.vars m,?_,by rw [h.stack,size],h.bundle.trans keep.symm,by rw [h.result,ret]⟩,
     h.store.restrict (fun _ => trivial)⟩
   rintro (_|_) base ok
   · rw [noRoot] at ok; contradiction
@@ -48,8 +53,8 @@ theorem Cells.change (noRoot : root false op = false)
 theorem memory {i : Owner.Instr} (h : MemoryShape f g i) :
     LocalChange f g (.mem i label) := by
   refine ⟨?_,h.store⟩
-  obtain ⟨vars,env,stack,bundle,_⟩ := h
-  refine ⟨by simp [writes,vars],?_,?_,bundle⟩
+  obtain ⟨vars,env,stack,bundle,value,_⟩ := h
+  refine ⟨by simp [writes,vars],?_,?_,bundle,by rw [value]; rfl⟩
   · intro b base yes
     cases i with
     | create x slot n =>
@@ -85,7 +90,7 @@ private theorem create {x slot n} (h : MemoryShape f g (.create x slot n)) :
 theorem created {id slot n hint} (h : MemoryShape f g (.create id slot n)) :
     LocalChange f g (.fresh id hint label) ∧ LocalChange f g (.acquire id hint label) := by
   obtain ⟨v,e,t⟩ := create h
-  constructor <;> refine ⟨⟨v,?_,t,h.bundle⟩,h.store⟩
+  constructor <;> refine ⟨⟨v,?_,t,h.bundle,by rw [h.result]; rfl⟩,h.store⟩
   all_goals
     intro b heap ok
     simp [root,Lower.respects] at ok
@@ -96,12 +101,12 @@ theorem duplicate {src id label hint fromLabel} (bound : Tracked a f)
     LocalChange f g (.duplicate src id hint label fromLabel) := by
   unfold Run.duplicate at ok
   split at ok
-  · cases ok; exact .simple rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  · cases ok; exact .simple rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   obtain ⟨r,read,made⟩ := bind_ok ok
   obtain ⟨start,_,_,h⟩ := bound.memory_shape read trivial
   obtain ⟨_,_,_,k⟩ := start.memory_shape made trivial
   obtain ⟨v,e,t⟩ := create k
-  refine ⟨⟨?_,?_,?_,k.bundle.trans h.bundle⟩,h.store.trans k.store⟩
+  refine ⟨⟨?_,?_,?_,k.bundle.trans h.bundle,by rw [k.result,h.result]; rfl⟩,h.store.trans k.store⟩
   · rw [←h.vars]; exact v
   · intro b heap pass
     simp [root,Lower.respects] at pass
@@ -119,7 +124,7 @@ theorem released {id} (bound : Tracked a f)
   rw [eq] at first
   split at first
   · cases first
-    exact ⟨⟨fun _ m => h.vars m,h.heap,h.stack,h.bundle⟩,⟨h.store.hidden,h.store.jobs,h.store.root⟩⟩
+    exact ⟨⟨fun _ m => h.vars m,h.heap,h.stack,h.bundle,h.value⟩,⟨h.store.hidden,h.store.jobs,h.store.root⟩⟩
   contradiction
 
 end Accord.Run.Entry

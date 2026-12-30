@@ -52,6 +52,7 @@ structure MemoryShape (f g : Frame) (i : Owner.Instr) : Prop where
     | .read .. => g.stack.length = f.stack.length + 1
     | _ => g.stack = f.stack
   bundle : g.bundle = f.bundle
+  result : g.result = f.result
   store : Covers f g (Guard f i)
 
 end Physical
@@ -71,7 +72,7 @@ private theorem logged {test : Prop} [Decidable test] {start i}
     exact ⟨h.1.same rfl rfl rfl rfl rfl rfl,h.2.1,(fun _ hf w => by
       have step := h.2.2.1 hf w
       exact step.trans (step.valid.same rfl rfl rfl rfl)),
-      by cases i <;> exact ⟨h.2.2.2.vars,h.2.2.2.env,h.2.2.2.stack,h.2.2.2.bundle,
+      by cases i <;> exact ⟨h.2.2.2.vars,h.2.2.2.env,h.2.2.2.stack,h.2.2.2.bundle,h.2.2.2.result,
         h.2.2.2.store.trans (.same rfl rfl rfl rfl)⟩⟩
   · exact h
 
@@ -147,7 +148,7 @@ theorem memory_shape {i label} (h : Tracked a f) (ok : Run.memory f i label = .o
         exact ⟨h.install (x := x) (s := s) (n := encode n') rfl rfl rfl (fun _ _ => rfl) rfl rfl rfl,
           (by apply allocated (s := s) <;> first | rfl | exact binding),
           (fun _ hf w => hf.install (n := encode n') w empty rfl rfl rfl rfl (fun _ _ => rfl)),
-          ⟨rfl,rfl,len,rfl,.install binding empty rfl rfl rfl rfl⟩⟩
+          ⟨rfl,rfl,len,rfl,rfl,.install binding empty rfl rfl rfl rfl⟩⟩
   | read x =>
     simp only [Run.memory,pure_bind] at ok
     repeat' first | contradiction | (refine logged ?_ ok; clear ok) | split at ok
@@ -162,13 +163,13 @@ theorem memory_shape {i label} (h : Tracked a f) (ok : Run.memory f i label = .o
         obtain ⟨rfl,rfl⟩ := ev
         exact ⟨⟨⟨h.names,h.data,h.epochs⟩,h.toRecords.same rfl rfl,h.runtime,h.attached⟩,
           (fun i => (Int.add_zero (count f i)).symm),(fun _ hf _ =>
-            hf.untouched rfl hf.outputs (fun _ live => live) (fun _ _ => ⟨rfl,rfl,rfl⟩)),⟨rfl,rfl,rfl,rfl,.same rfl rfl rfl rfl⟩⟩
+            hf.untouched rfl hf.outputs (fun _ live => live) (fun _ _ => ⟨rfl,rfl,rfl⟩)),⟨rfl,rfl,rfl,rfl,rfl,.same rfl rfl rfl rfl⟩⟩
   | free x =>
     by_cases vac : f.vacant.contains x = true
     · simp only [Run.memory,vac,↓reduceIte] at ok
       cases ok
       exact ⟨h.same rfl rfl rfl rfl rfl rfl,NameBalance.vacant_free rfl rfl (by simpa using vac),
-        (fun _ hf _ => hf.same rfl rfl rfl rfl),⟨rfl,.inl rfl,rfl,rfl,.same rfl rfl rfl rfl⟩⟩
+        (fun _ hf _ => hf.same rfl rfl rfl rfl),⟨rfl,.inl rfl,rfl,rfl,rfl,.same rfl rfl rfl rfl⟩⟩
     have idle := fun {s} => @Tasks.clear f g s x label ok vac
     simp only [Run.memory,vac,Bool.false_eq_true,↓reduceIte,pure_bind] at ok
     split at ok
@@ -187,7 +188,7 @@ theorem memory_shape {i label} (h : Tracked a f) (ok : Run.memory f i label = .o
             val,Heap.applyAt] at ev
         obtain ⟨rfl,rfl⟩ := ev
         refine ⟨?_,withdrawn rfl rfl source,(fun _ hf w => hf.retire w source rfl rfl
-          (fun i ne => by simp [put,ne]) rfl (fun _ _ => rfl)),⟨rfl,.inr rfl,rfl,rfl,
+          (fun i ne => by simp [put,ne]) rfl (fun _ _ => rfl)),⟨rfl,.inr rfl,rfl,rfl,rfl,
             .remove source (fun safe e => safe (e ▸ source)) rfl rfl (by
               intro j ne; simp [put,ne]) rfl (idle source (by simp [val]))⟩⟩
         refine h.retireSlot (x := x) (s := s) (by simp [val]) rfl rfl rfl rfl ?_ (by simp) rfl
@@ -203,7 +204,7 @@ theorem memory_shape {i label} (h : Tracked a f) (ok : Run.memory f i label = .o
       split at ok
       · contradiction
       cases ok
-      refine ⟨h.same rfl rfl rfl rfl rfl rfl,?_,(fun _ hf _ => hf.same rfl rfl rfl rfl),⟨rfl,.inl rfl,rfl,rfl,.same rfl rfl rfl rfl⟩⟩
+      refine ⟨h.same rfl rfl rfl rfl rfl rfl,?_,(fun _ hf _ => hf.same rfl rfl rfl rfl),⟨rfl,.inl rfl,rfl,rfl,rfl,.same rfl rfl rfl rfl⟩⟩
       intro i
       have mem : x ∈ f.vacant := by simpa using vac
       simp only [count,vacant_add,vacant_drop mem,change]
@@ -220,7 +221,7 @@ theorem memory_shape {i label} (h : Tracked a f) (ok : Run.memory f i label = .o
       cases src : f.env x <;> cases dst : f.env y <;>
         simp [Owner.evalWith,Owner.lower,Owner.resolve,src,dst,execute] at ev
       obtain ⟨rfl,rfl⟩ := ev
-      refine ⟨?_,?_,(fun _ hf w => hf.move w.1 w.2 rfl rfl rfl rfl),⟨rfl,.inr rfl,rfl,rfl,
+      refine ⟨?_,?_,(fun _ hf w => hf.move w.1 w.2 rfl rfl rfl rfl),⟨rfl,.inr rfl,rfl,rfl,rfl,
         .transfer (x := x) (y := y) rfl rfl rfl rfl⟩⟩
       case refine_2 =>
         intro i
@@ -268,7 +269,7 @@ theorem memory_shape {i label} (h : Tracked a f) (ok : Run.memory f i label = .o
             simp [Owner.evalWith,Owner.lower,Owner.resolve,src,execute,Heap.step,Heap.lookup,
               val,Heap.applyAt] at ev
           obtain ⟨rfl,rfl⟩ := ev
-          refine ⟨?_,fun i => (Int.add_zero (count f i)).symm,?_,⟨rfl,rfl,len,rfl,
+          refine ⟨?_,fun i => (Int.add_zero (count f i)).symm,?_,⟨rfl,rfl,len,rfl,rfl,
             .update src (fun safe e => safe (e ▸ src)) rfl rfl rfl rfl⟩⟩
           case refine_2 =>
             intro ms hf w

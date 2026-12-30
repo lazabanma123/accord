@@ -274,4 +274,27 @@ private def refusedAtMain (ps : Array Procedure) : Bool :=
 #guard (ExitPorts.main swapped).toOption.isSome
 #guard (ExitPorts.main #[]).toOption.isNone
 
+-- 旧检查接受同样的空资源投影。每个错误都要由原始执行复现。
+private def flow (body : Code) : Array Procedure :=
+  #[{(default : Procedure) with name := "main", code := body}]
+
+private def badExit (body : Code) (why : String) : Bool :=
+  let ps := flow body
+  earlier ps && match checkProcedures ps, run ps with
+  | .error check, .error err => check.startsWith "CALL_EXIT:" && err.contains why
+  | _,_ => false
+
+private def returns : Code := .seq (.block [.push 42,.ret]) (.exit .returned)
+
+-- 缺失整个返回出口的顺序块已经会被 E 拒绝。单独核对控制检查本身也会拒绝。
+#guard !(flow (.block [.push 42,.ret])).all ReturnControl.check
+#guard badExit (.exit .returned) "函数没有返回值"
+#guard badExit (.seq (.block [.push 1]) returns) "值栈非空"
+#guard badExit (.seq (.block [.push 0]) (.branch returns (.exit .returned))) "函数没有返回值"
+#guard badExit (.seq (.loop [.push 1] (.seq (.block [.push 1]) (.exit .stop))) returns) "值栈非空"
+#guard accepted (flow (.seq (.loop [.push 1] (.exit .stop)) returns))
+#guard accepted (flow (.seq (.loop [.push 1] (.seq (.block [.push 1])
+    (.branch returns (.exit .again)))) returns))
+#guard accepted (flow (.seq (.block [.push 1]) (.branch returns returns)))
+
 end Accord.Tests.CallEntry

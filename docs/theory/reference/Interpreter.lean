@@ -110,7 +110,12 @@ open Accord
 #print axioms Run.Entry.isolated
 #print axioms Run.Entry.finish_empty
 #print axioms Run.Entry.finish_fault
+#print axioms ReturnControl.block
+#print axioms ReturnControl.test
+#print axioms ReturnControl.visit
+#print axioms ReturnControl.end_state
 #print axioms Run.Entry.main_empty
+#print axioms Run.Entry.main_finished
 #print axioms Run.Entry.after_main
 #print axioms Run.Entry.locate
 #print axioms Run.Entry.runSource_located

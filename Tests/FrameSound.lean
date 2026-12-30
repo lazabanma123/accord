@@ -129,7 +129,7 @@ private def readSix : Procedure := {(default : Procedure) with
   code := .seq (.block [.port (.create 0 0 0),.port (.create 1 1 0),
     .mem (.read 1) "input",.ret,.port (.free 1),.port (.free 0)]) (.exit .returned)}
 private def borrowed : Code :=
-  .seq (.block [.port (.create 0 0 0),restoreName,useSix,suspendName,.port (.free 0)])
+  .seq (.block [.port (.create 0 0 0),restoreName,useSix,.ret,suspendName,.port (.free 0)])
     (.exit .returned)
 private def six := PortScan.inputs [.value,.value,.value,.value,.value,.shared] true
 private def emptyStart (_ : Nat) : Int := 0

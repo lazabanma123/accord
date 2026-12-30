@@ -565,23 +565,24 @@ open SHITalgebra
 private def acceptsOps (ops : List Accord.Op) (modes : List Passing := []) : Bool :=
   let main : Accord.Procedure := {
     name := "main",arity := 0,widths := [],modes := [],output := none,warnings := #[]
-    code := .seq (.block ([.push 0,.mem (.create 0 0 0) "heap"] ++ ops ++ [.mem (.free 0) "heap"])) (.exit .returned)}
+    code := .seq (.block ([.push 0,.mem (.create 0 0 0) "heap"] ++ ops ++
+      [.push 0,.ret,.mem (.free 0) "heap"])) (.exit .returned)}
   -- 测试交接槽号。为接收两个结果的调用提供相同类型的返回列，
   -- 避免误把布局不一致当成交接槽号错误。
   let packed : Code := .seq (.block [.port (.create 0 0 0),.push 1,.set 1,
     .vacant 2 1,.gather [(1,.bool),(2,.ownedI32)],.push 0,.ret,.port (.free 2),.port (.free 0)]) (.exit .returned)
   let f : Accord.Procedure := {(default : Accord.Procedure) with
     name := "f", arity := modes.length, modes
-    code := if ops.any (fun op => op matches .invoke _ _ _ (some _) _) then packed else .exit .returned}
+    code := if ops.any (fun op => op matches .invoke _ _ _ (some _) _) then packed else .seq (.block [.push 0,.ret]) (.exit .returned)}
   (checkProcedures #[main,f]).toOption.isSome
 
-private def discarded : List Accord.Op := [.fresh 1 1 "old",.mem (.free 1) "old"]
+private def discarded : List Accord.Op := [.push 1,.fresh 1 1 "old",.mem (.free 1) "old"]
 
-#guard acceptsOps (discarded ++ [.fresh 2 1 "new",.mem (.free 2) "new"])
+#guard acceptsOps (discarded ++ [.push 2,.fresh 2 1 "new",.mem (.free 2) "new"])
 #guard acceptsOps discarded
 #guard !acceptsOps (discarded ++ [.duplicate 1 2 1 "old" "new",.mem (.free 2) "new"])
 #guard ([Passing.shared,.owned,.taken]).all fun mode =>
-  !acceptsOps (discarded ++ [.invoke {text := "f",line := 1,col := 1} [(mode,1)] none none []]) [mode]
+  !acceptsOps (discarded ++ [.invoke {text := "f",line := 1,col := 1} [(mode,1)] none none [],.drop]) [mode]
 
 -- 如果只做 zip，就可能丢掉尾部的资源列，错误地通过空投影。
 private def receive (slots : List Nat) : Accord.Op :=

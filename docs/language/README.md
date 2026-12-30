@@ -1020,7 +1020,7 @@ lake env lean --run Main.lean --api-diff before.json after.json
 
 [任务借读证明](../../Accord/Proof/TaskBridge.lean)将静态句柄名与执行器的活槽对应起来。等待之前两端都不能腾空。可用 `--trace` 里的 `Start` 和 `Join` 事件核对槽号与世代。给定局部输入的实际读者都有静态记录，启动、移动句柄和等待可保持这项覆盖。等待只撤销对应任务的借读。授权检查核对推导出的能力集合，外部声明的真实性仍由平台保证。
 
-[源码解释定理](../../Accord/Proof/SourceSound.lean)从 `runSource` 追踪主帧和实际进入的子调用，区分直接调用、部分应用和闭包执行。成功时主帧在所有编号上清空名字和堆槽，配额恢复。每个已完成过程的整槽回放闭合，已完成指令的任何前缀都有安全回放。见[证明与边界](../theory/reference/Interpreter.md)。[复制证明](../../Accord/IR/Duplicate.lean)另核对普通复制的活跃源、未激活位置和配额失败。运行 `lake env lean --run Tests/Checks/CheckHandoff.lean` 可[核对原生程序实际交接的对象](../../Tests/Checks/CheckHandoff.lean)。
+[源码解释定理](../../Accord/Proof/SourceSound.lean)从 `runSource` 追踪主帧和实际进入的子调用，区分直接调用、部分应用和闭包执行。主过程主体执行完就能清空名字和堆槽并通过 `finish`，此后单独检查入口结果的类型和配额恢复。每个已完成过程的整槽回放闭合，已完成指令的任何前缀都有安全回放。见[证明与边界](../theory/reference/Interpreter.md)。[复制证明](../../Accord/IR/Duplicate.lean)另核对普通复制的活跃源、未激活位置和配额失败。运行 `lake env lean --run Tests/Checks/CheckHandoff.lean` 可[核对原生程序实际交接的对象](../../Tests/Checks/CheckHandoff.lean)。
 
 [中断前缀定理](../../Accord/Proof/PrefixSafety.lean)区分静态拒绝、过程执行中断和过程完成后的入口检查失败。对于已进入驱动且中断的受检过程（调用深度不超过 128 帧），固定初始帧、控制树、预算和错误后，本帧已完成的指令序列唯一，其整槽投影的每个前缀都安全。失败指令内部的部分工作不计入该序列。中断时可能仍有活资源，不保证清理或回滚。
 

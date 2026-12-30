@@ -1,5 +1,6 @@
 import Accord.Proof.ReturnStages
 import Accord.Proof.ExitLocal
+import Accord.Proof.ControlFlow
 import Accord.Proof.ReturnGuard
 
 /-! 在真正的 leave 上证明两个交接循环都能通过。保留后续中断的
@@ -10,14 +11,10 @@ open Transfer NameBalance ExitPorts
 variable {a b : Frame} {args : List Input.Arg} {output target : Option Nat}
     {layout : Option ReturnCheck.Fields} {err : String}
 
-/-- 两个交接循环之后尚需核对的条件。 -/
+/-- 交接循环、独立清理和返回控制均已排除。只剩单结果的不活跃标记。 -/
 inductive Obstacle (b : Frame) (output : Option Nat) : String → Prop
   | inactive (i : Nat) (present : i ∈ b.vacant) (whereAt : output = some i) :
       Obstacle b output "MATCH: 被调者遗留非活跃位置"
-  | localExit {e} (control : ControlFault b e) : Obstacle b output e
-  | boundary (bad : ¬ (b.exit == some .returned && b.stack.isEmpty) = true) :
-      Obstacle b output "RESOURCE: 调用出口未清理"
-  | value (bad : b.result = none) : Obstacle b output "内部错误：缺少函数结果"
 
 private theorem at_bind {α β : Type} {x : Check α} {k : α → Check β} (P : α → Prop)
     (bad : (x >>= k) = .error err) (good : ∃ y, x = .ok y ∧ P y) :
@@ -41,6 +38,7 @@ theorem progress (ok : Status a b args output target layout)
     (keep : (layout.isSome || output.isSome || args.any (·.1.heap)) = true →
       Intact a b args ∧ Accounted a b args)
     (plain : (layout.isSome || output.isSome || args.any (·.1.heap)) = false → EmptyStore b)
+    (exited : b.exit = some .returned ∧ ReturnControl.Returned b)
     (zero : 0 ∉ b.vacant)
     (init : Pending b (Waiting args 0 b output) [0] b.vacant)
     (bad : leave a b args output target layout = .error err) :
@@ -144,29 +142,20 @@ theorem progress (ok : Status a b args output target layout)
       have nz : i ≠ 0 := by rintro rfl; exact zero mem.1
       exact .inactive _ mem.1 (by simpa using (mem.2.resolve_left nz))
   rename_i empty
+  obtain ⟨ret,stack,has⟩ := exited
+  obtain ⟨val,value⟩ := Option.isSome_iff_exists.mp has
   split at back
   · rename_i alone
-    cases e : finish b with
-    | error other =>
-      rw [e] at back
-      cases back
-      exact .localExit (finish_fault (plain (by simpa using alone)) e)
-    | ok x => rw [e] at back; contradiction
+    rw [finish_empty (plain (by simpa using alone)) ret value stack] at back
+    contradiction
   rename_i shared
   have crosses : (layout.isSome || output.isSome || args.any (·.1.heap)) = true := by
     cases h : layout.isSome || output.isSome || args.any (·.1.heap)
     · rw [h] at shared; contradiction
     rfl
   have clean := base crosses
-  simp only [clean,beq_self_eq_true,Bool.and_true] at back
-  split at back
-  case isFalse h => cases back; exact .boundary h
-  split at back
-  case h_2 bad =>
-    cases back
-    exact .value (by cases e : b.result with
-      | none => rfl
-      | some x => exact False.elim (bad x e))
+  simp only [ret,stack,clean,value,List.isEmpty_nil,beq_self_eq_true,
+    show (some Exit.returned == some .returned) = true from rfl,Bool.and_true,↓reduceIte] at back
   have account {out : Frame} {ps : List Nat} (all : Visible b ps)
       (failed : resume a b out ps u.2.2.1 = .error err) (ready : Places a b args out [] [] []) :
       Obstacle b output err :=
@@ -224,10 +213,17 @@ theorem transfer {code : CheckedProcedures} {n d : Nat} {q : Procedure} {f child
   have start : Cross q args layout → a.env 0 = some 0 := by
     rw [rest]; exact (Access.enter_shape entered).1
   have base := fun yes => (service yes).name
+  have tracked : Tracked (stamp child label) (stamp child label) := by
+    have origin := proof.entry.1
+    cases n <;> rw [Origin.Verified] at origin
+    · contradiction
+    exact origin.2.1
+  have exited := ReturnControl.end_state (bundle := code) proof.member tracked
+    (Access.enter_shape entered).2.2 ran
   have cert := basis parent permit recv ok final start base names noZero
   refine ⟨names,progress ok cert base (fun yes => ⟨intact modes entered yes proof ran (service yes),
     accounted entered yes proof ran ok.original⟩)
-    (isolated entered proof ran ok.types names) (root_present names noZero base) wait ?_⟩
+    (isolated entered proof ran ok.types names) exited (root_present names noZero base) wait ?_⟩
   unfold back at bad
   cases e : leave a b args q.output target layout <;> rw [e] at bad
   · cases bad; rfl

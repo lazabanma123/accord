@@ -136,7 +136,13 @@
 * 调用者没有移交的活槽允许在子帧中没有名字。子过程必须保留它们的载荷和世代。[coverage](../../../Accord/Proof/SlotWalk.lean)证明出口没有名字的活槽，在入口也已经没有名字。这条性质包含嵌套调用。
 * 移交的槽和入口为空的槽，只要返回时仍存活，就必须有名字。[Places](../../../Accord/Proof/ReturnPosition.lean)沿真实的交接顺序跟踪这些槽，证明出口名字与已写回的位置一一对应。两个独占形参可以交换槽，调用者也可以把移交出去的名字再次用作结果名。
 
-[settle](../../../Accord/Proof/ReturnGuard.lean)用这两项事实排除核账失败。[transfer](../../../Accord/Proof/ReturnProgress.lean)直接用于失败路径，无须假设 `leave` 成功。此时仍可能发生单结果占位、控制出口、值栈或结果值错误。手写 IR 可以把未激活列作为单个结果交出。普通复合返回中允许这种列，不能在所有返回上统一禁止占位。
+[settle](../../../Accord/Proof/ReturnGuard.lean)用这两项事实排除核账失败。[transfer](../../../Accord/Proof/ReturnProgress.lean)直接用于失败路径，无须假设 `leave` 成功。此处只剩单个资源结果被标为未激活这一种错误，复合结果允许的占位可正常归还。手写 IR 可以把未激活列作为单个结果交出。普通复合返回中允许这种列，不能在所有返回上统一禁止占位。
+
+## 过程怎样到达返回出口
+
+[ReturnControl](../../../Accord/IR/ReturnControl.lean)在检查时跟踪值栈高度上界和结果是否已写入。`CALL_EXIT` 拒绝漏写结果、残留值栈或没有合格出口的路径。只汇合能够顺序继续的分支，取栈高度的最大值，以及两臂都能保证的结果状态。循环先计算条件并弹栈，正常回边、继续和退出都要符合循环入口的上界。已经返回的分支单独检查。
+
+[指令证明](../../../Accord/Proof/InputSteps.lean)覆盖实际步骤成功时的值栈高度和结果标志。[visit](../../../Accord/Proof/ControlFlow.lean)再沿 `Drive.Visit` 处理条件弹栈及跳转。[end_state](../../../Accord/Proof/ControlFlow.lean)据此证明，从空栈和合法跟踪状态进入受检过程，若主体执行完，则必有明确的返回出口、结果和空栈。这项结论不保证主体一定终止，也不判断返回值的类型。
 
 ## 主帧和独立帧如何清空
 
@@ -144,7 +150,7 @@
 
 [独立帧](../../../Accord/Proof/ExitLocal.lean)从空堆执行，出口不交付资源。每个名字的重数为零，所以没有活绑定或占位。无名活槽必须来自入口，入口没有这样的槽，所以所有物理槽为空。树表只附着在活槽上。[等待表](../../../Accord/Proof/TaskSlots.lean)中的任务及其借用的输入也必须存活，这条性质穿过封装、解包、嵌套调用和等待。因此两个表也为空。
 
-[main_empty](../../../Accord/Proof/MainExit.lean)只要求主过程主体已经执行到出口，不假设最终检查成功。如果解释器在这之后拒绝，[after_main](../../../Accord/Proof/MainExit.lean)将原因限制为返回控制、缺少结果、栈未清空、入口结果不是整数或分配预算未恢复。堆已清空与预算计数恢复需要分开证明。
+[main_empty](../../../Accord/Proof/MainExit.lean)只要求主过程主体已经执行到出口，不假设最终检查成功。[main_finished](../../../Accord/Proof/MainExit.lean)进一步证明此时 `finish` 必定成功。如果解释器在这之后拒绝，[after_main](../../../Accord/Proof/MainExit.lean)将原因限制为入口结果不是整数或分配预算未恢复。堆已清空与预算计数恢复需要分开证明。
 
 ## 追踪一个容器元素
 

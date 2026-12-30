@@ -167,7 +167,7 @@ theorem exact_exit {caller : Frame} {label : String}
     (ran : executeCode code.items d p.code (stamp b label) = .ok g) :
     Exact args p.output cross g := by
   obtain ⟨xs,_,final,cols,occ⟩ := completed_path checked child ran
-  have field := cols (Access.enter_shape enterOk).2
+  have field := cols (Access.enter_shape enterOk).2.1
   have all : claims args p.output g = expected p ++ (xs.foldl advance (start p)).fields := by
     rw [claims,expected,modes,field]
   refine ⟨?_,by rw [all]; exact final.distinct⟩

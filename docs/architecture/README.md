@@ -57,7 +57,7 @@
 | 何时建堆、汇合分支、退出作用域 | [块和控制流](../../Accord/IR/Lower/Block.lean)、[清理和归还](../../Accord/IR/Lower/Cleanup.lean) |
 | 如何组装普通函数、外部函数和回调 | [过程生成与访问检查](../../Accord/IR/Lower/Procedure.lean) |
 
-缓存保存分配器和借用检查之前的过程。命中缓存也会检查字节视图权限与模块可见性，再对整组过程检查分配器依赖、借用、资源投影、交接槽号、[入口与调用端口](../../Accord/IR/PortScan.lean)、[形参及结果权限](../../Accord/IR/Access.lean)、[直接调用的签名与同名参数](../../Accord/IR/CallCheck.lean)、[堆与写回变量](../../Accord/IR/FrameInputs.lean)、[传值实参数量](../../Accord/IR/CallStack.lean)、[返回布局](../../Accord/IR/ReturnCheck.lean)、[归还资源名](../../Accord/IR/ExitPorts.lean)和逻辑契约。[资源计划](../../Accord/IR/Plan.lean)定义 `checkProcedures` 和 `CheckedProcedures`，[交接证明](../../Accord/Proof/Handoff.lean)可直接使用这个边界。
+缓存保存分配器和借用检查之前的过程。命中缓存也会检查字节视图权限与模块可见性，再对整组过程检查分配器依赖、借用、资源投影、交接槽号、[入口与调用端口](../../Accord/IR/PortScan.lean)、[形参及结果权限](../../Accord/IR/Access.lean)、[直接调用的签名与同名参数](../../Accord/IR/CallCheck.lean)、[堆与写回变量](../../Accord/IR/FrameInputs.lean)、[传值实参数量](../../Accord/IR/CallStack.lean)、[返回布局](../../Accord/IR/ReturnCheck.lean)、[归还资源名](../../Accord/IR/ExitPorts.lean)、[返回控制](../../Accord/IR/ReturnControl.lean)和逻辑契约。[资源计划](../../Accord/IR/Plan.lean)定义 `checkProcedures` 和 `CheckedProcedures`，[交接证明](../../Accord/Proof/Handoff.lean)可直接使用这个边界。
 
 ### 怎样指认同一次操作
 

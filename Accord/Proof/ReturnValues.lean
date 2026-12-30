@@ -115,7 +115,7 @@ theorem payload {args : List Input.Arg} {caller child done : Frame} {q : Procedu
     Payload done args layout := by
   have seen := next.allOps (code.results _ parent.member) (.invoke t args dst layout slots) (by simp)
   obtain ⟨valid,matchCols⟩ := linked seen pick
-  obtain ⟨kept,ready,cols⟩ := exported proof (Access.enter_shape entry).2 ran valid
+  obtain ⟨kept,ready,cols⟩ := exported proof (Access.enter_shape entry).2.1 ran valid
   refine ⟨ReturnCheck.trans cols matchCols,?_,?_⟩
   · intro i x hit
     have atI := (enter_mixed entry).2.binding _ _ hit

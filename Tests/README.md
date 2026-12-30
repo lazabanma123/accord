@@ -43,7 +43,7 @@ lake exe accord --check examples/invalid/moved.ac
 | `parent!` 来源、自动归还、提前返回与跨模块调用 | `lake env lean --run Tests/Checks/CheckParentRelease.lean` |
 | 计数池、弱句柄、释放轨迹与私有字段 | `lake env lean --run Tests/Checks/CheckCounted.lean` |
 | 降级与缓存 | `lake build` 运行[解释器回归](Interpreter.lean)，区分 `type_of(make(1))` 与实际调用工厂的堆根和清理事件。`lake env lean --run Tests/Checks/CheckLowerCache.lean` 比较普通编译和缓存编译的结果、诊断及复用数 |
-| 直接调用的目标、签名、借读与独占、默认堆、写回变量、值栈、复合返回、出口交接名及主帧拒绝孤立的资源返回 | `lake build Tests.CallEntry` 验证[手工过程](CallEntry.lean)在检查期被拒绝的原因，并直接执行同一份过程核对解释器的行为 |
+| 直接调用的目标、签名、借读与独占、默认堆、写回变量、值栈、复合返回、出口交接名、主帧资源交付限制以及循环和提前返回的栈检查 | `lake build Tests.CallEntry` 验证[手工过程](CallEntry.lean)在检查期被拒绝的原因，并直接执行同一份过程核对解释器的行为 |
 | 嵌套调用、同槽别名、端口、占位、返回列和清理预算 | `lake build` 包含[跨帧回归](FrameSound.lean)（含通过旧检查、仅因端口条件被拒绝的三组指令，嵌套捕获和部分应用反例，以及保持槽号与世代却改变缓冲区元素的手工指令）和[容器移交与反例](ElementSound.lean)。`lake env lean docs/theory/reference/Interpreter.lean` 打印[解释器定理](../docs/theory/reference/Interpreter.md)的公理依赖 |
 | 共享形参与写回 | `lake env lean --run Tests/Checks/CheckFrames.lean` 用 Clang 对照[二次转借](fixtures/reborrow.ac)，返回 42，分配和释放各两次。`lake build` 另测子帧除零和独占重叠拒绝 |
 | 最终过程与资源投影 | `lake env lean --run Tests/Checks/CheckProjection.lean` 核对指令映射、共享形参和结果权限以及[端口前提](../docs/theory/reference/Interpreter.md#怎样核对端口前提)，对普通形参和空帧分别检查。[解释器回归](Interpreter.lean)另检查 `Vec(Owned(i32))` 的实际交接、缺失和多余的槽号、跨两层重复转借 |

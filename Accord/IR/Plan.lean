@@ -1,6 +1,6 @@
 import Accord.IR.FrameInputs
 import Accord.IR.CallCheck
-import Accord.IR.CallStack
+import Accord.IR.ReturnControl
 import Accord.IR.ReturnCheck
 import Accord.IR.ExitPorts
 
@@ -17,6 +17,7 @@ structure CheckedProcedures where
   calls : ∀ p ∈ items, p.code.allOps (CallCheck.check items) = true
   inputs : ∀ p ∈ items, FrameInputs.check items p = true
   stack : ∀ p ∈ items, CallStack.check p = true
+  control : ∀ p ∈ items, ReturnControl.check p = true
   exits : ∀ p ∈ items, ExitPorts.check p = true
   results : ∀ p ∈ items, p.code.allOps (ReturnCheck.check (items.map ReturnCheck.view)) = true
 
@@ -46,9 +47,12 @@ def checkProcedures (ps : Array Procedure) : Check CheckedProcedures := do
     (fun n => s!"CALL_RESULT: {n} 调用的过程未在所有出口提供约定的返回列")
   let ⟨exits⟩ ← certify ps ExitPorts.check
     (fun n => s!"CALL_PORT: {n} 的共享堆、形参或返回对象未满足归还约定")
+  let ⟨control⟩ ← certify ps ReturnControl.check
+    (fun n => s!"CALL_EXIT: {n} 未保证到达返回出口、提供结果并清空值栈")
   return ⟨ps,Array.all_eq_true_iff_forall_mem.mp project,Array.all_eq_true_iff_forall_mem.mp hints,
     ports,Array.all_eq_true_iff_forall_mem.mp access,Array.all_eq_true_iff_forall_mem.mp calls,
     Array.all_eq_true_iff_forall_mem.mp inputs,Array.all_eq_true_iff_forall_mem.mp stack,
-    Array.all_eq_true_iff_forall_mem.mp exits,Array.all_eq_true_iff_forall_mem.mp results⟩
+    Array.all_eq_true_iff_forall_mem.mp control,Array.all_eq_true_iff_forall_mem.mp exits,
+    Array.all_eq_true_iff_forall_mem.mp results⟩
 
 end Accord

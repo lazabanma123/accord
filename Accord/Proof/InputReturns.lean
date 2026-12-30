@@ -23,7 +23,7 @@ private theorem deliverFields {xs : List (Nat × Ty)} {k : Nat × Ty → Cols �
     cases ok
     simp [ResultPorts.sameTypes] at same
     rw [same]
-    exact .same rfl rfl
+    exact .same rfl rfl rfl
   | cons hd xs ih =>
     obtain ⟨src,ty⟩ := hd
     rw [List.forIn_cons] at ok
@@ -42,21 +42,23 @@ private theorem deliverFields {xs : List (Nat × Ty)} {k : Nat × Ty → Cols �
         unfold columns; exact (List.filterMap_append ..).symm) ▸ after.trans tail
 
 private theorem resumed {ports handed} (ok : resume a b f ports handed = .ok g) :
-    g.vars = f.vars ∧ g.stack = f.stack := by
+    g.vars = f.vars ∧ g.stack = f.stack ∧ g.result = f.result := by
   unfold resume at ok
   obtain ⟨_,_,rest⟩ := bind_ok ok
   obtain ⟨⟨⟩,_,last⟩ := bind_ok rest
   cases last
-  split <;> exact ⟨rfl,rfl⟩
+  split <;> exact ⟨rfl,rfl,rfl⟩
+
 theorem leave_values (ok : leave a b args output target outputs = .ok g) :
     (∀ ⦃i⦄, i ∈ a.vars ∨ i ∈ columns (outputs.getD []) → i ∈ g.vars) ∧
+    g.result = a.result ∧
     g.stack.length = a.stack.length + if output.isSome || outputs.isSome then 0 else 1 := by
   by_cases layout : ResultPorts.compatible b.bundle outputs = true
   case neg => simp only [leave,layout] at ok; contradiction
   simp only [leave,layout,↓reduceIte] at ok
   obtain ⟨u,one,rest⟩ := bind_ok ok
   have params := fold_ok (fun z : Frame × List Nat × List Nat × List Nat × Std.Legacy.Range =>
-    Delivered a z.1 []) (.same rfl rfl) one (by
+    Delivered a z.1 []) (.same rfl rfl rfl) one (by
       rintro ⟨mode,id⟩ _ p hp t hit
       clear ok rest one
       dsimp only at hit
@@ -65,7 +67,7 @@ theorem leave_values (ok : leave a b args output target outputs = .ok g) :
       all_goals repeat' first | contradiction | split at hit
       all_goals
         cases hit
-        refine ⟨?_,hp.stack⟩
+        refine ⟨?_,hp.stack,hp.result⟩
         intro i mem
         first | exact hp.vars mem | exact Std.HashMap.mem_insert.mpr (.inr (hp.vars mem)))
   obtain ⟨v,two,last⟩ := bind_ok rest
@@ -85,13 +87,13 @@ theorem leave_values (ok : leave a b args output target outputs = .ok g) :
       all_goals
         cases hit; refine ⟨_,rfl,rfl,?_⟩
         simp only [columns,List.filterMap_cons,own,↓reduceIte,List.filterMap_nil]
-        exact .same rfl rfl
+        exact .same rfl rfl rfl
     · rename_i plain
       repeat' first | contradiction | split at hit
       all_goals
         cases hit; refine ⟨_,rfl,rfl,?_⟩
         simp only [columns,List.filterMap_cons,plain,List.filterMap_nil]
-        exact .insert rfl rfl))
+        exact .insert rfl rfl rfl))
   clear two
   change Delivered a v.1 (columns (outputs.getD [])) at results
   repeat' first | contradiction | split at last
@@ -99,12 +101,12 @@ theorem leave_values (ok : leave a b args output target outputs = .ok g) :
     obtain ⟨_,_,done⟩ := bind_ok last
     cases done
     simp only [Bool.not_eq_true',Bool.or_eq_false_iff] at localCall
-    refine ⟨fun _ m => results.vars m,?_⟩
+    refine ⟨fun _ m => results.vars m,results.result,?_⟩
     simp [localCall.1.1,localCall.1.2,results.stack]
   all_goals
-    obtain ⟨vars,stack⟩ := resumed last
-    rw [vars,stack]
-    refine ⟨fun _ m => results.vars m,?_⟩
+    obtain ⟨vars,stack,res⟩ := resumed last
+    rw [vars,stack,res]
+    refine ⟨fun _ m => results.vars m,results.result,?_⟩
     simp [results.stack]
   all_goals cases output <;> cases outputs <;> simp_all
 

@@ -9,7 +9,7 @@ open Physical Acceptance CallStack
 variable {ps : Array Procedure} {d : Nat} {sub : ChildProof} {start f g : Frame}
     {xs ys : List Op} {n k : Nat} {branch : Bool} {code : Code}
 
-private theorem mono (op : Op) (le : n ≤ k) : height n op ≤ height k op := by
+theorem height_mono (op : Op) (le : n ≤ k) : height n op ≤ height k op := by
   cases op
   case' storage op => cases op
   case' text op => cases op
@@ -51,8 +51,10 @@ theorem block_size (next : Route.Children ps d sub) (startOk : Tracked start f)
     rw [List.cons_append,block] at pass
     split at pass
     · refine ih (bound m ok) more ?_ pass
-      rw [(completed h r ok).1,tick_size budget]
-      exact mono op le
+      have size : m.stack.length = height x.stack.length op :=
+        congrArg ReturnControl.State.level (completed h r ok).1
+      rw [size,tick_size budget]
+      exact height_mono op le
     contradiction
 
 theorem done (next : Route.Children ps d sub) (startOk : Tracked start f)
@@ -71,6 +73,7 @@ theorem condition_size (next : Route.Children ps d sub) (startOk : Tracked start
   obtain ⟨_,budget,rest⟩ := bind_ok ran
   obtain ⟨_,ops,cond⟩ := bind_ok rest
   exact pop_size cond (done next (startOk.clock budget) ops (Nat.zero_le _) pass).2
+
 theorem seq_sizes {x y} (ok : scan n (.seq x y) = some k) :
     ∃ m, scan n x = some m ∧ scan m y = some k := by
   simpa [scan,Option.bind_eq_some_iff] using ok

@@ -33,7 +33,7 @@ theorem Permit.unhanded {s} (ok : Permit ms args target outputs) (q : Protected 
   exact q.ne ((ok.arg mem).2 ex) atX rfl
 
 theorem enter_shape (ok : enter f args cross = .ok (a,b)) :
-    (cross → f.env 0 = some 0) ∧ b.bundle = none := by
+    (cross → f.env 0 = some 0) ∧ b.bundle = none ∧ b.stack = [] := by
   unfold enter at ok
   obtain ⟨⟨vs,rest⟩,pop,more⟩ := bind_ok ok
   cases cross <;> dsimp only [Bool.false_eq_true,↓reduceIte] at more
@@ -43,7 +43,7 @@ theorem enter_shape (ok : enter f args cross = .ok (a,b)) :
     cases eq
     refine ⟨by intro; first | contradiction | exact eq_of_beq (by assumption),?_⟩
     refine fold_ok (fun z : List Value × Frame × List Input.Site × Std.Legacy.Range =>
-      z.2.1.bundle = none) rfl fold ?_
+      z.2.1.bundle = none ∧ z.2.1.stack = []) ⟨rfl,rfl⟩ fold ?_
     rintro ⟨mode,id⟩ _ p hp t hit
     clear ok more fold
     dsimp only at hit
@@ -78,7 +78,7 @@ theorem entered (h : Valid ms f) (ok : Permit ms args target outputs)
     (entry : enter f args (Cross p args outputs) = .ok (a,b)) :
     Valid (args.map Prod.fst) b := by
   have mix := (enter_mixed entry).2
-  obtain ⟨root,empty⟩ := enter_shape entry
+  obtain ⟨root,empty,_⟩ := enter_shape entry
   have positive {i s} (atI : b.env (i+1) = some s) :
       Cross p args outputs ∧ (f.heap.data s).isSome ∧ s ≠ 0 := by
     obtain ⟨m,x,hit,heap,atX⟩ := source mix atI

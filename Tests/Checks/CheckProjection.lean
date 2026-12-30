@@ -77,6 +77,7 @@ private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO
     unless FrameInputs.check ps p do throw (IO.userError s!"{file}/{p.name}: missing call inputs")
     unless CallStack.check p do throw (IO.userError s!"{file}/{p.name}: missing value arguments")
     unless p.code.allOps (ReturnCheck.check views) do throw (IO.userError s!"{file}/{p.name}: return mismatch")
+    unless ReturnControl.check p do throw (IO.userError s!"{file}/{p.name}: return control mismatch")
     unless ExitPorts.check p do throw (IO.userError s!"{file}/{p.name}: exit ports mismatch")
     if p.modes.contains .shared then s := {s with sharedFormals := s.sharedFormals + 1}
     if p.output.isSome then s := {s with resourceResults := s.resourceResults + 1}
