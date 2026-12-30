@@ -41,7 +41,7 @@
 
 [Ty.builtin?](../../Accord/Frontend/Surface.lean) 识别仅凭名字即可确定的类型。解析器、类型函数和别名处理共用这张表。带参数的 `Owned(T)` 和带长度的数组仍有自己的构造规则。
 
-[原语表](../../Accord/IR/Plan.lean)提供文本操作和浮点操作的结果类型。特化和复合数据展开可以提前使用这个结果。[降级器](../../Accord/IR/Lower.lean)仍要检查导入、访问权限、实参个数与类型。例如知道 `str_byte_at` 返回 `u8` 并不授予读取内部字节的权限。
+[原语表](../../Accord/IR/Instructions.lean)提供文本操作和浮点操作的结果类型。特化和复合数据展开可以提前使用这个结果。[降级器](../../Accord/IR/Lower.lean)仍要检查导入、访问权限、实参个数与类型。例如知道 `str_byte_at` 返回 `u8` 并不授予读取内部字节的权限。
 
 [类型推导](../../Accord/Frontend/Infer.lean)根据实参筛选候选，[特化](../../Accord/Frontend/Stage.lean)使用确定的绑定生成实例。候选展开、条件判断和静态整数求值通过 [withStepBudget](../../Accord/Frontend/Generic.lean) 传递剩余步数，换阶段时不重置预算。
 
@@ -57,7 +57,7 @@
 | 何时建堆、汇合分支、退出作用域 | [块和控制流](../../Accord/IR/Lower/Block.lean)、[清理和归还](../../Accord/IR/Lower/Cleanup.lean) |
 | 如何组装普通函数、外部函数和回调 | [过程生成与访问检查](../../Accord/IR/Lower/Procedure.lean) |
 
-缓存保存分配器和借用检查之前的过程。命中缓存也会检查字节视图权限与模块可见性，再对整组过程检查分配器依赖、借用、资源投影和逻辑契约。[资源计划](../../Accord/IR/Plan.lean)定义 `checkProcedures` 和 `CheckedProcedures`，[交接证明](../../Accord/Proof/Handoff.lean)可直接使用这个边界。
+缓存保存分配器和借用检查之前的过程。命中缓存也会检查字节视图权限与模块可见性，再对整组过程检查分配器依赖、借用、资源投影、交接槽号、[入口与调用端口](../../Accord/IR/PortScan.lean)和逻辑契约。[资源计划](../../Accord/IR/Plan.lean)定义 `checkProcedures` 和 `CheckedProcedures`，[交接证明](../../Accord/Proof/Handoff.lean)可直接使用这个边界。
 
 ### 怎样指认同一次操作
 
@@ -105,7 +105,7 @@
 3. **核对对应关系。** 以当前程序为准，逐条核对资源动作、目标、次序和出口，覆盖所有分支。数值和分支选择取自计算语义。每个出口只清理该路径仍负有责任的资源，按已选合法顺序各执行一次。返回值先求出，再沿途清理。
 4. **处理变更。** 默认同一次降级内完成检查与交付。更换程序、依赖契约或假设后，若无法说明对应关系仍成立，就重建受影响的结果或拒绝交付。资源投影相同不足以复用计算结果或逻辑结论。
 
-[ResultPorts](../../Accord/IR/Plan.lean) 按列比较复合结果的类型和顺序。调用者和被调用者可以使用不同的槽号。没有复合结果与返回零列也要区分。[解释器](../../Accord/Interpreter/Runtime.lean)核对实际返回的那组值，[C11 后端](../../Accord/Backend/C11.lean)检查被调过程各条路径的封包操作。任务入口额外核对同一帧内的槽号。
+[ResultPorts](../../Accord/IR/Instructions.lean) 按列比较复合结果的类型和顺序。调用者和被调用者可以使用不同的槽号。没有复合结果与返回零列也要区分。[解释器](../../Accord/Interpreter/Runtime.lean)核对实际返回的那组值，[C11 后端](../../Accord/Backend/C11.lean)检查被调过程各条路径的封包操作。任务入口额外核对同一帧内的槽号。
 
 [基本数据与计算](integers.md)以整数运算说明值域、溢出标记和运行检查如何在三个视角间交接。
 
@@ -115,9 +115,9 @@
 
 [解释器跨帧证明](../theory/reference/Interpreter.md)从源码解释入口追到每个实际进入的过程。指令切分同时给出中间帧和同一条路径的资源回放前缀。每个活绑定和物理槽都处在扫描范围内。共享堆返回时，未交出的旧活槽保留载荷和世代。失败时单独记录没有完成的指令或控制流测试。每个空槽都没有残留子树。[容器指令](../theory/reference/Interpreter.md#追踪一个容器元素)在真实执行位置对照 E 的名字变化、块内对象和清理义务。
 
-[名字对应](../theory/reference/Interpreter.md#名字何时与-e-对应)逐条统计实槽和非活动占位。两个共享名可共用实槽。`port` 只改变投影，调用前需核对本次使用的名字是否已接回。[端口核对](../theory/reference/Interpreter.md#怎样核对端口前提)沿分支和循环验证这一前提。核对只用于证明和专项测试，执行时没有新增计数表。
+[名字对应](../theory/reference/Interpreter.md#名字何时与-e-对应)逐条统计实槽和非活动占位。两个共享名可共用实槽。`port` 只改变投影，调用前需核对本次使用的名字是否已接回。[端口核对](../theory/reference/Interpreter.md#怎样核对端口前提)沿分支和循环验证这一前提。`checkProcedures` 在普通编译和缓存命中后都核对最终指令树，解释器和生成的 C 无需维护计数表。
 
-验证容器时要区分当前调用帧的所有权和物理分配。以 `Vec(Owned(i32))` 为例，压入时调用帧交出所有权，弹出时重新取得。`elements.append` 和 `elements.take` 在执行元素操作的同一步分别投影 `free` 和 `create`。例如 `read → append → write` 在 `read` 后中断时，本帧仍持有该元素。仅核对[资源投影](../../Accord/IR/Plan.lean)不能证明元素只释放一次，还要对照容器状态和执行轨迹。
+验证容器时要区分当前调用帧的所有权和物理分配。以 `Vec(Owned(i32))` 为例，压入时调用帧交出所有权，弹出时重新取得。`elements.append` 和 `elements.take` 在执行元素操作的同一步分别投影 `free` 和 `create`。例如 `read → append → write` 在 `read` 后中断时，本帧仍持有该元素。仅核对[资源投影](../../Accord/IR/Instructions.lean)不能证明元素只释放一次，还要对照容器状态和执行轨迹。
 
 调用的输入和结果共用 `invoke`，装箱先取得外壳再用 `seal` 交出字段，拆箱由 `openCell` 取回字段。结果的名字来自实际操作数，槽号只供 E 检查。最终过程拒绝提示个数与资源列数不符的操作。[交接前缀证明](../../Accord/Proof/Handoff.lean)核对任意执行前缀中的上述五类指令，擦除槽号提示后，投影保留资源列的名字和顺序。这个结论只覆盖指令与投影的对应，容器内部状态和 C11 执行仍需分别验证。
 

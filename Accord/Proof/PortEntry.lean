@@ -33,18 +33,6 @@ theorem input_counts (mix : MixedInputs a b args cross) (i : Nat) :
       · rename_i no
         simp [count,mark,no,h.1,List.count_eq_zero_of_not_mem h.2]
 
-/-- 函数值和任务指令中显式出现的目标，另需按空帧检查。 -/
-def usesEmpty (ps : Array Procedure) (name : String) : Bool :=
-  name == "main" || ps.any fun p => !(p.code.allOps fun
-    | .function n _ | .worker _ n => n != name
-    | _ => true)
-
-def checkOne (ps : Array Procedure) (p : Procedure) : Bool :=
-  check (inputs p.modes false) p.code && check (inputs p.modes true) p.code &&
-    (!usesEmpty ps p.name || check (fun _ => 0) p.code)
-
-def audit (ps : Array Procedure) := ps.all (checkOne ps)
-
 def Prepared (p : Procedure) (s : Frame) :=
   ∀ ⦃xs⦄, ExecutionPrefix p.code xs → NameBalance.Ready s {} xs
 
@@ -63,7 +51,7 @@ theorem direct (ok : audit ps) (mem : p ∈ ps)
 theorem from_empty (ok : audit ps) (mem : p ∈ ps) (used : usesEmpty ps p.name)
     (plain : s.env = Owner.empty ∧ s.vacant = []) : Prepared p s := by
   have all := Array.all_eq_true_iff_forall_mem.mp ok p mem
-  simp only [checkOne,Bool.and_eq_true,used,Bool.not_true,Bool.false_or] at all
+  simp only [checkOne,Bool.and_eq_true,used,Bool.not_true,Bool.or_false] at all
   exact fun _ pre => empty all.2 plain.1 plain.2 pre
 
 /-- 从真实的调用分解中增强子证明。包括尚未归还的子调用，
@@ -112,7 +100,6 @@ theorem main_entry {trace fuel limit grants} (ok : audit ps)
     端口条件。Paired.names 可继续在任一指令处切开。 -/
 theorem runSource_names {src : SourceText} {trace fuel limit target limits grants out} {program : Executable}
     (checked : checkProgram src target limits grants = .ok program)
-    (ok : audit program.code.items)
     (ran : runSource src trace fuel limit target limits grants = .ok out) :
     let s := initial trace fuel limit grants
     ∃ p t last ops ys,
@@ -126,14 +113,13 @@ theorem runSource_names {src : SourceText} {trace fuel limit target limits grant
   rw [checked] at same
   cases same
   obtain ⟨p,t,pick,_,hit,normal,_,done,_,_,clean⟩ := entry
-  obtain ⟨last,ops,ys,path⟩ := Prepared.normal (main_entry ok pick) normal
+  obtain ⟨last,ops,ys,path⟩ := Prepared.normal (main_entry program.code.ports pick) normal
   exact ⟨p,t,last,ops,ys,pick,hit,done,clean,path⟩
 
 /-- 静态检查通过后仍可能报错。缺入口时没有路径；执行中断只取最后一个
     成功步骤为止。若错误来自出口复核，则保留走完的过程及其实际出口。 -/
 theorem runSource_failed_names {src : SourceText} {trace fuel limit target limits grants err}
     {program : Executable} (checked : checkProgram src target limits grants = .ok program)
-    (ok : audit program.code.items)
     (failed : runSource src trace fuel limit target limits grants = .error err) :
     let ps := program.code.items
     let s := initial trace fuel limit program.grants
@@ -152,9 +138,9 @@ theorem runSource_failed_names {src : SourceText} {trace fuel limit target limit
   rcases stopped with missing | ⟨p,pick,_,failure⟩
   · exact .inl missing
   rcases failure with ⟨ran,abort⟩ | ⟨t,ran,normal⟩
-  · obtain ⟨last,ops,ys,path,pair,stop,safe⟩ := Prepared.aborted (main_entry ok pick) abort
+  · obtain ⟨last,ops,ys,path,pair,stop,safe⟩ := Prepared.aborted (main_entry program.code.ports pick) abort
     exact .inr ⟨p,last,ops,ys,pick,path,pair,safe,.inl ⟨ran,stop⟩⟩
-  · obtain ⟨last,ops,ys,out,path,pair,safe⟩ := Prepared.normal (main_entry ok pick) normal
+  · obtain ⟨last,ops,ys,out,path,pair,safe⟩ := Prepared.normal (main_entry program.code.ports pick) normal
     exact .inr ⟨p,last,ops,ys,pick,path.asPrefix,pair,safe,.inr ⟨t,ran,out,path⟩⟩
 
 end Accord.PortScan

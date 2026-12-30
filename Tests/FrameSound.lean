@@ -150,11 +150,23 @@ private def guardedLoop (jump : Exit) (back : Bool) : Code :=
 private def child : Procedure := { (default : Procedure) with
   name := "child", code := borrowed, modes := [.value,.value,.value,.value,.value,.shared]}
 private def producer (op : Op) : Procedure :=
-  {(default : Procedure) with name := "main", code := .block [op]}
+  {(default : Procedure) with name := "main", code := .seq (.block [op,.drop,.push 0,.ret]) (.exit .returned)}
 
 #guard PortScan.audit #[child]
 #guard !PortScan.audit #[child,producer (.function "child" 0)]
 #guard !PortScan.audit #[child,producer (.worker default "child")]
 #guard !PortScan.audit #[{child with name := "main"}]
+
+-- 检查实际接受入口，而非单独调用核对器。两条旧检查均通过。
+private def portRejected (ps : Array Procedure) : Bool :=
+  ps.all (fun p => p.code.project.check && p.code.allOps Op.hintsFit) &&
+    match checkProcedures ps with
+    | .ok _ => false
+    | .error msg => msg.contains "入口资源与调用端口不匹配"
+
+#guard (checkProcedures #[child]).toOption.isSome
+#guard portRejected #[child,producer (.function "child" 0)]
+#guard portRejected #[child,producer (.worker default "child")]
+#guard portRejected #[{child with name := "main"}]
 
 end Accord.Tests.FrameSound

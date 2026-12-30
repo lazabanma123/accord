@@ -1,61 +1,8 @@
 import Accord.Proof.NameSound
 
-/-! 证明用的端口核对。按出现过的调用名字逐个检查整个控制流，绝不展开循环。
-    这是一个充分条件，不参与前端接受判定。 -/
+/-! 从编译器接受时保存的有限核对结果，推出任意实际执行前缀满足端口条件。 -/
 namespace Accord.PortScan
 open Run NameBalance SHITalgebra
-
-def mentioned : Op → List Nat
-  | op@(.invoke ..) => (op.effects.filterMap requiresName).map Prod.fst
-  | _ => []
-
-def names : Code → List Nat
-  | .block xs => xs.flatMap mentioned
-  | .branch l r | .seq l r => names l ++ names r
-  | .loop test body => test.flatMap mentioned ++ names body
-  | .exit _ => []
-
-def bump (i : Nat) (xs : List Op) := net i (xs.flatMap ports)
-
-/-- 检查从当前差额进入基本块，每个直接调用使用该名字时的差额是否为零。 -/
-def block (i : Nat) (v : Int) : List Op → Bool
-  | [] => true
-  | op :: rest => (!((mentioned op).contains i) || v == 0) &&
-      block i (v - net i (ports op)) rest
-
--- none 表示核对失败。some none 表示所有路径都提前跳走，不向后传播。
-abbrev Checkpoint := Option (Option Int)
-
-def merge : Checkpoint → Checkpoint → Checkpoint
-  | some none, y | y, some none => y
-  | some (some x), some (some y) => if x == y then some (some x) else none
-  | _, _ => none
-
-def compatible (v : Int) : Checkpoint → Bool
-  | some (some x) => x == v
-  | some none => true
-  | none => false
-
-def scan (i : Nat) (v loopStart : Int) : Code → Checkpoint
-  | .block xs => if block i v xs then some (some (v - bump i xs)) else none
-  | .exit .returned => some none
-  | .exit _ => if v == loopStart then some none else none
-  | .seq left right =>
-    match scan i v loopStart left with
-    | some (some x) => scan i x loopStart right
-    | y => y
-  | .branch left right => merge (scan i v loopStart left) (scan i v loopStart right)
-  | .loop test body =>
-    if block i v test && bump i test == 0 && compatible v (scan i v v body) then
-      some (some v)
-    else none
-
-def check (entry : Nat → Int) (p : Code) :=
-  (names p).eraseDups.all fun i => (scan i (entry i) 0 p).isSome
-
-def inputs (modes : List Passing) (cross : Bool) : Nat → Int
-  | 0 => if cross then 1 else 0
-  | i+1 => if modes[i]?.any Passing.heap then 1 else 0
 
 variable {xs ys : List Op} {i : Nat} {v base : Int} {d : Option Exit} {code : Code}
     {left right : Checkpoint}

@@ -6,12 +6,6 @@ import Accord.Proof.StepSite
 namespace Accord.NameBalance
 open SHITalgebra Projection Run
 
-/-- 调用摘要只产生读、写、撤销、接收四种动作。 -/
-def requiresName : Owner.Instr → Option (Nat × Int)
-  | .create x .. => some (x,0)
-  | .read x | .write x _ | .free x => some (x,1)
-  | .move .. => none
-
 def touches (xs : List Owner.Instr) (i : Nat) :=
   ∃ op ∈ xs, ∃ n, requiresName op = some (i,n)
 

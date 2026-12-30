@@ -10,16 +10,6 @@ def mark (env : Owner.Env) (i : Nat) : Int := if (env i).isSome then 1 else 0
 
 def count (f : Frame) (i : Nat) : Int := mark f.env i + (f.vacant.count i : Int)
 
-def unit (i x : Nat) : Int := if i = x then 1 else 0
-
-def change (i : Nat) : Owner.Instr → Int
-  | .create x .. => unit i x
-  | .move x y => unit i y - unit i x
-  | .free x => - unit i x
-  | .write .. | .read .. => 0
-
-def net (i : Nat) (xs : List Owner.Instr) : Int := (xs.map (change i)).sum
-
 theorem net_append (i : Nat) (xs ys : List Owner.Instr) :
     net i (xs ++ ys) = net i xs + net i ys := by simp [net]
 

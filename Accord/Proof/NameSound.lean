@@ -10,10 +10,6 @@ namespace NameBalance
 variable {ps : Array Procedure} {d : Nat} {sub : ChildProof} {root f g : Frame}
     {ops : List Op} {op : Op} {a b : Replay.Cursor} {ys : List Owner.Instr}
 
-def ports : Op → List Owner.Instr
-  | .port p => [p]
-  | _ => []
-
 def offset (f : Frame) (a : Replay.Cursor) (ops : List Op) (i : Nat) :=
   count f i - mark a.frame.env i - net i (ops.flatMap ports)
 
