@@ -59,6 +59,42 @@ private def cascade (fuel : Nat) :=
   | .error e => e.startsWith "LIMIT:"
   | _ => false
 
+-- 单独核对执行器的前提。任务占用的是槽，句柄换名不等于等待完成。
+private def waiting : Frame :=
+  {exec := ⟨some 0,8,none,none,none⟩
+   env := fun x => if x == 1 then some 4 else if x == 2 then some 6 else none
+   heap.data := fun s => if s == 4 || s == 6 then some 7 else none
+   pending := [(4,some 6)], vacant := [3], width := 7, stack := [.scalar 7]}
+
+private def failing (f : Frame) (op : Op) (message : String) : Bool :=
+  match Acceptance.step #[] 1 f op with
+  | .error e => e.startsWith message
+  | _ => false
+
+#guard match Acceptance.step #[] 1 waiting (.mem (.move 1 8) "handle") with
+  | .ok next => next.env 8 == some 4 && next.env 1 == none && next.pending == waiting.pending &&
+      failing next (.mem (.free 8) "handle") "TASK:"
+  | _ => false
+#guard failing waiting (.mem (.move 2 8) "input") "TASK_BUSY:"
+#guard failing waiting (.mem (.write 2 0) "input") "TASK_BUSY:"
+#guard failing waiting (.mem (.free 2) "input") "TASK_BUSY:"
+#guard (Acceptance.step #[] 1 waiting (.mem (.read 2) "input")).toOption.isSome
+
+-- 同一个零配额帧上，复制占位只留下另一个占位。复制活对象需要新槽。
+#guard match Acceptance.step #[] 1 waiting (.duplicate 3 8 8 "empty" "copy") with
+  | .ok g => g.vacant.contains 8 && g.env 8 == none && g.exec.remaining == some 0
+  | _ => false
+#guard failing waiting (.duplicate 2 8 8 "input" "copy") "OOM:"
+#guard failing waiting (.fresh 8 6 "x") "OOM:"
+
+private def room : Frame := {waiting with exec.remaining := some 1}
+#guard failing room (.mem (.create 8 6 0) "x") "RESOURCE:"
+#guard match Acceptance.step #[] 1 room (.fresh 8 6 "x") with
+  | .ok g => (g.env 8).isSome && g.env 8 != some 6 && g.exec.remaining == some 0
+  | _ => false
+#guard failing {room with stack := []} (.acquire 8 6 "x") "内部错误：缺少操作数"
+#guard failing {room with stack := [.record #[]]} (.fresh 8 6 "x") "内部错误：需要标量"
+
 private def compacting := "fn spin = (x: mut Owned(i32), a: ref Owned(i32), b: ref Owned(i32)) -> () {
     let i = 0;
     while i < 135 {

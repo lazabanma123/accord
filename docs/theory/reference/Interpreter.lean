@@ -74,6 +74,11 @@ open Accord
 #print axioms Run.Entry.mem_inputs
 #print axioms Run.Entry.Memory.mem
 #print axioms Run.Entry.Memory.progress
+#print axioms Run.Entry.Memory.necessary
+#print axioms Run.Entry.Memory.succeeds_iff
+#print axioms Run.Entry.Memory.fails_iff
+#print axioms Run.Entry.Memory.blocked_iff
+#print axioms Run.Entry.slot_failure_iff
 #print axioms Run.Entry.prepare
 #print axioms Run.Entry.pop_ready
 #print axioms Run.Entry.enter_ready

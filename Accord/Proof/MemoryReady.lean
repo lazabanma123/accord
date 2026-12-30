@@ -46,7 +46,7 @@ private theorem create (empty : count f x = 0) (free : f.heap.data slot = none)
     Owner.evalWith,Owner.lower,Owner.resolve,execute,Heap.step]
   exact ⟨_,rfl⟩
 
-private theorem read (within : Within f) (valid : Access.Valid ms f) (one : count f x = 1)
+theorem read (within : Within f) (valid : Access.Valid ms f) (one : count f x = 1)
     (used : x ∉ f.vacant) (label : String) :
     ∃ g, Run.memory f (.read x) label = .ok g ∧
       Within g ∧ g.env = f.env ∧ g.vacant = f.vacant ∧

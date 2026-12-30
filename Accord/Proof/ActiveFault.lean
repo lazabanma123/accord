@@ -1,12 +1,40 @@
 import Accord.Proof.ActiveSound
 import Accord.Proof.CallFault
 import Accord.Proof.ClosureEnter
-import Accord.Proof.MemoryReady
+import Accord.Proof.MemoryExact
 
 /-! 从真实中断起逐层穿过直接调用和动态应用。两种入口都只从真实执行取得
     子帧。到达正常出口后，归还与清理都不会产生新的错误。 -/
 namespace Accord.Run.Entry
 open Acceptance
+
+namespace Memory
+
+/-- 对已到达的整槽动作列出可能阻止它的条件。其他指令保留原有边界。
+    同时触发多项时不规定诊断次序。 -/
+def Blocked (names : List Nat) (f : Frame) : Op → Prop
+  | .mem (.create x slot _) _ => ¬Scalar f ∨ ¬Room f x ∨ f.heap.data slot ≠ none
+  | .mem (.read x) _ => x ∈ names ∧ x ∈ f.vacant
+  | .mem (.write x _) _ => (x ∈ names ∧ x ∈ f.vacant) ∨ ¬Scalar f ∨ ¬Idle f x false
+  | .mem (.move x _) _ => ¬Idle f x true
+  | .mem (.free x) _ => ¬Idle f x false ∨ ¬CleanupFits f x
+  | .vacant .. => False
+  | .fresh x .. | .acquire x .. => ¬Scalar f ∨ ¬Room f x
+  | .duplicate x y .. => x ∉ f.vacant ∧ ¬Room f y
+  | _ => True
+
+theorem blocked_iff {op : Op} {names : List Nat} {f : Frame}
+    (atSite : Active.Listed names f op) :
+    Blocked names f op ↔ ¬Ready f op := by
+  cases op
+  case' mem i _ => cases i
+  all_goals
+    first | exact Iff.rfl | simp only [Blocked,Ready,Eligible] <;> try trivial
+  all_goals
+    simp only [Active.Listed,Active.access,Option.some.injEq] at atSite
+    grind
+
+end Memory
 
 section Progress
 
@@ -68,6 +96,18 @@ theorem direct_return {pre caller child done}
     have bad := (handover h next walk pick entry proof ok out).2.2.2.1
     exact False.elim (active_exit valid depth cover entry proof ok bad)
 
+/-- 对单个已到达的整槽原语，没有假定程序或当前指令执行成功。 -/
+theorem slot_failure_iff {op pre}
+    (valid : Active.Valid table code.items) (depth : d ≤ 128)
+    (h : Access.Verified code (n+1) d p s) (inputs : Active.Fits (table.start p.name) s)
+    (site : Before code.items d p.code s op f) (next : ExecutionPrefix p.code (pre ++ [op]))
+    (walk : Walk code.items d (Access.Verified code n (d+1)) s s pre f)
+    (whole : Memory.Whole op) :
+    (∃ e, step code.items d f op = .error e) ↔
+      Memory.Blocked (Active.report table p).unresolved f op := by
+  have seen := (Active.before valid depth h.member (tracked h) inputs site).2
+  exact (Memory.fails_iff h next walk whole).trans (Memory.blocked_iff seen).symm
+
 /-- 名字没有列入本过程的待查清单时，抵达 read 就一定能读取。
     不假设调用成功、资源列已激活或其他过程的待查清单也为空。 -/
 theorem read_progress {x label pre}
@@ -105,7 +145,8 @@ end Progress
 inductive Chain (table : Active.Table) (code : CheckedProcedures) (err : String) : Nat → Procedure → Frame → Prop where
   | test : (err = "内部错误：缺少操作数" ∨ err = "内部错误：需要标量") → Chain table code err d p s
   | limit : err = "LIMIT: 超出解释步数" → Chain table code err d p s
-  | localOp {p : Procedure} : ¬callOp op → ¬Memory.Ready f op →
+  | localOp {p : Procedure} : ¬callOp op →
+      Memory.Blocked (Active.report table p).unresolved f op →
       Active.Listed (Active.report table p).unresolved f op → Before code.items d p.code s op f →
       Access.Verified code (n+1) d p s →
       Paired code.items d (Access.Verified code n (d+1)) s f pre ys →
@@ -156,7 +197,7 @@ theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
     by_cases full : callOp op
     case neg =>
       have seen := (Active.before valid depth proof.member (tracked proof) inputs site).2
-      refine .localOp full ?_ seen site proof paired pre r bad
+      refine .localOp full ((Memory.blocked_iff seen).mpr ?_) seen site proof paired pre r bad
       intro ready
       obtain ⟨_,ok⟩ := Memory.progress proof pre paired.walk ready
       rw [ok] at bad; contradiction

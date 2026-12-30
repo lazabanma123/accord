@@ -48,6 +48,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 共享形参与写回 | `lake env lean --run Tests/Checks/CheckFrames.lean` 用 Clang 对照[二次转借](fixtures/reborrow.ac)，返回 42，分配和释放各两次。`lake build` 另测子帧除零和独占重叠拒绝 |
 | 闭包进入与清理 | `lake exe accord --trace Tests/fixtures/apply-frame.ac` 返回 42，分配并释放一次。`CheckProjection` 另验除零。[手写 IR](CallEntry.lean)区分捕获不足、目标缺失、错误出口和非函数值 |
 | 经过写回、分支和循环的标签 | `lake exe accord Tests/fixtures/active-control.ac` 返回 42。`CheckProjection` 篡改标量写回位置、循环条件和循环体，三者都会在解释器归还时报错，额外复核均拒绝 |
+| 整槽执行条件 | `lake build Tests.FrameSound` 覆盖同一任务表下移交句柄与移走输入、零配额复制占位与活对象、固定槽冲突与动态另选、缺少标量、清理子树的步数边界 |
 | 整槽载荷 | `lake build Tests.CallEntry` 验证直接空读写、反序实参写回及篡改摘要。只把第一个形参置空后，实参 2 的读写报错，实参 1 仍可用。提前返回和循环移动的反例仍分别定位到 1 和 2。`CheckProjection` 另计实际含整槽读写的 160 个过程，其中 42 个仍有待核对的名字。待核对不等于执行失败 |
 | 复合结果和直接调用 | `lake env lean --run Tests/Checks/CheckProjection.lean` 对所有正例另行复核实参和返回行。[嵌套结果](fixtures/active-nested.ac)和[自定义枚举](fixtures/active-reversed.ac)各返回 42，均只交出一次有效资源。改写内层标签的手写 IR 在旧检查下运行报错，额外复核拒绝它 |
 | 实参顺序和单个资源结果 | 同一检查运行[夹在整数之间的枚举](fixtures/active-argument.ac)和[直接返回有效列](fixtures/active-exit.ac)，覆盖补值和移交两臂。去掉或伪造标签、漏报实参或返回行均须被拒绝 |
