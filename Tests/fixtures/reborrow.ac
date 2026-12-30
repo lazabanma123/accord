@@ -1,0 +1,16 @@
+fn add_reads = (a: ref Owned(i32), b: ref Owned(i32), div: i32) -> i32 {
+    (a.read() + b.read()) / div
+}
+
+fn relay = (a: ref Owned(i32), dst: mut Owned(i32), b: ref Owned(i32), div: i32) -> () {
+    dst.write(add_reads(b, a, div));
+    ()
+}
+
+fn main = () -> i32 {
+    let x = heap.new(7);
+    let y = heap.new(0);
+    relay(x, y, x, 1);
+    x.write(x.read() + 21);
+    y.read() + x.read()
+}

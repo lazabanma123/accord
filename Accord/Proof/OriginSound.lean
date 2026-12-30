@@ -82,7 +82,7 @@ theorem Verified.path (v : Verified code (n+1) d p s) :
       NameBalance.Ready s {} ops ∧ Sourced ps last ∧
       ((∃ t, executeCode ps d p.code s = .ok t ∧ t = {last with exit := t.exit} ∧
         ExecutionPath p.code ops t.exit) ∨
-       (∃ err, executeCode ps d p.code s = .error err ∧ Stop ps d sub last err)) := by
+       (∃ err, executeCode ps d p.code s = .error err ∧ Stop ps d sub last p.code ops err)) := by
   rw [Verified] at v
   obtain ⟨mem,_,start,pre,body⟩ := v
   cases ran : executeCode code.items d p.code s with

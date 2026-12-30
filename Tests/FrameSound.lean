@@ -1,4 +1,4 @@
-import Accord.Proof.OriginSound
+import Accord.Proof.AccessProjection
 
 /-! 对跨帧证明的前提逐个构造可区分样例。手工帧不要求可由源码生成。 -/
 namespace Accord.Tests.FrameSound
@@ -224,6 +224,75 @@ fn main = () -> i32 \{ let f = make({d}); f(84) }"
 #guard (runSource (deferred 2)).toOption.map (·.value) == some 42
 #guard match runSource (deferred 0) with
   | .error e => e.contains "DIV_ZERO"
+  | _ => false
+
+-- 人工过程只换一条操作。投影、槽号和端口都通过，
+-- 共享根上的写入仍应由最终过程权限检查拒绝。
+private def via (mode : Passing) (op : Op) : Procedure :=
+  {(default : Procedure) with
+   name := "use", modes := [mode], arity := 1
+   code := .seq (.block [.port (.create 0 0 0), .port (.create 1 1 0),
+     .push 0,.set 2,.push 42,.set 3,.push 64,op,.drop,.push 0,.ret,
+     .port (.free 1),.port (.free 0)]) (.exit .returned)}
+
+private def denied (p : Procedure) :=
+  p.code.project.check && p.code.allOps Op.hintsFit && PortScan.audit #[p] &&
+    match checkProcedures #[p] with
+    | .error e => e.startsWith "ACCESS:"
+    | _ => false
+
+private def readItem := Op.elements (.get 1 3 2) ⟨1,1,[],.slots⟩
+private def writeItem := Op.elements (.set 1 2 3) ⟨1,1,[],.slots⟩
+
+#guard (checkProcedures #[via .shared readItem]).toOption.isSome
+#guard (checkProcedures #[via .owned writeItem]).toOption.isSome
+#guard [writeItem,.elements (.swapLast 1 2) default,.elements (.relocate 4 1) default,
+  .elements (.relocate 1 4) default,.elements (.append 1 2 .i32) default,
+  .elements (.take 1 3 .i32 0) default,.gather [(1,.ownedI32)],.gather [(0,.ownedI32)],
+  .seal 1 [],.openCell 1 [] []].all (fun op => denied (via .shared op))
+#guard denied {via .shared readItem with output := some 1}
+#guard denied {via .shared readItem with output := some 0}
+#guard !Lower.respects [] [] (.invoke default [(.shared,0)] none none [])
+#guard !Lower.respects [.shared] [] (.mem (.move 2 1) "dst")
+#guard !Lower.respects [.shared] [] (.invoke default [] none (some [(1,.ownedI32)]) [3])
+#guard Lower.respects [.shared] [] (.gather [(1,.i32)])
+
+-- 不通过 checkProcedures，直接执行该手工过程。整槽地址、载荷和世代
+-- 完全相同，但写入已经改变对象内部，故只核对整槽不足以保护共享实参。
+private def unchecked (op : Op) : Check Nat := do
+  let base : Frame := {caller with
+    exec.fuel := 100
+    stack := [], vacant := []
+    env := fun i => if i == 0 then some 0 else if i == 2 then some 3 else none
+    heap.data := fun s => if s == 0 || s == 3 then some 64 else none
+    trees := ({} : Std.HashMap Nat (Array Stored)).insert 3 #[.value (.scalar 7)]}
+  let (outer,kid) ← enter base [(.shared,2)] true
+  let done ← executeCode #[] 2 (via .shared op).code kid
+  let out ← leave outer done [(.shared,2)] none none none
+  unless out.env 2 == some 3 && out.heap.data 3 == base.heap.data 3 &&
+      out.heap.epoch 3 == base.heap.epoch 3 do throw "slot"
+  let some parts := (out.trees[(3 : Nat)]? : Option (Array Stored)) | throw "empty"
+  let some (Stored.value (Value.scalar v)) := (parts[0]? : Option Stored) | throw "field"
+  return v.toNat
+
+#guard (unchecked readItem).toOption == some 7
+#guard (unchecked writeItem).toOption == some 42
+
+-- 同一拥有者借给两个只读参数，跨一层再转借。返回后调用者继续写入。
+private def reborrow := include_str "fixtures/reborrow.ac"
+#guard (runSource reborrow true (heapLimit := some 2)).toOption.any fun out =>
+  out.value == 42 && out.events == #[
+    "C heap", "C x = 7", "C y = 0", "Call relay", "Call add_reads", "R a = 7", "R b = 7",
+    "Return add_reads", "W dst = 14", "Return relay", "R x = 7", "W x = 28", "R y = 14",
+    "R x = 28", "F y", "F x", "F heap"]
+-- 除零发生在已进入的子调用里，别名冲突必须在执行前就拒绝。
+#guard match checkProgram (reborrow.replace "x, 1);" "x, 0);") with
+  | .ok p => match p.run with
+    | .error e => e.contains "DIV_ZERO"
+    | _ => false
+  | _ => false
+#guard match checkProgram (reborrow.replace "relay(x, y," "relay(x, x,") with
+  | .error e => e.contains "ALIAS"
   | _ => false
 
 end Accord.Tests.FrameSound

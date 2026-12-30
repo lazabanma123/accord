@@ -60,6 +60,8 @@ private structure Counts where
   replay : Nat := 0
   callsWithNames : Nat := 0
   emptyEntries : Nat := 0
+  sharedFormals : Nat := 0
+  resourceResults : Nat := 0
 
 private def Counts.total (s : Counts) := s.direct + s.returns + s.loops + s.replay
 
@@ -69,6 +71,9 @@ private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO
     let problem := (ps.find? fun p => !PortScan.checkOne ps p).map (·.name)
     throw (IO.userError s!"{file}/{problem.getD "?"}: call port mismatch")
   for p in ps do
+    unless p.accessOK do throw (IO.userError s!"{file}/{p.name}: resource access mismatch")
+    if p.modes.contains .shared then s := {s with sharedFormals := s.sharedFormals + 1}
+    if p.output.isSome then s := {s with resourceResults := s.resourceResults + 1}
     unless (PortScan.names p.code).isEmpty do s := {s with callsWithNames := s.callsWithNames + 1}
     if PortScan.usesEmpty ps p.name then s := {s with emptyEntries := s.emptyEntries + 1}
     unless p.code.allOps (fun op => (mapping op).2 == !op.effects.isEmpty) do
@@ -275,6 +280,9 @@ def main : IO Unit := do
         probes := probes + 1
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"port audit: procedures={tally.total} with-call-names={tally.callsWithNames} empty-entries={tally.emptyEntries}"
+  IO.println s!"access audit: with-shared={tally.sharedFormals} with-resource-result={tally.resourceResults}"
+  unless tally.sharedFormals > 0 && tally.resourceResults > 0 do
+    throw (IO.userError "missing shared or resource result samples")
   unless tally.callsWithNames > 0 && tally.emptyEntries > accepted do
     throw (IO.userError "缺少带资源交接的调用或空帧函数入口")
   IO.println s!"checked={accepted} rejected={rejected} procedures={tally.total} direct={tally.direct} returns={tally.returns} loops={tally.loops} replay={tally.replay} probes={probes}"

@@ -1,4 +1,4 @@
-import Accord.Proof.OriginSound
+import Accord.Proof.AccessProjection
 import Accord.Proof.ElementMatch
 
 open Accord
@@ -43,3 +43,26 @@ open Accord
 #print axioms Run.Origin.Verified.path
 #print axioms Run.Origin.runSource_verified
 #print axioms Run.Origin.runSource_failure
+#print axioms Run.Tracked.memory_access
+#print axioms Run.Tracked.local_access
+#print axioms Run.Access.Valid.elements
+#print axioms Run.Access.entered
+#print axioms Run.Access.hidden
+#print axioms Run.Access.writeback
+#print axioms Run.Access.cannot_export
+#print axioms Run.Access.returned
+#print axioms Run.Access.route
+#print axioms Run.Access.verify
+#print axioms Run.Access.Verified.path
+#print axioms Run.Access.at_site
+#print axioms Run.Access.shared_at
+#print axioms Run.Access.call
+#print axioms Run.Access.during
+#print axioms Run.Access.interrupted
+#print axioms Run.Access.boundary
+#print axioms Run.Access.Image.unique
+#print axioms Run.Access.Image.active
+#print axioms Run.Access.Image.vacant
+#print axioms Run.Access.Image.alias
+#print axioms Run.Access.runSource_verified
+#print axioms Run.Access.runSource_failure

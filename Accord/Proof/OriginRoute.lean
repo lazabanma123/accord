@@ -92,13 +92,13 @@ theorem walk (audit : PortScan.audit ps) (ih : Children ps d sub next)
       (fun op m => used op (List.mem_cons_of_mem _ m))
     exact ⟨.one tracked proof ok steps,endAt⟩
 
-theorem stop (audit : PortScan.audit ps) (ih : Children ps d sub next)
-    (cut : Stop ps d sub f e) (h : Sourced ps f) : Stop ps d next f e := by
+theorem stop {code} (audit : PortScan.audit ps) (ih : Children ps d sub next)
+    (cut : Stop ps d sub f code xs e) (h : Sourced ps f) : Stop ps d next f code xs e := by
   cases cut with
   | clock failed => exact .clock failed
   | test failed => exact .test failed
   | limit => exact .limit
-  | op call failed => exact .op (route audit ih h call).1 failed
+  | op pre call failed => exact .op pre (route audit ih h call).1 failed
 
 theorem paired {ys} (audit : PortScan.audit ps) (ih : Children ps d sub next)
     (run : Paired ps d sub f t xs ys) (h : Sourced ps f) (used : ∀ op ∈ xs, Listed ps op) :

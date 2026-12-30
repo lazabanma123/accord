@@ -179,7 +179,7 @@ theorem invoke_step {t args target outputs slots} (h : Tracked root f) (next : C
         obtain ⟨b,_,rfl,kept,_⟩ := landed done g ran res
         exact kept.same rfl rfl rfl rfl rfl rfl
 
-private theorem spread_shape {caller args n start ix}
+theorem spread_shape {caller args n start ix}
     (filled : spread caller args n = .ok (start,ix)) :
     start = {exec := caller.exec,vars := start.vars} := by
   unfold spread at filled

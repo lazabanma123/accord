@@ -93,19 +93,4 @@ def findFn (m : Module) (t : Token) : Check Func := do
 def Context.receive (c : Context) (t : Token) (id : Nat) : Check (Context × Nat) := do
   let slot := c.freeSlot
   return (← c.advance t (.alloc id slot 0 .value 0),slot)
-
-namespace Lower
-
-def respects (params : List Passing) (readonly : List Nat) (op : Op) : Bool :=
-  let writable := fun id => id == 0 || (params[id-1]? != some .shared && !readonly.contains id)
-  match op with
-  | .mem (.write x _) _ | .mem (.free x) _ | .mem (.move x _) _ | .set x => writable x
-  | .elements (.append _ x ty) _ => !ty.resource || writable x
-  | .seal _ fields => fields.all fun (x,ty) => !ty.resource || writable x
-  | .openCell id _ _ => writable id
-  | .invoke _ args .. => args.all fun (mode,x) => !mode.exclusive || writable x
-  | _ => true
-
-end Lower
-
 end Accord

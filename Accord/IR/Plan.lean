@@ -1,4 +1,5 @@
 import Accord.IR.PortScan
+import Accord.IR.Access
 
 namespace Accord
 
@@ -9,12 +10,17 @@ structure CheckedProcedures where
   projected : ∀ p ∈ items, p.code.project.check = true
   handoffs : ∀ p ∈ items, p.code.allOps Op.hintsFit = true
   ports : PortScan.audit items = true
+  access : ∀ p ∈ items, p.accessOK = true
 
 def checkProcedures (ps : Array Procedure) : Check CheckedProcedures := do
   if h : ps.all (fun p => p.code.project.check) then
     if hints : ps.all (fun p => p.code.allOps Op.hintsFit) then
       if ports : PortScan.audit ps then
-        return ⟨ps,Array.all_eq_true_iff_forall_mem.mp h,Array.all_eq_true_iff_forall_mem.mp hints,ports⟩
+        if access : ps.all Procedure.accessOK then
+          return ⟨ps,Array.all_eq_true_iff_forall_mem.mp h,Array.all_eq_true_iff_forall_mem.mp hints,
+            ports,Array.all_eq_true_iff_forall_mem.mp access⟩
+        let name := (ps.find? (fun p => !p.accessOK)).map (·.name) |>.getD "?"
+        throw s!"ACCESS: {name} 的资源读写或交接超出形参权限"
       let name := (ps.find? (fun p => !PortScan.checkOne ps p)).map (·.name) |>.getD "?"
       throw s!"E: {name} 的入口资源与调用端口不匹配"
     let name := (ps.find? (fun p => !p.code.allOps Op.hintsFit)).map (·.name) |>.getD "?"

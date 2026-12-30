@@ -61,6 +61,27 @@
 
 这里的来源指程序中存在对应的构造指令。可能有多处构造同名函数值，定理不识别唯一源码行，也不要求所有构造位置都执行过。
 
+## 共享读怎样保持对象身份
+
+以[跨层转借](../../../Tests/fixtures/reborrow.ac)为例，调用者拥有 `x` 和 `y`。执行 `relay(x, y, x, 1)` 时，第一和第三个形参借读同一个对象，第二个形参写回另一个对象。子函数再把两个只读形参传给 `add_reads`。返回后，调用者仍可写入 `x`。
+
+| 问题 | 证明依据 |
+| --- | --- |
+| 哪个名字能写 | [最终权限检查](../../../Accord/IR/Access.lean)覆盖整槽、容器、装拆字段、直接调用和结果列。共享形参不能接收新资源，默认堆不能作为普通堆实参或所有权结果。降级时还检查显式只读的普通值。 |
+| 一个名字指到哪里 | [Valid](../../../Accord/Proof/AccessState.lean) 要求每个有效绑定都指向活槽，可写的名字独占它的槽。没有可写名字的活槽受保护，包括子帧完全看不到的对象。单步 `Keeps` 保留只读绑定，以及受保护槽的载荷、世代和子树。 |
+| 调用怎样归还 | [入口](../../../Accord/Proof/AccessEntry.lean)按实际参数位置识别同槽共享读。[写回](../../../Accord/Proof/AccessWrites.lean)追踪独占形参、直接结果和复合结果列。[返回](../../../Accord/Proof/AccessReturn.lean)用子过程的权限证明排除为未交出的对象增加所有者。 |
+| 调用者原先就能写时怎么办 | [Access.call](../../../Accord/Proof/AccessBorrow.lean) 用同一调用位置的 E 回放排除结果覆盖共享实参名，再用实际子帧证明对象不变。对作为共享实参传入的活对象，成功返回后该名字仍指向同一槽，载荷、世代和整棵子树均相同。 |
+
+[Access.runSource_verified 和 Access.runSource_failure](../../../Accord/Proof/AccessSound.lean) 直接从源码执行结果取得上述结论所需的递归证明。每个进入的子过程都有自己的 `Access.Verified`。失败指令本身不计入成功前缀。[Stop.op](../../../Accord/Proof/FrameWalk.lean) 给出该指令可以紧跟前缀的证据，所以在调用内中断时仍能取得子帧的权限证明。
+
+[Access.interrupted](../../../Accord/Proof/AccessBorrow.lean) 将失败的直接调用分成三种情况。入口就拒绝时，换成任何子执行函数都会报同一个错。已经进入时，要么子过程报错，要么子过程执行成功而归还报错。后两种情况都有 `During`，从进入到中断或返回前的每个子帧指令边界，收到活对象的共享形参仍指向原槽，载荷、世代和子树都没变。父帧的 E 回放只计算成功前缀，不会假设已经执行了归还。
+
+把例子中的调用改为 `relay(x, y, x, 0)` 可以通过静态检查，实际执行停在 `add_reads` 的除零操作。改为 `relay(x, x, x, 1)` 则在 `checkProgram` 阶段因共享与独占重叠被拒绝。
+
+[Access.boundary](../../../Accord/Proof/AccessProjection.lean) 同时切开实际执行和回放。对于端口差额为零的名字，`Image` 把 E 的活槽对应到物理槽和世代，或一份未激活占位。每个这样的逻辑槽至多有一个对应结果。不同逻辑槽落在同一物理槽上时，`Image.alias` 推出两个名字均为共享形参，槽在余下的成功前缀中保持不变。
+
+[手工过程](../../../Tests/FrameSound.lean)单独测试共享缓冲区的元素写入。绕过最终检查直接执行，可以把元素从 7 改为 42，整槽载荷、世代和返回时的名字都未变。投影、交接槽号和端口检查均通过。权限检查拒绝这个过程，接受共享读取和独占写入。该反例只说明单靠原有三项检查不足以约束任意过程，未证明源码降级会生成这段指令。
+
 ## 追踪一个容器元素
 
 [Paired.locate](../../../Accord/Proof/StepSite.lean) 用 `pre ++ op :: post` 指定一次实际执行位置。同一条循环指令可以反复出现。每次都能取出它前后的真实帧、资源游标和这一段回放，包含交接前后两个安全前缀。扣费和弹出条件没有资源动作，仍保留在实际路径中。
@@ -79,7 +100,7 @@
 
 ## 验证边界
 
-`Paired` 保证同一执行路径、指令切分与上述不变量。它没有断言每一时刻物理堆与 E 的槽表逐项相等。比如端口可以暂时移交证明责任，两个共享名字可以指向同一物理槽。中断前缀可以持有活对象，不承诺中断回滚。尚未证明省去端口核对后所有降级结果仍能满足前提。外界任意构造的帧或函数指针不具备上述来源保证。名字对应也不能单独推出载荷相等、任意别名下的访问权限正确或运行永不报错。前端相对源码规范的语义保持、L2 宿主、真实外部调用、并行调度和 C11 生成正确性仍需独立论证。
+`Paired` 保证同一执行路径、指令切分与上述不变量。它没有断言每一时刻物理堆与 E 的槽表逐项相等。比如端口可以暂时移交证明责任，两个共享名字可以指向同一物理槽。中断前缀可以持有活对象，不承诺中断回滚。尚未证明省去端口核对后所有降级结果仍能满足前提。外界任意构造的帧或函数指针不具备上述来源保证。共享证明只涵盖受检 L1 帧的权限。处于端口交接中的名字按差额解释，不能把所有 E 槽当作实时物理地址。证明没有排除每种运行时错误，也没有给出任意业务载荷与投影值的相等性。前端相对源码规范的语义保持、L2 宿主、真实外部调用、并行调度和 C11 生成正确性仍需独立论证。
 
 ## 复查
 
@@ -87,9 +108,11 @@
 lake build
 lake env lean docs/theory/reference/Interpreter.lean
 lake env lean --run Tests/Checks/CheckProjection.lean
+lake env lean --run Tests/Checks/CheckFrames.lean
+lake exe accord --heap-limit 2 Tests/fixtures/reborrow.ac
 lake exe accord --heap-limit 1 Tests/fixtures/return-activation.ac
 lake exe accord --heap-limit 1 Tests/fixtures/iter-control.ac
 lake exe accord --heap-limit 0 Tests/fixtures/iter-control.ac
 ```
 
-[回归](../../../Tests/FrameSound.lean)随默认构建运行，含端口交出和接回、重复占位、结果覆盖共享名、等长异型返回列，以及仅改变嵌套捕获目标的来源反例、部分应用后成功执行与除零失败。公理检查应只列出 `propext`、`Classical.choice`、`Quot.sound` 的子集。`CheckProjection` 报告受检过程数、有资源名字交接的过程数和空帧入口数。每份程序中的过程分别计数。三个解释结果依次为 42、42、−1。
+[回归](../../../Tests/FrameSound.lean)随默认构建运行，含端口交出和接回、重复占位、结果覆盖共享名、等长异型返回列，以及仅改变嵌套捕获目标的来源反例、部分应用后成功执行与除零失败。公理检查应只列出 `propext`、`Classical.choice`、`Quot.sound` 的子集。`CheckProjection` 报告受检过程数、有资源名字交接的过程数、空帧入口数，以及含共享形参、返回资源的过程数。每份程序中的过程分别计数。`CheckFrames` 需要 Clang，核对跨层转借的结果和两次分配、两次释放。四个解释结果依次为 42、42、42、−1。

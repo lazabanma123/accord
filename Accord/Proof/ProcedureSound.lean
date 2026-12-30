@@ -68,7 +68,7 @@ def Aborted (ps : Array Procedure) (depth : Nat) (sub : ChildProof)
     ExecutionPrefix p.code ops ∧
     Replay.run {} (ops.flatMap Op.effects) = some (d,ys) ∧
     (∀ zs, zs <+: ys → Owner.SafeRun zs) ∧
-    Paired ps depth sub s last ops ys ∧ Stop ps depth sub last err
+    Paired ps depth sub s last ops ys ∧ Stop ps depth sub last p.code ops err
 
 /-- n 为包含当前层在内的剩余调用深度。第 128 层仍有一份本层证明，
     此时调用指令只能失败或保存部分应用，不能使用空的子证明。 -/
