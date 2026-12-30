@@ -37,23 +37,23 @@ private theorem expose {e label} (out : ElementOutputs table.bound f g e) :
   · rename_i h
     simpa [h] using out
 
-private theorem sealTag {n fields} (fit : Fits s f) (ok : tagInput n s fields) :
-    TagInput n f fields := by
+private theorem sealTag {b n fields} (fit : Fits s f) (ok : tagInput b n s fields) :
+    TagInput b n f fields := by
   rintro ⟨i,mem,gap⟩
   obtain ⟨c,used,known,bound⟩ := fit.cases
   have yes := List.all_eq_true.mp ok c used
   have active : (ResultPorts.owners fields).any (s.holes ++ c.holes).contains = true :=
     List.any_eq_true.mpr ⟨i,mem,List.contains_iff_mem.mpr (bound gap)⟩
   rw [active] at yes
-  cases fields with
-  | nil => contradiction
+  cases pick : tagRegion b fields with
+  | nil => simp [pick] at yes
   | cons field rest =>
     obtain ⟨x,ty⟩ := field
-    simp at yes
+    simp [pick] at yes
     refine ⟨_,_,_,rfl,yes.1,?_⟩
     exact yes.2.elim (fun v => fit.certain v) (fun v => known v)
 
-private theorem elementTag {n e label} (fit : Fits s f) (ok : tagSafe n s (.elements e label)) :
+private theorem elementTag {b n e label} (fit : Fits s f) (ok : tagSafe b n s (.elements e label)) :
     TagElements f e := by
   cases e <;> first | trivial | contradiction | skip
   intro owned gap
@@ -63,7 +63,7 @@ def StoredStep (table : Table) (f g : Frame) : Op → Prop
   | .invoke .. => True
   | op@(.openCell _ fs _) =>
     Trees table.bound g table.tag ∧ g.vacant ⊆ f.vacant ++ extracted table op ∧
-      ∀ n, table.tag = some n → TagOutput n f g fs
+      ∀ n, table.tag = some n → TagOutput table.bound n f g fs
   | op@(.elements ..) =>
     Trees table.bound g table.tag ∧ g.vacant ⊆ f.vacant ++ extracted table op
   | _ => Trees table.bound g table.tag
@@ -110,7 +110,7 @@ theorem stored_step (h : Bound table s f) (safe : packs table s op)
     · exact out
     have before := h.2
     rw [tag] at before tagOk
-    exact out.withTags (before.tags.elements (elementTag h.1 tagOk) tr)
+    exact out.withTags (before.tags.elements (append_safe h.1 widthOk) (elementTag h.1 tagOk) tr)
   case apply =>
     unfold step at ok
     cases route with

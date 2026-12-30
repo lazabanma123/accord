@@ -12,7 +12,7 @@ inductive Columns (opening : Bool) (parent : Nat) :
   | nil : Columns opening parent f [] [] f
   | step (part : if opening then Packed g f parent x ty v else Packed f g parent x ty v)
       (quota : f.exec.remaining = g.exec.remaining)
-      (stable : opening → ∀ i, i ≠ x → f.vars[i]? = g.vars[i]?)
+      (stable : if opening then ∀ i, i ≠ x → f.vars[i]? = g.vars[i]? else f.vars = g.vars)
       (tail : Columns opening parent g fields vs h) :
       Columns opening parent f ((x,ty)::fields) (v::vs) h
 
@@ -45,7 +45,7 @@ private theorem packFold
     (each : ∀ x ty (z : Frame × Array Stored) t, liveSlot z.1 box = .ok s →
       step (x,ty) z = .ok t →
       ∃ m part, t = .yield (m,z.2.push part) ∧ liveSlot m box = .ok s ∧
-        z.1.exec.remaining = m.exec.remaining ∧ Packed z.1 m s x ty part) :
+        z.1.exec.remaining = m.exec.remaining ∧ z.1.vars = m.vars ∧ Packed z.1 m s x ty part) :
     liveSlot v.1 box = .ok s ∧ ∃ ps, v.2.toList = u.2.toList ++ ps ∧ Columns false s u.1 fields ps v.1 := by
   induction fields generalizing u with
   | nil =>
@@ -56,9 +56,9 @@ private theorem packFold
     obtain ⟨x,ty⟩ := field
     rw [List.forIn_cons] at ok
     obtain ⟨t,one,rest⟩ := bind_ok ok
-    obtain ⟨m,part,rfl,live,q,col⟩ := each x ty u t src one
+    obtain ⟨m,part,rfl,live,q,same,col⟩ := each x ty u t src one
     obtain ⟨last,ps,eq,tail⟩ := ih live rest
-    exact ⟨last,part :: ps,by simpa using eq,.step col q (by simp) tail⟩
+    exact ⟨last,part :: ps,by simpa using eq,.step col q same tail⟩
 
 theorem sealed (ok : sealCell f box fields = .ok g) : Sealed f g box fields := by
   unfold sealCell at ok
@@ -82,14 +82,14 @@ theorem sealed (ok : sealCell f box fields = .ok g) : Sealed f g box fields := b
     split at one
     · rename_i val read
       cases one
-      exact ⟨_,_,rfl,live,rfl,.scalar val plain read rfl ⟨rfl,rfl,fun _ _ => rfl⟩⟩
+      exact ⟨_,_,rfl,live,rfl,rfl,.scalar val plain read rfl ⟨rfl,rfl,fun _ _ => rfl⟩⟩
     · contradiction
   rename_i own
   simp at own
   split at one
   · rename_i vac
     cases one
-    exact ⟨_,_,rfl,live,rfl,.vacant own (by simpa using vac) rfl ⟨rfl,rfl,fun _ _ => rfl⟩⟩
+    exact ⟨_,_,rfl,live,rfl,rfl,.vacant own (by simpa using vac) rfl ⟨rfl,rfl,fun _ _ => rfl⟩⟩
   rename_i active
   obtain ⟨⟨_,m⟩,part,eq⟩ := bind_ok one
   cases eq
@@ -104,7 +104,7 @@ theorem sealed (ok : sealCell f box fields = .ok g) : Sealed f g box fields := b
     rw [(live_ok live).1] at name
     exact ne (Option.some.inj name.symm)
   cases tail
-  refine ⟨_,_,rfl,?_,rfl,.object j n own (by simpa using active) rfl ne name data
+  refine ⟨_,_,rfl,?_,rfl,rfl,.object j n own (by simpa using active) rfl ne name data
     (by simp [put]) (by simp [put]) (by simp) ?_ ?_ ?_ rfl⟩
   · have held := (live_ok live).2
     simp [liveSlot,put,other,(live_ok live).1,Ne.symm ne,held]
@@ -168,7 +168,7 @@ private theorem openFold
       · contradiction
     obtain ⟨last,tail⟩ := ih st size tailEnd rest
     rw [peel next]
-    exact ⟨last,.step col q (fun _ => same) tail⟩
+    exact ⟨last,.step col q same tail⟩
 
 theorem opened (tracked : Tracked root f) (ok : openCell f box fields = .ok g) :
     Opened f g box fields := by

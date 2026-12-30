@@ -1,4 +1,5 @@
 import Accord.Interpreter
+import Accord.Source
 
 /-! 对照空字段记录、任务输入与移交目标。端口不等于物理绑定，
     只有字段上的 free/create 也不能证明外层容器存在。 -/
@@ -40,4 +41,34 @@ private def emptyBox := mainIR (parent ++ [.seal 1 [],.openCell 1 [] []] ++ fini
   .elements (.append 1 1 (.cell .i32)) layout,.launch 1 (some 1),.seal 0 [],
   .openCell 1 [(1,.cell .i32)] [1]].all fun op => !Presence.valid op
 
-def main : IO Unit := IO.println "presence: empty box, unbound roots, task source and overlapping transfer OK"
+
+private def vacantParent (op : Op) := heap ++ [.vacant 1 1,op] ++ finish
+#guard [Op.seal 1 [],.openCell 1 [] [],.launch 1 none].all fun op =>
+  rejected (vacantParent op) "RESOURCE_INACTIVE: main" "TASK: 任务或输入未绑定"
+
+-- 仅把末节点上“没有后继”的标签改成“有后继”，不改载荷和投影。
+private def mutate : Code → Code
+  | .block ops => .block (ops.map fun | .push 1 => .push 0 | op => op)
+  | .seq x y => .seq (mutate x) (mutate y)
+  | c => c
+def main : IO Unit := do
+  let src ← SourceText.load "examples/owned-list.ac"
+  let p ← IO.ofExcept (checkProgram src)
+  let ps := p.code.items
+  let t := Active.infer ps
+  unless t.bound == some 3 && t.tag == some 1 &&
+      !(ps.all (Active.validate {t with tag := some 0})) do
+    throw (IO.userError "未验证内嵌标签")
+  let out ← IO.ofExcept (p.run true 1000)
+  unless out.value == 42 do throw (IO.userError "递归链表结果错误")
+  let bad := ps.map fun q => if q.name == "main" then {q with code := mutate q.code} else q
+  unless (checkProcedures bad).isOk && (ExitPorts.main bad).isOk do
+    throw (IO.userError "没有单独覆盖活跃性检查")
+  let .error raw := interpret bad false 1000 none | throw (IO.userError "未触发空列访问")
+  let .error msg := ResourceCheck.certify bad | throw (IO.userError "未发现未激活列")
+  unless raw.startsWith "TASK: 任务或输入未绑定" && msg.startsWith "RESOURCE_INACTIVE: sum" do
+    throw (IO.userError s!"{raw} / {msg}")
+  let roots ← IO.ofExcept (checkProgram (← SourceText.load "examples/multi-root.ac"))
+  let result ← IO.ofExcept (roots.run true 1000000)
+  unless result.value == 42 do throw (IO.userError "循环回边未能保留有效的根")
+  IO.println "presence: physical roots, vacant input, recursive tag, task, loop back edge OK"

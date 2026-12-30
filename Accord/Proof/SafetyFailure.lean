@@ -11,7 +11,7 @@ variable {program : Executable} {trace : Bool} {fuel : Nat} {limit : Option Nat}
 /-- 除整槽和容器外，可以因动态值、外部服务等原因拒绝的指令。 -/
 def Other : Op → Prop
   | .text .length | .text .byteAt | .get .. | .set .. | .binary .. | .floating ..
-  | .convert .. | .host .. | .launch .. | .pack .. | .field .. | .drop | .ret
+  | .convert .. | .host .. | .pack .. | .field .. | .drop | .ret
   | .storage .. | .inactive .. => True
   | _ => False
 
@@ -32,6 +32,9 @@ theorem AtStep.obstruction (safe : AtStep program.code d p root op f)
     | exact (whole trivial).elim
     | exact (aggregate trivial).elim
     | exact (localOp rfl).elim
+  case launch =>
+    obtain ⟨_,_,_,_,_,_,ok,_⟩ := safe.launched
+    rw [ok] at stop; contradiction
   case' text t => cases t
   all_goals first | exact True.intro | cases stop
 

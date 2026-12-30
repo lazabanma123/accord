@@ -8,4 +8,9 @@ def width (b : Option Nat) (len : Nat) : Nat :=
   | some 0 => 0
   | some (n+1) => len - (n+1)
 
+/-- 可空部分的第一列可以保存标签。按末尾列数选取，容器前面可以有
+    不同长度的普通字段。对空前缀或整行保护，都只尝试首列。 -/
+def tagRegion (b : Option Nat) (xs : List α) : List α :=
+  xs.drop (width (some (b.getD 0)) xs.length)
+
 end Accord.Run.StoredShape

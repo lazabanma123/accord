@@ -71,6 +71,6 @@ theorem condition {body side} (next : Route.Children ps d sub)
     (fun _ _ h => guard (.test clk h))
   have all : Flow table test f g := by
     simpa using (Flow.clock clk).append (moves.append (Flow.test pop))
-  exact ⟨walk.last,⟨along walk all (fun _ _ m => List.mem_append_left _ m) h.1,done.2.test pop⟩,all⟩
+  exact ⟨walk.last,⟨test_round walk all pop h.1 done.1,done.2.test pop⟩,all⟩
 
 end Accord.Active

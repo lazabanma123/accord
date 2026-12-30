@@ -31,10 +31,10 @@ private theorem collect_sub {x y : Op → List Nat} (h : ∀ op, x op ⊆ y op) 
     exact fun _ m => List.mem_append.mpr
       ((List.mem_append.mp m).imp (fun h => subOps test h) (fun h => ih h))
 
-theorem closed_holes {row : Case} (mem : row ∈ (stable table s c).cases) :
-    collect (issued table ((stable table s c).holes ++ row.holes)) c ⊆ (stable table s c).holes := by
+theorem closed_holes {row : Case} (mem : row ∈ (coarse table s c).cases) :
+    collect (issued table ((coarse table s c).holes ++ row.holes)) c ⊆ (coarse table s c).holes := by
   obtain ⟨w,inCases,rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp mem)
-  simp only [stable,loopHoles]
+  simp only [coarse,entryRows,loopHoles]
   split
   · rename_i checked
     intro i hit
@@ -75,27 +75,72 @@ private theorem preserves (walk : Walk ps d sub a f xs g)
 
 theorem along (walk : Walk ps d sub a f xs g) (moves : Flow table xs f g)
     (inside : ∀ keys : Op → List Nat, xs.flatMap keys ⊆ collect keys c)
-    (h : Fits (stable table s c) f) : Fits (stable table s c) g := by
+    (h : Fits (coarse table s c) f) : Fits (coarse table s c) g := by
   obtain ⟨row,mem,known,holes⟩ := h.cases
-  refine ⟨preserves walk (inside _) h.certain,⟨row,mem,?_,?_⟩,trivial,.unknown,by simp [stable,Reads]⟩
+  refine ⟨preserves walk (inside _) h.certain,⟨row,mem,?_,?_⟩,trivial,.unknown,by simp [coarse,entryRows,Reads]⟩
   · obtain ⟨_,_,rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp mem)
     exact preserves walk (inside _) known
   exact moves _ holes (fun _ hit => List.mem_append_left _ (closed_holes mem (inside _ hit)))
 
-theorem Fits.stabilize (h : Fits s f) (c : Code) : Fits (stable table s c) f := by
+theorem Fits.coarsen (h : Fits s f) (c : Code) : Fits (coarse table s c) f := by
   have same : Changes f f (collect touched c) [] := .same rfl rfl
   obtain ⟨row,mem,known,holes⟩ := h.cases
   refine ⟨h.certain.keep same,⟨_,List.mem_eraseDups.mpr (List.mem_map.mpr ⟨row,mem,rfl⟩),
-    known.keep same,?_⟩,trivial,.unknown,by simp [stable,Reads]⟩
+    known.keep same,?_⟩,trivial,.unknown,by simp [coarse,entryRows,Reads]⟩
   intro i hit
   refine List.mem_append.mpr ((List.mem_append.mp (holes hit)).imp_left ?_)
   intro m
-  simp only [stable,loopHoles]
+  simp only [coarse,entryRows,loopHoles]
   split <;> exact List.mem_eraseDups.mpr (List.mem_append_left _ m)
 
-theorem iteration (walk : Walk ps d sub a f xs g) (moves : Flow table xs f g) (path : ExecutionPath body xs out)
-    (h : Fits (stable table s (.loop test body)) f) :
-    Fits (stable table s (.loop test body)) g := by
+theorem whole_round (walk : Walk ps d sub a f xs g) (moves : Flow table xs f g) (path : ExecutionPath body xs out)
+    (h : Fits (coarse table s (.loop test body)) f) :
+    Fits (coarse table s (.loop test body)) g := by
   exact along walk moves (fun _ _ m => List.mem_append_right _ (listed _ path m)) h
+
+theorem Fits.stabilize (h : Fits s f) (c : Code) : Fits (stable table s c) f := by
+  simp only [stable]
+  split
+  · have same : Changes f f (collect touched c) [] := .same rfl rfl
+    obtain ⟨row,mem,known,holes⟩ := h.cases
+    exact ⟨h.certain.keep same,⟨_,List.mem_append_left _ (List.mem_eraseDups.mpr (List.mem_map.mpr ⟨row,mem,rfl⟩)),
+      known.keep same,holes⟩,trivial,.unknown,by simp [candidates,entryRows,Reads]⟩
+  exact h.coarsen _
+
+theorem Fits.reenter {after : State}
+    (h : Fits after f) (withinRows : subsumes (candidates table s c) after)
+    (names : g.vars = f.vars) (vacant : g.vacant = f.vacant) :
+    Fits (candidates table s c) g := by
+  obtain ⟨row,mem,known,holes⟩ := h.cases
+  obtain ⟨old,member,both⟩ := List.any_eq_true.mp (List.all_eq_true.mp withinRows row mem)
+  obtain ⟨sup,sub⟩ := Bool.and_eq_true_iff.mp both
+  have all : Knows g ((candidates table s c).facts ++ old.facts) := by
+    intro i n seen
+    rw [names]
+    have found := List.contains_iff_mem.mp (List.all_eq_true.mp sub _ seen)
+    exact (List.mem_append.mp found).elim (fun m => h.certain m) (fun m => known m)
+  refine ⟨fun _ _ m => all (List.mem_append_left _ m),
+    ⟨old,member,fun _ _ m => all (List.mem_append_right _ m),?_⟩,trivial,.unknown,by simp [candidates,entryRows,Reads]⟩
+  rw [vacant]
+  exact fun _ m => List.contains_iff_mem.mp (List.all_eq_true.mp sup _ (holes m))
+
+theorem test_round {u : Frame} {b : Bool} (walk : Walk ps d sub a f test g)
+    (flow : Flow table test f g) (pop : popCond u = .ok (b,g))
+    (h : Fits (stable table s (.loop test body)) f)
+    (done : Fits (block table (stable table s (.loop test body)) test).post u) :
+    Fits (stable table s (.loop test body)) g := by
+  simp only [stable] at h done ⊢
+  split at h
+  · rename_i withinRows
+    rw [ite_eq_left withinRows] at done ⊢
+    have pass := (Bool.and_eq_true_iff.mp withinRows).1
+    unfold popCond at pop
+    obtain ⟨⟨_,_⟩,ok,eq⟩ := bind_ok pop
+    cases eq
+    rw [popInt_shape ok]
+    exact done.reenter pass rfl rfl
+  rename_i bad
+  rw [ite_eq_right bad]
+  exact along walk flow (fun _ _ m => List.mem_append_left _ m) h
 
 end Accord.Active

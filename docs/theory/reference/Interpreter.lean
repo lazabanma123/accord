@@ -31,6 +31,11 @@ open Accord
 #print axioms Run.Safety.Entered.whole_progress
 #print axioms Run.Safety.Entered.whole_failure
 #print axioms Run.Safety.Entered.chain
+#print axioms Run.Safety.AtStep.root_live
+#print axioms Run.Safety.AtStep.launched
+#print axioms Active.Fits.reenter
+#print axioms Active.test_round
+#print axioms Active.iteration
 #print axioms Run.Safety.AtStep.obstruction
 #print axioms Run.Safety.explain
 #print axioms Run.releaseChildren_exact

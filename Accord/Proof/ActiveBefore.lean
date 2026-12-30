@@ -11,7 +11,7 @@ variable {table : Table} {s : State} {a f g : Frame} {op : Op}
 
 /-- 载荷位置若在读写时仍是占位，复核结果必定列出了该名字。 -/
 def Listed (names : List Nat) (g : Frame) (op : Op) :=
-  ∀ ⦃i⦄, access op = some i → i ∈ g.vacant → i ∈ names
+  ∀ ⦃i⦄, i ∈ reads op → i ∈ g.vacant → i ∈ names
 
 private theorem tail_names (table : Table) (s : State) (xs ys : List Op) :
     (block table (block table s xs).post ys).unresolved ⊆
@@ -78,7 +78,8 @@ theorem allowed_before {names : List Nat} (next : Route.Children ps d sub)
     have walk := Walk.trace next valid body
     obtain ⟨atEnd,moves⟩ := trace next valid body (before.starts _) (loop_checks pass).2 (fun _ _ h => guard (.body cond h))
     obtain ⟨atBody,clk,run⟩ := body
-    exact ih walk.last ⟨iteration walk moves run.path before.1,recovered atEnd back⟩ pass
+    exact ih walk.last ⟨iteration walk moves run.path
+      (by rcases back with rfl | rfl <;> simp) before.1 atEnd,recovered atEnd back⟩ pass
       (fun _ _ h => guard (.again cond ⟨atBody,clk,run⟩ back h))
 
 end Accord.Active

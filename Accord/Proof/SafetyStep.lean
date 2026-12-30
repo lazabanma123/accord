@@ -186,4 +186,46 @@ theorem Entered.at_step (entered : Entered program trace fuel limit d p root)
       AggregateSafety.ready_iff h.verified next walk kind,
       AggregateSafety.failure_iff h.verified next walk kind⟩⟩
 
+variable {code : CheckedProcedures}
+
+/-- 所有真正触及的外层容器、任务句柄与等待目标都有活槽，
+    即使执行器随后因下标、布局或宿主条件而中止。 -/
+theorem AtStep.root_live (h : AtStep code d p root op f) {i}
+    (used : i ∈ Presence.roots op) :
+    i ∉ f.vacant ∧ ∃ s, liveSlot f i = .ok s := by
+  have active : i ∉ f.vacant :=
+    fun gap => List.not_mem_nil (h.pre.active (List.mem_append_right _ used) gap)
+  refine ⟨active,h.present.slot i ?_ active⟩
+  cases op <;> try exact used
+  case launch => exact List.mem_cons.mpr (.inl (List.mem_singleton.mp used))
+  case host input key => cases key <;> first | exact used | contradiction
+
+/-- 启动必定成功，恰好增加该句柄与实际输入槽之间的一条等待义务。
+    未激活的可选输入不借读任何物理槽。 -/
+theorem AtStep.launched {id src} (h : AtStep code d p root (.launch id src) f) :
+    ∃ key dep g, liveSlot f id = .ok key ∧ f.pending.lookup key = none ∧
+      (src.filter (fun x => !f.vacant.contains x)).mapM (liveSlot f) = .ok dep ∧
+      step code.items d f (.launch id src) = .ok g ∧ g.pending = (key,dep) :: f.pending ∧
+      g.env = f.env ∧ g.heap = f.heap ∧ g.trees = f.trees := by
+  obtain ⟨_,key,slot⟩ := h.root_live (i := id) (.head _)
+  have idle : Memory.Idle f id false := h.pre.tasks
+  have free := (idle key (Physical.live_ok slot).1).2 rfl
+  have ready : ∃ dep, (src.filter (fun x => !f.vacant.contains x)).mapM (liveSlot f) = .ok dep := by
+    cases src with
+    | none => exact ⟨none,rfl⟩
+    | some i =>
+      by_cases gap : i ∈ f.vacant
+      · refine ⟨none,?_⟩
+        simp [gap,Option.filter]; rfl
+      obtain ⟨v,bound⟩ := h.present.slot i (by simp [Presence.needed]) gap
+      refine ⟨some v,?_⟩
+      simp [Option.filter,gap,Option.mapM,bound]; rfl
+  obtain ⟨dep,read⟩ := ready
+  refine ⟨key,dep,?_⟩
+  have next {α β} (a : α) (fn : α → Check β) : ((Except.ok a : Check α) >>= fn) = fn a := rfl
+  simp only [step,executeOp,bind_pure,launch,slot,read,free,true_and]
+  rw [next,next,free]
+  simp only [Option.isSome_none,Bool.false_eq_true,↓reduceIte]
+  exact ⟨_,rfl,rfl,rfl,rfl,rfl⟩
+
 end Accord.Run.Safety

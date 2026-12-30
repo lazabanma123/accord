@@ -29,6 +29,70 @@ variable {table : Table} {s u : State} {a f g : Frame} {test ops : List Op}
     {ps : Array Procedure} {d : Nat} {sub : ChildProof} {name : String}
     {r t : Report} {p : Procedure} {body c : Code} {out : Option Exit}
 
+private theorem round_post {post} (kept : roundPost table s c = some post) :
+    post = (scan table s c).post := by
+  induction c generalizing s post with
+  | block =>
+    rw [roundPost] at kept
+    exact (Option.some.inj kept).symm
+  | seq a b left right =>
+    rw [roundPost] at kept
+    obtain ⟨mid,yes,more⟩ := Option.bind_eq_some_iff.mp kept
+    obtain rfl := left yes
+    rw [scan]
+    exact right more
+  | branch a b left right =>
+    rw [roundPost] at kept
+    obtain ⟨l,yes,more⟩ := Option.bind_eq_some_iff.mp kept
+    obtain ⟨r,no,done⟩ := Option.bind_eq_some_iff.mp more
+    obtain rfl := left yes
+    obtain rfl := right no
+    rw [scan]
+    exact (Option.some.inj done).symm
+  | exit d => cases d <;> simp [roundPost,scan] at kept ⊢; exact kept.symm
+  | loop => simp [roundPost] at kept
+
+private theorem round_exit {xs} (path : ExecutionPath c xs out)
+    {post} (kept : roundPost table s c = some post) :
+    out = none ∨ out = some .returned := by
+  induction path generalizing s post with
+  | block => exact .inl rfl
+  | @exit d => cases d <;> simp [roundPost] at kept ⊢
+  | next _ _ _ right =>
+    rw [roundPost] at kept
+    obtain ⟨_,_,tail⟩ := Option.bind_eq_some_iff.mp kept
+    exact right tail
+  | skip _ left | left _ left =>
+    rw [roundPost] at kept
+    obtain ⟨_,yes,_⟩ := Option.bind_eq_some_iff.mp kept
+    exact left yes
+  | right _ right =>
+    rw [roundPost] at kept
+    obtain ⟨_,_,more⟩ := Option.bind_eq_some_iff.mp kept
+    obtain ⟨_,no,_⟩ := Option.bind_eq_some_iff.mp more
+    exact right no
+  | _ => simp [roundPost] at kept
+
+/-- 只核对会继续执行的出口。不能取得或验证回边摘要时，沿用全体写集上界。 -/
+theorem iteration {xs} (walk : Walk ps d sub a f xs g) (moves : Flow table xs f g)
+    (path : ExecutionPath body xs out) (later : out ≠ some .returned)
+    (h : Fits (stable table s (.loop test body)) f)
+    (endAt : Arrives table name (scan table (stable table s (.loop test body)) body) g out) :
+    Fits (stable table s (.loop test body)) g := by
+  simp only [stable] at h endAt ⊢
+  split at h
+  · rename_i withinRows
+    rw [ite_eq_left withinRows] at endAt ⊢
+    have yes := (Bool.and_eq_true_iff.mp withinRows).2
+    rw [Option.any_eq_true] at yes
+    obtain ⟨last,ran,check⟩ := yes
+    obtain rfl := (round_exit path ran).resolve_right later
+    obtain rfl := round_post ran
+    exact endAt.1.reenter check rfl rfl
+  rename_i bad
+  rw [ite_eq_right bad]
+  exact whole_round walk moves path h
+
 theorem from_check (pass : check ps) : Valid (infer ps) ps :=
   Array.all_eq_true_iff_forall_mem.mp pass
 

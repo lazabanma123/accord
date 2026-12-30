@@ -1,34 +1,34 @@
 import Accord.Proof.AggregateSafetyTransfer
 
 /-! 只在静态验证每个写入点后才使用标签。若记录内出现占位，
-    则第一列保存同一个约定值。装箱和拆箱都从实际列转移取得这一关系。 -/
+    则可空区域的第一列保存同一个约定值。装箱和拆箱都从实际列转移取得这一关系。 -/
 namespace Accord.Run.StoredShape
 open BufferProof AggregateSafety
 
-variable {n : Int} {f g : Frame} {s x box : Nat} {ty : Ty}
+variable {b : Option Nat} {n : Int} {f g : Frame} {s x box : Nat} {ty : Ty}
     {v : Stored} {xs : List Stored} {fields : List (Nat × Ty)}
 
-def Tags (n : Int) (f : Frame) := ∀ s, Tagged n (content f s)
+def Tags (b : Option Nat) (n : Int) (f : Frame) := ∀ s, Tagged b n (content f s)
 
-def TagInput (n : Int) (f : Frame) (fields : List (Nat × Ty)) :=
+def TagInput (b : Option Nat) (n : Int) (f : Frame) (fields : List (Nat × Ty)) :=
   (∃ x ∈ ResultPorts.owners fields, x ∈ f.vacant) →
-    ∃ x ty rest, fields = (x,ty) :: rest ∧ ty.resource = false ∧ f.vars[x]? = some (.scalar n)
+    ∃ x ty rest, tagRegion b fields = (x,ty) :: rest ∧ ty.resource = false ∧ f.vars[x]? = some (.scalar n)
 
-def TagOutput (n : Int) (f g : Frame) (fields : List (Nat × Ty)) :=
-  ∀ ⦃x ty rest⦄, fields = (x,ty) :: rest → x ∉ rest.map Prod.fst →
+def TagOutput (b : Option Nat) (n : Int) (f g : Frame) (fields : List (Nat × Ty)) :=
+  ∀ ⦃x ty rest⦄, tagRegion b fields = (x,ty) :: rest → x ∉ rest.map Prod.fst →
     ∀ i ∈ g.vacant, i ∉ f.vacant → g.vars[x]? = some (.scalar n)
 
-private def Others (n : Int) (s : Nat) (f : Frame) :=
-  ∀ j, j ≠ s → Tagged n (content f j)
+private def Others (b : Option Nat) (n : Int) (s : Nat) (f : Frame) :=
+  ∀ j, j ≠ s → Tagged b n (content f j)
 
-private def Child (n : Int) (v : Stored) :=
-  ∀ j ys, v = .owned j ys → Tagged n ys
+private def Child (b : Option Nat) (n : Int) (v : Stored) :=
+  ∀ j ys, v = .owned j ys → Tagged b n ys
 
-private def Children (n : Int) (xs : List Stored) :=
-  ∀ j ys, Stored.owned j ys ∈ xs → Tagged n ys
+private def Children (b : Option Nat) (n : Int) (xs : List Stored) :=
+  ∀ j ys, Stored.owned j ys ∈ xs → Tagged b n ys
 
-private theorem packing (old : Others n s f) (tr : Packed f g s x ty v) :
-    Others n s g ∧ Child n v ∧ g.vacant ⊆ f.vacant ∧
+private theorem packing (old : Others b n s f) (tr : Packed f g s x ty v) :
+    Others b n s g ∧ Child b n v ∧ g.vacant ⊆ f.vacant ∧
       (v = .vacant → ty.resource ∧ x ∈ f.vacant) := by
   cases tr
   case scalar _ _ _ eq keep =>
@@ -48,9 +48,9 @@ private theorem packing (old : Others n s f) (tr : Packed f g s x ty v) :
     rw [← children]
     exact old j ne
 
-private theorem unpacking (old : Others n s f) (tr : Packed g f s x ty v)
-    (good : Child n v) :
-    Others n s g ∧ ∀ i ∈ g.vacant, i ∉ f.vacant → v = .vacant := by
+private theorem unpacking (old : Others b n s f) (tr : Packed g f s x ty v)
+    (good : Child b n v) :
+    Others b n s g ∧ ∀ i ∈ g.vacant, i ∉ f.vacant → v = .vacant := by
   cases tr
   case scalar _ _ _ eq keep =>
     exact ⟨fun j d => by simpa [content,keep.2.2 j d] using old j d,
@@ -64,8 +64,8 @@ private theorem unpacking (old : Others n s f) (tr : Packed g f s x ty v)
     · rw [same,children]; exact good w _ rfl
     simpa [content,rest k same d] using old k d
 
-private theorem pack_rows (tr : Columns false s f fields xs g) (old : Others n s f) :
-    Others n s g ∧ Children n xs ∧
+private theorem pack_rows (tr : Columns false s f fields xs g) (old : Others b n s f) :
+    Others b n s g ∧ Children b n xs ∧
     (Stored.vacant ∈ xs → ∃ i ∈ ResultPorts.owners fields, i ∈ f.vacant) := by
   induction tr with
   | nil => exact ⟨old,by simp [Children],by simp⟩
@@ -85,38 +85,64 @@ private theorem pack_rows (tr : Columns false s f fields xs g) (old : Others n s
     rw [List.filterMap_cons]
     split <;> simp_all
 
-private theorem unpack_rows (tr : Columns true s f fields xs g) (old : Others n s f)
-    (sub : Children n xs) :
-    Others n s g ∧ (∀ i ∈ g.vacant, i ∉ f.vacant → Stored.vacant ∈ xs) ∧
-      ∀ i ∉ fields.map Prod.fst, f.vars[i]? = g.vars[i]? := by
+private theorem unpack_rows (tr : Columns true s f fields xs g) (old : Others b n s f)
+    (sub : Children b n xs) :
+    Others b n s g ∧ (∀ i ∈ g.vacant, i ∉ f.vacant → Stored.vacant ∈ xs) := by
   induction tr with
-  | nil => exact ⟨old,by simp,by simp⟩
+  | nil => exact ⟨old,by simp⟩
   | @step m u x ty part rest parts last v quota stable tail ih =>
-    have child : Child n part :=
+    have child : Child b n part :=
       fun j ys eq => sub _ _ (List.mem_cons.mpr (.inl eq.symm))
     obtain ⟨keeps,empty⟩ := unpacking old v child
-    obtain ⟨after,added,vars⟩ := ih keeps (fun _ _ h => sub _ _ (List.mem_cons_of_mem _ h))
-    refine ⟨after,?_,?_⟩
+    obtain ⟨after,added⟩ := ih keeps (fun _ _ h => sub _ _ (List.mem_cons_of_mem _ h))
+    refine ⟨after,?_⟩
     · intro i hit new
       by_cases early : i ∈ m.vacant
       · exact List.mem_cons.mpr (.inl (empty i early new).symm)
       exact List.mem_cons_of_mem _ (added i hit early)
-    intro i miss
-    simp only [List.map_cons,List.mem_cons,not_or] at miss
-    exact (stable rfl i miss.1).trans (vars i miss.2)
 
-theorem Tags.sealed (old : Tags n f) (input : TagInput n f fields) (tr : Sealed f g box fields) :
-    Tags n g := by
+-- 跳过标签之前的字段。装箱只读标量，拆箱可以写同名标量，
+-- 因此只要求标签之后没有覆盖它的列。
+private theorem at_tag {opening} (tr : Columns opening s f fields xs g) (k : Nat) :
+    ∃ m, (opening = false → f.vars = m.vars) ∧
+      Columns opening s m (fields.drop k) (xs.drop k) g := by
+  induction tr generalizing k with
+  | nil => exact ⟨_,fun _ => rfl,by simp; exact .nil⟩
+  | @step m u x t v fs vs last part q stable tail ih =>
+    cases k with
+    | zero => exact ⟨_,fun _ => rfl,.step part q stable tail⟩
+    | succ k =>
+      obtain ⟨a,names,rest⟩ := ih k
+      refine ⟨a,?_,rest⟩
+      intro eq
+      subst opening
+      exact stable.trans (names rfl)
+
+private theorem after_tag (tr : Columns true s f fields xs g) (i : Nat)
+    (miss : i ∉ fields.map Prod.fst) : f.vars[i]? = g.vars[i]? := by
+  induction tr with
+  | nil => rfl
+  | step _ _ stable _ ih =>
+    simp only [List.map_cons,List.mem_cons,not_or] at miss
+    exact (stable i miss.1).trans (ih miss.2)
+
+theorem Tags.sealed (old : Tags b n f) (input : TagInput b n f fields) (tr : Sealed f g box fields) :
+    Tags b n g := by
   obtain ⟨s,m,ps,_,_,_,_,cols,rfl⟩ := tr
-  obtain ⟨keeps,valid,gaps⟩ := pack_rows (n := n) cols (fun j _ => old j)
+  obtain ⟨keeps,valid,gaps⟩ := pack_rows (b := b) (n := n) cols (fun j _ => old j)
   intro j
   by_cases same : j = s
   · simp [content,same]
     refine ⟨?_,valid⟩
     intro gap
-    obtain ⟨x,ty,rest,rfl,plain,name⟩ := input (gaps gap)
-    generalize ps.toList = values at *
-    cases cols with
+    obtain ⟨x,ty,rest,fieldsAt,plain,name⟩ := input (gaps gap)
+    unfold tagRegion at fieldsAt ⊢
+    rw [← cols.size]
+    obtain ⟨u,same,remaining⟩ := at_tag cols (width (some (b.getD 0)) fields.length)
+    rw [fieldsAt] at remaining
+    rw [same rfl] at name
+    generalize List.drop _ ps.toList = values at remaining ⊢
+    cases remaining with
     | step split =>
       simp only [Bool.false_eq_true,↓reduceIte] at split
       cases split
@@ -127,30 +153,31 @@ theorem Tags.sealed (old : Tags n f) (input : TagInput n f fields) (tr : Sealed 
       all_goals simp [plain] at *
   simpa [content,Std.HashMap.getElem?_insert,Ne.symm same] using keeps j same
 
-theorem Tags.opened (old : Tags n f) (tr : Opened f g box fields) :
-    Tags n g ∧ TagOutput n f g fields := by
+theorem Tags.opened (old : Tags b n f) (tr : Opened f g box fields) :
+    Tags b n g ∧ TagOutput b n f g fields := by
   obtain ⟨s,parts,_,_,found,removed,cols⟩ := tr
-  have before : Tagged n parts.toList := by simpa [content,found] using old s
+  have before : Tagged b n parts.toList := by simpa [content,found] using old s
   obtain ⟨head,sub⟩ := before
-  have left : Others n s {f with trees := f.trees.erase s} := by
+  have left : Others b n s {f with trees := f.trees.erase s} := by
     intro j ne
     simpa [content,Std.HashMap.getElem?_erase,Ne.symm ne] using old j
-  obtain ⟨after,gaps,_⟩ := unpack_rows cols left sub
+  obtain ⟨after,gaps⟩ := unpack_rows cols left sub
   constructor
   · intro j
     by_cases same : j = s
     · simp [content,same,removed]; exact Tagged.empty
     exact after j same
-  rintro x ty rest rfl fresh i now absent
+  rintro x ty rest fieldsAt fresh i now absent
   have atHead := head (gaps i now absent)
-  generalize parts.toList = values at *
-  cases cols with
+  unfold tagRegion at fieldsAt atHead
+  rw [← cols.size] at atHead
+  obtain ⟨u,_,remaining⟩ := at_tag cols (width (some (b.getD 0)) fields.length)
+  rw [fieldsAt] at remaining
+  generalize List.drop _ parts.toList = values at remaining atHead
+  cases remaining with
   | step col _ _ tail =>
     cases Option.some.inj atHead
-    have child : Child n (.value (.scalar n)) := by simp [Child]
-    obtain ⟨keeps,_⟩ := unpacking left col child
-    obtain ⟨_,_,vars⟩ := unpack_rows tail keeps (fun _ _ h => sub _ _ (List.mem_cons_of_mem _ h))
-    rw [← vars _ fresh]
+    rw [← after_tag tail _ fresh]
     simp only [↓reduceIte] at col
     cases col
     assumption
@@ -161,48 +188,44 @@ def TagElements (f : Frame) : ElementOp → Prop
   | .swapLast .. | .set .. => False
   | _ => True
 
-private theorem snoc (prev : Tagged n xs) (sub : Child n v) (ne : v ≠ .vacant) :
-    Tagged n (xs ++ [v]) := by
+private theorem snoc (flat : b = none ∨ b = some 0) (prev : Tagged b n xs) (sub : Child b n v) (ne : v ≠ .vacant) :
+    Tagged b n (xs ++ [v]) := by
   obtain ⟨head,kids⟩ := prev
   constructor
   · intro gap
     have was := head ((List.mem_append.mp gap).resolve_right (by simp [Ne.symm ne]))
-    cases xs
-    · simp at was
-    exact was
+    rcases flat with rfl|rfl <;> simp [tagRegion,width] at was ⊢ <;> cases xs <;> simp_all
   intro j ys hit
   rcases List.mem_append.mp hit with left|right
   · exact kids _ _ left
   exact sub _ _ (List.mem_singleton.mp right).symm
 
-private theorem init (prev : Tagged n (xs ++ [v])) : Tagged n xs ∧ Child n v := by
+private theorem init (flat : b = none ∨ b = some 0) (prev : Tagged b n (xs ++ [v])) : Tagged b n xs ∧ Child b n v := by
   obtain ⟨head,kids⟩ := prev
   refine ⟨⟨?_,fun _ _ h => kids _ _ (List.mem_append_left _ h)⟩,?_⟩
   · intro gap
     have was := head (List.mem_append_left _ gap)
-    cases xs
-    · contradiction
-    exact was
+    rcases flat with rfl|rfl <;> simp [tagRegion,width] at was ⊢ <;> cases xs <;> simp_all
   intro j ys eq
   exact kids _ _ (List.mem_append_right _ (List.mem_singleton.mpr eq.symm))
 
-theorem Tags.elements {op} (old : Tags n f) (input : TagElements f op)
-    (tr : Effect f g op) : Tags n g := by
+theorem Tags.elements {op} (old : Tags b n f) (safe : ElementInputs b f op) (input : TagElements f op)
+    (tr : Effect f g op) : Tags b n g := by
   cases op
   case swapLast | set => contradiction
   case append =>
     obtain ⟨s,v,_,_,_,added,col⟩ := tr
-    obtain ⟨keeps,hd,_,empty⟩ := packing (n := n) (fun j _ => old j) col
+    obtain ⟨keeps,hd,_,empty⟩ := packing (b := b) (n := n) (fun j _ => old j) col
     intro j
     by_cases same : j = s
     · rw [same,added]
-      exact snoc (old s) hd fun gap => input (empty gap).1 (empty gap).2
+      exact snoc safe.1 (old s) hd fun gap => input (empty gap).1 (empty gap).2
     exact keeps j same
   case take =>
     obtain ⟨s,v,_,_,_,eq,col⟩ := tr
     have full := old s
     rw [eq] at full
-    obtain ⟨prev,hd⟩ := init full
+    obtain ⟨prev,hd⟩ := init safe full
     obtain ⟨keeps,_⟩ := unpacking (fun j _ => old j) col hd
     intro j
     by_cases same : j = s
@@ -224,12 +247,12 @@ theorem Tags.elements {op} (old : Tags n f) (input : TagElements f op)
 theorem Trees.base {b tag} (h : Trees b f tag) : Trees b f := by
   cases tag with
   | none => exact h
-  | some n => exact fun j => (show Family b _ ∧ Tagged n _ from h j).1
+  | some n => exact fun j => (show Family b _ ∧ Tagged b n _ from h j).1
 
-theorem Trees.tags {b} (h : Trees b f (some n)) : Tags n f :=
-  fun j => (show Family b _ ∧ Tagged n _ from h j).2
+theorem Trees.tags {b} (h : Trees b f (some n)) : Tags b n f :=
+  fun j => (show Family b _ ∧ Tagged b n _ from h j).2
 
-theorem Trees.withTags {b} (h : Trees b f) (extra : Tags n f) : Trees b f (some n) :=
+theorem Trees.withTags {b} (h : Trees b f) (extra : Tags b n f) : Trees b f (some n) :=
   fun j => ⟨h j,extra j⟩
 
 end Accord.Run.StoredShape

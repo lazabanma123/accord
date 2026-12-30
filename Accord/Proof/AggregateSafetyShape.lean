@@ -16,17 +16,17 @@ inductive Family (b : Option Nat) : List Stored → Prop where
   | object (children : Family b kids) (tail : Family b xs) :
       Family b (.owned n kids :: xs)
 
-/-- 出现空列时，兄弟记录的第一列必须给出约定的标量。
+/-- 出现空列时，当前记录的标签区域首列必须给出约定的标量。
     约束递归施加到子记录，不把尾部当作一条新记录。 -/
-inductive Tagged (n : Int) : List Stored → Prop where
-  | mk (head : Stored.vacant ∈ xs → xs.head? = some (.value (.scalar n)))
-      (sub : ∀ j ys, Stored.owned j ys ∈ xs → Tagged n ys) : Tagged n xs
+inductive Tagged (b : Option Nat) (n : Int) : List Stored → Prop where
+  | mk (head : Stored.vacant ∈ xs → (tagRegion b xs).head? = some (.value (.scalar n)))
+      (sub : ∀ j ys, Stored.owned j ys ∈ xs → Tagged b n ys) : Tagged b n xs
 
-theorem Tagged.empty {n} : Tagged n [] := ⟨by simp,by simp⟩
+theorem Tagged.empty {b n} : Tagged b n [] := ⟨by simp,by simp⟩
 
 def Shape (b : Option Nat) (xs : List Stored) : Option Int → Prop
   | none => Family b xs
-  | some n => Family b xs ∧ Tagged n xs
+  | some n => Family b xs ∧ Tagged b n xs
 
 theorem Shape.empty {b tag} : Shape b [] tag := by
   cases tag

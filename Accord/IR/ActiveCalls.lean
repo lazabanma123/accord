@@ -10,8 +10,10 @@ def access : Op → Option Nat
   | .mem (.read x) _ | .mem (.write x _) _ => some x
   | _ => none
 
+def reads (op : Op) := (access op).toList ++ Presence.roots op
+
 def uncertain (s : State) (op : Op) :=
-  (access op).toList.filter s.possible.contains
+  (reads op).filter s.possible.contains
 
 structure Report where
   post : State
@@ -42,7 +44,7 @@ def join (x y : State) : State :=
   {cases := (alternatives x ++ alternatives y).eraseDups
    exports := (x.exports ++ y.exports).eraseDups}
 
--- 循环内调用只可能把摘要列出的形参写成占位。对复合结果保留所有资源列。
+-- 循环写集的保守上界。无法核对回边时，对复合结果保留所有资源列。
 def issued (table : Table) (holes : List Nat) : Op → List Nat
   | .invoke t args _ fields _ => writebacks table t.text 1 args ++ ResultPorts.owners (fields.getD [])
   | op@(.openCell ..) | op@(.elements ..) => extracted table op
@@ -52,7 +54,7 @@ def targets (table : Table) : Op → List Nat
   | .mem (.move _ y) _ | .duplicate _ y .. => [y]
   | op => issued table [] op
 
-def collect (keys : Op → List Nat) : Code → List Nat
+def collect (keys : Op → List α) : Code → List α
   | .block ops => ops.flatMap keys
   | .seq a b | .branch a b => collect keys a ++ collect keys b
   | .loop test body => test.flatMap keys ++ collect keys body
@@ -66,13 +68,58 @@ def loopHoles (table : Table) (s : State) (c : Code) : List Nat :=
   if (collect (issued table possible) c).all guess.contains then guess
   else (s.holes ++ collect (targets table) c).eraseDups
 
--- 不枚举循环次数。写回或重新赋值的标签不能沿用，可能新增占位的列
--- 统一进入上界。其余列保留来自同一行的条件，包括循环外的枚举标签。
-def stable (table : Table) (s : State) (c : Code) : State :=
+-- 只汇总真正回到轮首的状态。提前返回没有回边，嵌套循环、break/continue
+-- 暂时交给完整写集处理。下游证明把这里的投影与 scan 的 post 对齐。
+def roundPost (table : Table) (s : State) : Code → Option State
+  | .block ops => some (block table s ops).post
+  | .seq a b => (roundPost table s a).bind fun post => roundPost table post b
+  | .branch a b => do
+    let l ← roundPost table (choose s true) a
+    let r ← roundPost table (choose s false) b
+    return join l r
+  | .exit .returned => some {cases := [],exports := []}
+  | _ => none
+
+-- 每个回边状态须被某个入口行覆盖。入口允许的空列是上界，
+-- 入口要求的已知整数是下界，两个包含方向相反。
+def subsumes (s after : State) : Bool :=
+  after.cases.all fun c =>
+    s.cases.any fun old =>
+      (after.holes ++ c.holes).all (s.holes ++ old.holes).contains &&
+      (s.facts ++ old.facts).all (after.facts ++ c.facts).contains
+
+def inductiveAt (table : Table) (s : State) (c : Code) : Bool :=
+  match c with
+  | .loop test body =>
+    subsumes s (block table s test).post &&
+      (roundPost table s body).any (subsumes s)
+  | _ => false
+
+def entryRows (s : State) (c : Code) : State :=
   let out := collect FrameInputs.touched c
-  {holes := loopHoles table s c
+  {holes := s.holes
    facts := keep out s.facts
    cases := (s.cases.map fun row => {row with facts := keep out row.facts}).eraseDups}
+
+def coarse (table : Table) (s : State) (c : Code) :=
+  {entryRows s c with holes := loopHoles table s c}
+
+-- 从首轮正常出口补充入口可能缺少的行（例如父容器从非空变为空）。
+-- 所得候选必须重新检查测试与整个循环体，绝不假设只执行一轮。
+def candidates (table : Table) (s : State) (c : Code) : State :=
+  let e := entryRows s c
+  let extra := match c with
+    | .loop _ body =>
+      match roundPost table e body with
+      | some post => if subsumes e post then [] else alternatives post
+      | none => []
+    | _ => []
+  {e with cases := e.cases ++ extra}
+
+def stable (table : Table) (s : State) (c : Code) : State :=
+  let plain := candidates table s c
+  if inductiveAt table plain c then plain else coarse table s c
+
 
 def scan (table : Table) (s : State) : Code → Report
   | .block ops => block table s ops
@@ -138,27 +185,34 @@ private def cuts : Op → List Nat
     if t.resource then some (fields.length-(i+1)) else none
   | _ => []
 
--- 先试所有列均为值。若有未激活列，只试实际开箱时使用的前缀边界。
--- 预算耗尽时保留原来的无约束分析。每个候选仍须逐过程证明。
-def infer (ps : Array Procedure) : Table := Id.run do
+-- 先找能证明列保护范围的最窄上界。是否需要枚举标签另行判断。
+private def shape (ps : Array Procedure) (ns : List Nat) := Id.run do
   let full := inferWith ps none
   if ps.all (fun p => (report full p).packed) then return full
-  let ns := (ps.toList.flatMap fun p => collect cuts p.code).eraseDups.mergeSort (· ≤ ·)
   for n in ns.take 8 do
     if n == 0 then continue
     let candidate := inferWith ps (some n)
     if ps.all (fun p => (report candidate p).packed) then return candidate
-  let weak := inferWith ps (some 0)
-  if ps.all (fun p => (report weak p).unresolved.isEmpty) then return weak
-  -- 从已有返回行提议候选。实际装箱、拆箱、追加和修改仍逐处复核。
-  let tags := weak.rows.filterMap fun (_,r) => do
+  return inferWith ps (some 0)
+
+-- 标签既可能来自返回行，也可能在过程内直接构造。除现有上界外，
+-- 尝试把被开箱的资源列与其前一列视为同一枚举的载荷和标签。
+-- 候选来自实际指令，每一组都必须通过全程序复核。预算到顶则保守拒绝。
+def infer (ps : Array Procedure) : Table := Id.run do
+  let ns := (ps.toList.flatMap fun p => collect cuts p.code).eraseDups.mergeSort (· ≤ ·)
+  let base := shape ps ns
+  if ps.all (fun p => (report base p).unresolved.isEmpty) then return base
+  let tags := base.rows.filterMap fun (_,r) => do
     let cells ← r
     if !cells.any Prod.snd then none else (← cells.head?).1
-  for n in tags.eraseDups.take 8 do
-    let candidate := inferWith ps (some 0) (some n)
-    if ps.all (fun p => validate candidate p && (report candidate p).unresolved.isEmpty) then
-      return candidate
-  return weak
+  let constants := ps.toList.flatMap fun p => collect (fun | .push i => [i] | _ => []) p.code
+  let bounds := (base.bound :: some 0 :: ns.map (fun n => some (n+2))).eraseDups
+  for n in (tags ++ constants).eraseDups.take 8 do
+    for b in bounds.take 8 do
+      let candidate := inferWith ps b (some n)
+      if ps.all (fun p => validate candidate p && (report candidate p).unresolved.isEmpty) then
+        return candidate
+  return base
 
 def check (ps : Array Procedure) : Bool :=
   let table := infer ps

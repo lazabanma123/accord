@@ -65,30 +65,30 @@ theorem incoming_fits {vacant : List Nat} {back : List Nat} {fresh : List Case} 
 theorem open_fits {box fs slots} (h : Fits s f)
     (ch : Changes f g (touched (.openCell box fs slots)) (Activation.added f.vacant (.openCell box fs slots)))
     (gaps : g.vacant ⊆ f.vacant ++ extracted table (.openCell box fs slots))
-    (view : ∀ n, table.tag = some n → StoredShape.TagOutput n f g fs) :
+    (view : ∀ n, table.tag = some n → StoredShape.TagOutput table.bound n f g fs) :
     Fits (advance table s (.openCell box fs slots)) g := by
   rw [advance]
   let holes := extracted table (.openCell box fs slots)
-  have coarse := fun {choice} (mem : Case.mk holes [] ∈ openRows choice fs holes) =>
+  have coarse := fun {choice} (mem : Case.mk holes [] ∈ openRows choice fs holes table.bound) =>
     incoming_fits (back := []) h ch mem (by simp [Knows]) (by simpa [holes] using gaps)
   cases tag : table.tag with
   | none => exact coarse (by simp [openRows])
   | some n =>
-    cases fs with
-    | nil => exact coarse (by simp [openRows])
+    cases pick : StoredShape.tagRegion table.bound fs with
+    | nil => exact coarse (by simp [openRows,pick])
     | cons field rest =>
       obtain ⟨x,ty⟩ := field
       by_cases clash : x ∈ rest.map Prod.fst
-      · exact coarse (by simp [openRows,clash])
+      · exact coarse (by simp [openRows,pick,clash])
       by_cases no : g.vacant ⊆ f.vacant
-      · exact incoming_fits (c := {}) h ch (by simp [openRows,clash]) (by simp [Knows])
+      · exact incoming_fits (c := {}) h ch (by simp [openRows,pick,clash]) (by simp [Knows])
           (by simpa using no)
       obtain ⟨i,hit,absent⟩ : ∃ i ∈ g.vacant, i ∉ f.vacant := by
         apply Classical.byContradiction
         exact fun bad => no (fun i hit => Classical.byContradiction fun missing => bad ⟨i,hit,missing⟩)
-      have found := view n tag rfl clash i hit absent
+      have found := view n tag pick clash i hit absent
       refine incoming_fits (c := ⟨holes,[(x,n)]⟩) h ch ?_ ?_ ?_
-      · simp [openRows,clash,holes]
+      · simp [openRows,pick,clash,holes]
       · intro a b mem
         simp at mem
         obtain ⟨rfl,rfl⟩ := mem

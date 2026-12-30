@@ -66,7 +66,8 @@ theorem visit (next : Route.Children ps d sub)
     obtain ⟨valid,before,test⟩ := condition next start cond fits pass guard
     obtain ⟨atEnd,moves⟩ := first (valid.clock clk) ((before.clock clk).starts _) (loop_checks pass).2
       (fun _ _ h => guard (.body cond (.clock clk h)))
-    exact ⟨⟨iteration (Walk.visit next (valid.clock clk) body) moves body.path (before.clock clk).1,atEnd⟩,
+    exact ⟨⟨iteration (Walk.visit next (valid.clock clk) body) moves body.path (by simp)
+      (before.clock clk).1 atEnd,atEnd⟩,
       test.append ((Flow.clock clk).append moves)⟩
   | ret cond clk _ ih =>
     obtain ⟨valid,before,test⟩ := condition next start cond fits pass guard
@@ -79,7 +80,8 @@ theorem visit (next : Route.Children ps d sub)
     obtain ⟨atEnd,moves⟩ := first (valid.clock clk) ((before.clock clk).starts _) (loop_checks pass).2
       (fun _ _ h => guard (.body cond (.clock clk h)))
     have trees := recovered atEnd back
-    obtain ⟨res,more⟩ := rest walk.last ⟨iteration walk moves body.path (before.clock clk).1,trees⟩ pass
+    obtain ⟨res,more⟩ := rest walk.last ⟨iteration walk moves body.path
+      (by rcases back with rfl | rfl <;> simp) (before.clock clk).1 atEnd,trees⟩ pass
       (fun _ _ h => guard (.again cond ⟨_,clk,body⟩ back h))
     exact ⟨res,(test.append ((Flow.clock clk).append moves)).append more⟩
 

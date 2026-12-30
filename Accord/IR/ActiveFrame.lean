@@ -207,22 +207,22 @@ def packWidth (table : Table) (s : State) : Op → Bool
   | .elements (.swapLast ..) _ | .elements (.take ..) _ => table.bound.isNone || table.bound == some 0
   | _ => true
 
--- 只在占位实际可能出现的行上要求首列为同一个标量。
-def tagInput (n : Int) (s : State) (fs : Fields) :=
+-- 只在占位实际可能出现的行上要求可空区域的首列为同一个标量。
+def tagInput (b : Option Nat) (n : Int) (s : State) (fs : Fields) :=
   s.cases.all fun c =>
     !(ResultPorts.owners fs).any (s.holes ++ c.holes).contains ||
-      match fs with
+      match Run.StoredShape.tagRegion b fs with
       | (x,t)::_ => !t.resource && (s.facts ++ c.facts).contains (x,n)
       | _ => false
 
-def tagSafe (n : Int) (s : State) : Op → Bool
-  | .seal _ fs => tagInput n s fs
+def tagSafe (b : Option Nat) (n : Int) (s : State) : Op → Bool
+  | .seal _ fs => tagInput b n s fs
   | .elements (.append _ x t) _ => !t.resource || !s.possible.contains x
   | .elements (.swapLast ..) _ | .elements (.set ..) _ => false
   | _ => true
 
 def packs (table : Table) (s : State) (op : Op) :=
-  packWidth table s op && table.tag.all (fun n => tagSafe n s op)
+  packWidth table s op && table.tag.all (fun n => tagSafe table.bound n s op)
 
 def extracted (table : Table) : Op → List Nat
   | .openCell _ xs _ => ResultPorts.owners (xs.drop (Run.StoredShape.width table.bound xs.length))
@@ -235,8 +235,8 @@ def freshColumns (args : List (Passing × Nat)) (fs : Fields) (x : Nat) : Bool :
   (ResultPorts.owners fs).contains x &&
     !(args.any fun | (.taken,y) => y == x | _ => false)
 
-def openRows (tag : Option Int) (fs : Fields) (holes : List Nat) : List Case :=
-  match tag,fs with
+def openRows (tag : Option Int) (fs : Fields) (holes : List Nat) (b : Option Nat := some 0) : List Case :=
+  match tag,Run.StoredShape.tagRegion b fs with
   | some n,(x,_)::rest =>
     if (rest.map Prod.fst).contains x then [{holes}] else [{},⟨holes,[(x,n)]⟩]
   | _,_ => [{holes}]
@@ -251,7 +251,7 @@ def advance (table : Table) (s : State) (op : Op) : State :=
     else incoming clean op ((table.results t.text).map (receive (fields.getD []))) (writebacks table t.text 1 args)
   | op@(.mem (.move x y) _) => if x == y then regular s op else without (regular s op) (· == x)
   | op@(.mem (.free x) _) => without (regular s op) (· == x)
-  | op@(.openCell _ fs _) => incoming s op (openRows table.tag fs (extracted table op)) []
+  | op@(.openCell _ fs _) => incoming s op (openRows table.tag fs (extracted table op) table.bound) []
   | op@(.elements ..) => {regular s op with holes := extracted table op ++ s.holes}
   | _ => regular s op
 

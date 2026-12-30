@@ -31,7 +31,8 @@ theorem blocked_iff {op : Op} {names : List Nat} {f : Frame}
   all_goals
     first | exact Iff.rfl | simp only [Blocked,Ready,Eligible] <;> try trivial
   all_goals
-    simp only [Active.Listed,Active.access,Option.some.injEq] at atSite
+    simp only [Active.Listed,Active.reads,Active.access,Presence.roots,Presence.containers,
+      Option.toList_some,List.singleton_append,List.mem_singleton] at atSite
     grind
 
 end Memory
@@ -112,7 +113,7 @@ theorem read_progress {x label pre}
     (clear : x ∉ (Active.report table p).unresolved) :
     ∃ g, step code.items d f (.mem (.read x) label) = .ok g := by
   have seen := (Active.before valid depth h inputs site).2
-  exact Memory.progress h next walk (show x ∉ f.vacant from fun m => clear (seen rfl m))
+  exact Memory.progress h next walk (show x ∉ f.vacant from fun m => clear (seen (.head _) m))
 
 /-- 写入还要提供标量，且未完成的任务不能占用该槽。 -/
 theorem write_progress {x v label pre}
@@ -125,7 +126,7 @@ theorem write_progress {x v label pre}
     (scalar : Memory.Scalar f) (idle : Memory.Idle f x false) :
     ∃ g, step code.items d f (.mem (.write x v) label) = .ok g := by
   have seen := (Active.before valid depth h inputs site).2
-  exact Memory.progress h next walk ⟨fun m => clear (seen rfl m),scalar,idle⟩
+  exact Memory.progress h next walk ⟨fun m => clear (seen (.head _) m),scalar,idle⟩
 
 def callOp : Op → Bool
   | .invoke .. | .apply .. | .function .. | .worker .. => true
