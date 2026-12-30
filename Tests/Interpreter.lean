@@ -913,6 +913,25 @@ def reads (x y : Nat) (expect : Nat) : Bool := Id.run do
 #guard reads 5 5 11
 #guard reads 5 6 13
 
+-- 跨过另一个实参再借同一槽，随后转借给内层。两次返回都不能吞掉原绑定。
+private def nested : Check Frame := do
+  let args := [(Passing.shared,5),(.shared,6),(.shared,5)]
+  let (caller,child) ← enter {source 3 with stack := []} args true
+  let again := [(Passing.shared,3),(.shared,1),(.shared,2)]
+  let (paused,inner) ← enter child again true
+  let out ← executeCode #[] 1 (.block [.mem (.read 1) "a",.mem (.read 2) "b",.mem (.read 3) "c"]) inner
+  let [.scalar 13,.scalar 11,.scalar 11] := out.stack | throw "读取错位"
+  let back ← leave paused {out with stack := [], exit := some .returned, result := some (.scalar 42)}
+    again none none none
+  let [v] := back.stack | throw "内层归还错位"
+  leave caller {back with stack := [], exit := some .returned, result := some v} args none none none
+
+#guard nested.toOption.any fun out =>
+  out.env 5 == some 1 && out.env 6 == some 3 && (out.stack matches [.scalar 42])
+#guard match enter (source 3) [(.shared,5),(.shared,6),(.taken,5)] true with
+  | .error e => e == "ALIAS: 独占实参槽重叠"
+  | _ => false
+
 end SharedCalls
 
 namespace CallReturns
