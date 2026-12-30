@@ -72,10 +72,10 @@ theorem route (ih : Children code.items d sub next) (bound : Tracked root f)
     have last := returned bound.toWithin h permit entry send child pass hand
     exact last.trans (last.valid.same rfl rfl rfl rfl)
   | apply pick room read plain called proof handoff =>
-    obtain ⟨args,ix,popped,filled⟩ := read
+    obtain ⟨args,ix,popped,exactSize,filled⟩ := read
     have start := Route.spread_shape filled
     obtain ⟨cert,_⟩ := ih proof (blank plain.1 (by rw [start]))
-    refine ⟨.apply pick room ⟨args,ix,popped,filled⟩ plain called cert handoff,?_⟩
+    refine ⟨.apply pick room ⟨args,ix,popped,exactSize,filled⟩ plain called cert handoff,?_⟩
     intro _ ok
     unfold step at ok
     rw [called] at ok
@@ -84,6 +84,7 @@ theorem route (ih : Children code.items d sub next) (bound : Tracked root f)
     cases eq
     have k := loaded popped h
     exact k.trans (k.valid.same rfl rfl rfl rfl)
+
 
 theorem Valid.clock (h : Valid ms f) (ticked : tick f = .ok g) : Keeps ms f g := by
   unfold tick at ticked
@@ -130,8 +131,8 @@ theorem stop {p : Procedure} (mem : p ∈ code.items) (ih : Children code.items 
   | clock failed => exact .clock failed
   | test failed => exact .test failed
   | limit => exact .limit
-  | op pre call failed =>
-    exact .op pre (route ih bound h call (pre.allOps (allowed mem) _ (by simp))).1 failed
+  | op pre size call failed =>
+    exact .op pre size (route ih bound h call (pre.allOps (allowed mem) _ (by simp))).1 failed
 
 theorem paired {p : Procedure} {ys} (mem : p ∈ code.items) (ih : Children code.items d sub next)
     (run : Paired code.items d sub f t xs ys) (h : Valid p.modes f)
@@ -146,5 +147,6 @@ theorem paired {p : Procedure} {ys} (mem : p ∈ code.items) (ih : Children code
   obtain ⟨left,hm⟩ := walk ih before h (fun op m => safe op (List.mem_append_left _ m))
   have right := (walk ih after hm.valid (fun op m => safe op (List.mem_append_right _ m))).1
   exact ⟨mid,d,zs,left,right,cut⟩
+
 
 end Accord.Run.Access

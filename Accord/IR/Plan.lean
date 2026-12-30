@@ -1,6 +1,6 @@
-import Accord.IR.PortScan
-import Accord.IR.Access
+import Accord.IR.FrameInputs
 import Accord.IR.CallCheck
+import Accord.IR.CallStack
 
 namespace Accord
 
@@ -13,24 +13,32 @@ structure CheckedProcedures where
   ports : PortScan.audit items = true
   access : ∀ p ∈ items, p.accessOK = true
   calls : ∀ p ∈ items, p.code.allOps (CallCheck.check items) = true
+  inputs : ∀ p ∈ items, FrameInputs.check items p = true
+  stack : ∀ p ∈ items, CallStack.check p = true
+
+-- 正常路径只做一次 all，失败时再查找需要报告的过程名。
+private def certify (ps : Array Procedure) (test : Procedure → Bool) (err : String → String) :
+    Check (PLift (ps.all test = true)) :=
+  if h : ps.all test then .ok ⟨h⟩
+  else .error (err (((ps.find? (fun p => !test p)).map (·.name)).getD "?"))
 
 def checkProcedures (ps : Array Procedure) : Check CheckedProcedures := do
-  if h : ps.all (fun p => p.code.project.check) then
-    if hints : ps.all (fun p => p.code.allOps Op.hintsFit) then
-      if ports : PortScan.audit ps then
-        if access : ps.all Procedure.accessOK then
-          if calls : ps.all (fun p => p.code.allOps (CallCheck.check ps)) then
-            return ⟨ps,Array.all_eq_true_iff_forall_mem.mp h,Array.all_eq_true_iff_forall_mem.mp hints,
-              ports,Array.all_eq_true_iff_forall_mem.mp access,Array.all_eq_true_iff_forall_mem.mp calls⟩
-          let name := (ps.find? (fun p => !p.code.allOps (CallCheck.check ps))).map (·.name) |>.getD "?"
-          throw s!"CALL: {name} 的直接调用目标、参数契约或独占实参不匹配"
-        let name := (ps.find? (fun p => !p.accessOK)).map (·.name) |>.getD "?"
-        throw s!"ACCESS: {name} 的资源读写或交接超出形参权限"
-      let name := (ps.find? (fun p => !PortScan.checkOne ps p)).map (·.name) |>.getD "?"
-      throw s!"E: {name} 的入口资源与调用端口不匹配"
-    let name := (ps.find? (fun p => !p.code.allOps Op.hintsFit)).map (·.name) |>.getD "?"
-    throw s!"E: {name} 的交接槽号与资源列不匹配"
-  let name := (ps.find? (fun p => !p.code.project.check)).map (·.name) |>.getD "?"
-  throw s!"E: {name} 的最终资源投影未通过检查"
+  let ⟨project⟩ ← certify ps (fun p => p.code.project.check)
+    (fun n => s!"E: {n} 的最终资源投影未通过检查")
+  let ⟨hints⟩ ← certify ps (fun p => p.code.allOps Op.hintsFit)
+    (fun n => s!"E: {n} 的交接槽号与资源列不匹配")
+  let ⟨ports⟩ ← certify ps (PortScan.checkOne ps)
+    (fun n => s!"E: {n} 的入口资源与调用端口不匹配")
+  let ⟨access⟩ ← certify ps Procedure.accessOK
+    (fun n => s!"ACCESS: {n} 的资源读写或交接超出形参权限")
+  let ⟨calls⟩ ← certify ps (fun p => p.code.allOps (CallCheck.check ps))
+    (fun n => s!"CALL: {n} 的直接调用目标、参数契约或独占实参不匹配")
+  let ⟨inputs⟩ ← certify ps (FrameInputs.check ps)
+    (fun n => s!"CALL_INPUT: {n} 的默认堆或写回实参未就绪")
+  let ⟨stack⟩ ← certify ps CallStack.check
+    (fun n => s!"CALL_STACK: {n} 的直接调用缺少普通值实参")
+  return ⟨ps,Array.all_eq_true_iff_forall_mem.mp project,Array.all_eq_true_iff_forall_mem.mp hints,
+    ports,Array.all_eq_true_iff_forall_mem.mp access,Array.all_eq_true_iff_forall_mem.mp calls,
+    Array.all_eq_true_iff_forall_mem.mp inputs,Array.all_eq_true_iff_forall_mem.mp stack⟩
 
 end Accord

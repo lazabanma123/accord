@@ -1,5 +1,4 @@
-import Accord.Proof.OriginStep
-import Accord.Proof.PortEntry
+import Accord.Proof.FrameStart
 
 /-! 从已装入的实参和已弹出的函数值确定子过程入口。
     调用若中断，仍保留子证明，不要求先得到成功返回。 -/
@@ -9,30 +8,39 @@ open Physical Acceptance PortScan
 variable {ps : Array Procedure} {d : Nat} {sub next : ChildProof} {op : Op}
     {root f g t : Frame} {xs : List Op} {e : String}
 
+def Covered (ps : Array Procedure) (op : Op) :=
+  Listed ps op ∧ ∀ q, ps.all (fun p => p.code.allOps (FrameInputs.grants q)) →
+    FrameInputs.grants q op
+
+theorem covered {p xs} (mem : p ∈ ps) (path : ExecutionPrefix p.code xs) :
+    ∀ op ∈ xs, Covered ps op :=
+  fun op m => ⟨listed mem path op m,fun _ ok =>
+    path.allOps (Array.all_eq_true_iff_forall_mem.mp ok p mem) op m⟩
+
 def Preserves (ps : Array Procedure) (r : Check Frame) :=
   ∀ ⦃out⦄, r = .ok out → Sourced ps out
 
 def Children (ps : Array Procedure) (d : Nat) (sub next : ChildProof) :=
-  ∀ ⦃p s⦄, sub p s → Prepared p s → Sourced ps s →
+  ∀ ⦃p s⦄, sub p s → Prepared p s → Sourced ps s → Entry.Initial ps p s →
     next p s ∧ Preserves ps (executeCode ps (d+1) p.code s)
 
 /-- 直接调用从实参计算入口。动态调用从闭包的实际来源取得空帧证明。
     若仅部分应用，原目标不变，参数附在此前的捕获环境之后。 -/
 theorem route (audit : PortScan.audit ps) (ih : Children ps d sub next) (h : Sourced ps f)
-    (r : Route ps d sub f op) :
-    Route ps d next f op ∧ (Listed ps op → Preserves ps (step ps d f op)) := by
+    (r : Route ps d sub f op) (here : Covered ps op) :
+    Route ps d next f op ∧ Preserves ps (step ps d f op) := by
   cases r with
   | basic plain =>
-    exact ⟨.basic plain,fun atOp _ ok => h.basic atOp plain ok⟩
+    exact ⟨.basic plain,fun _ ok => h.basic here.1 plain ok⟩
   | refused err reject =>
     refine ⟨.refused err reject,?_⟩
-    intro _ _ ok
+    intro _ ok
     unfold step at ok
     rw [reject] at ok
     contradiction
   | partialApp name args caller popped save =>
     refine ⟨.partialApp name args caller popped save,?_⟩
-    intro _ _ ok
+    intro _ ok
     unfold step at ok
     rw [save] at ok
     cases ok
@@ -41,24 +49,25 @@ theorem route (audit : PortScan.audit ps) (ih : Children ps d sub next) (h : Sou
   | invoke pick room modes entered mix called proof handoff =>
     obtain ⟨caller,child⟩ := h.entered entered
     obtain ⟨cert,post⟩ := ih proof (direct audit (Array.mem_of_find?_eq_some pick) modes mix)
-      (child.same rfl rfl rfl rfl)
+      (child.same rfl rfl rfl rfl) (Entry.origin_direct here.2 pick modes mix)
     refine ⟨.invoke pick room modes entered mix called cert handoff,?_⟩
-    intro _ out ok
+    intro out ok
     unfold step at ok
     rw [called] at ok
     obtain ⟨done,ran,res⟩ := bind_ok ok
     obtain ⟨_,pass,rfl,_⟩ := handoff done out ran res
     exact (caller.returned (post ran) pass).same rfl rfl rfl rfl
   | apply pick room read plain called proof handoff =>
-    obtain ⟨args,ix,popped,filled⟩ := read
+    obtain ⟨args,ix,popped,exactSize,filled⟩ := read
     obtain ⟨source,bound,caller⟩ := h.loaded popped
     have name := Array.find?_some pick
     simp only [beq_iff_eq] at name
     have pre := from_empty audit (Array.mem_of_find?_eq_some pick)
       (by rw [name]; exact source.checked) plain
     obtain ⟨cert,post⟩ := ih proof pre (Sourced.spread bound filled)
-    refine ⟨.apply pick room ⟨args,ix,popped,filled⟩ plain called cert handoff,?_⟩
-    intro _ _ ok
+      (Entry.origin_apply (by rw [name]; exact source.checked) exactSize filled)
+    refine ⟨.apply pick room ⟨args,ix,popped,exactSize,filled⟩ plain called cert handoff,?_⟩
+    intro _ ok
     unfold step at ok
     rw [called] at ok
     obtain ⟨_,ran,res⟩ := bind_ok ok
@@ -67,7 +76,7 @@ theorem route (audit : PortScan.audit ps) (ih : Children ps d sub next) (h : Sou
     exact ⟨caller.stack.cons ((post ran).finished fin),caller.vars,caller.result,caller.trees⟩
 
 theorem walk (audit : PortScan.audit ps) (ih : Children ps d sub next)
-    (w : Walk ps d sub root f xs t) (h : Sourced ps f) (used : ∀ op ∈ xs, Listed ps op) :
+    (w : Walk ps d sub root f xs t) (h : Sourced ps f) (used : ∀ op ∈ xs, Covered ps op) :
     Walk ps d next root f xs t ∧ Sourced ps t := by
   induction w with
   | nil start => exact ⟨.nil start,h⟩
@@ -87,21 +96,22 @@ theorem walk (audit : PortScan.audit ps) (ih : Children ps d sub next)
     obtain ⟨steps,endAt⟩ := tail (h.integer one) used
     exact ⟨.test tracked cond steps,endAt⟩
   | one tracked call ok _ tail =>
-    obtain ⟨proof,post⟩ := route audit ih h call
-    obtain ⟨steps,endAt⟩ := tail (post (used _ (by simp)) ok)
+    obtain ⟨proof,post⟩ := route audit ih h call (used _ (by simp))
+    obtain ⟨steps,endAt⟩ := tail (post ok)
       (fun op m => used op (List.mem_cons_of_mem _ m))
     exact ⟨.one tracked proof ok steps,endAt⟩
 
-theorem stop {code} (audit : PortScan.audit ps) (ih : Children ps d sub next)
-    (cut : Stop ps d sub f code xs e) (h : Sourced ps f) : Stop ps d next f code xs e := by
+theorem stop {p} (mem : p ∈ ps) (audit : PortScan.audit ps) (ih : Children ps d sub next)
+    (cut : Stop ps d sub f p.code xs e) (h : Sourced ps f) : Stop ps d next f p.code xs e := by
   cases cut with
   | clock failed => exact .clock failed
   | test failed => exact .test failed
   | limit => exact .limit
-  | op pre call failed => exact .op pre (route audit ih h call).1 failed
+  | op pre size call failed =>
+    exact .op pre size (route audit ih h call (covered mem pre _ (by simp))).1 failed
 
 theorem paired {ys} (audit : PortScan.audit ps) (ih : Children ps d sub next)
-    (run : Paired ps d sub f t xs ys) (h : Sourced ps f) (used : ∀ op ∈ xs, Listed ps op) :
+    (run : Paired ps d sub f t xs ys) (h : Sourced ps f) (used : ∀ op ∈ xs, Covered ps op) :
     Paired ps d next f t xs ys ∧ Sourced ps t := by
   obtain ⟨allSteps,done⟩ := walk audit ih run.walk h used
   refine ⟨⟨allSteps,run.ports,?_⟩,done⟩

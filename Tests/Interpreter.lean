@@ -565,7 +565,7 @@ open SHITalgebra
 private def acceptsOps (ops : List Accord.Op) (modes : List Passing := []) : Bool :=
   let main : Accord.Procedure := {
     name := "main",arity := 0,widths := [],modes := [],output := none,warnings := #[]
-    code := .seq (.block ([.port (.create 0 0 0)] ++ ops ++ [.port (.free 0)])) (.exit .returned)}
+    code := .seq (.block ([.push 0,.mem (.create 0 0 0) "heap"] ++ ops ++ [.mem (.free 0) "heap"])) (.exit .returned)}
   -- 只检查投影。补齐调用目标的签名，避免负例因缺少函数而提前失败。
   let f : Accord.Procedure := {(default : Accord.Procedure) with
     name := "f", arity := modes.length, modes, code := .exit .returned}

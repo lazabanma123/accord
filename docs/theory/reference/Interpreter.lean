@@ -1,4 +1,4 @@
-import Accord.Proof.EnterReady
+import Accord.Proof.CallFault
 import Accord.Proof.ElementMatch
 
 open Accord
@@ -72,3 +72,11 @@ open Accord
 #print axioms Run.Entry.enter_ready
 #print axioms Run.Entry.dispatch
 #print axioms Run.Entry.failure
+#print axioms FrameInputs.before
+#print axioms Run.Entry.basic
+#print axioms Run.Entry.leave_values
+#print axioms Run.Entry.completed
+#print axioms Run.Entry.block_size
+#print axioms Run.Entry.inputs
+#print axioms Run.Entry.locate
+#print axioms Run.Entry.runSource_located

@@ -75,7 +75,7 @@ inductive Route (ps : Array Procedure) (d : Nat) (sub : ChildProof) (f : Frame) 
       (pick : ps.find? (·.name == name) = some p)
       (room : d < 128)
       (load : ∃ args ix, Route.Loaded f caller n name args ∧
-        Route.spread caller args p.arity = .ok (start,ix))
+        args.length = p.arity ∧ Route.spread caller args p.arity = .ok (start,ix))
       (empty : start.env = SHITalgebra.Owner.empty ∧ start.vacant = [])
       (call : Routed ps d f (.apply t n) p start (restore caller))
       (checked : sub p start)
@@ -259,7 +259,9 @@ theorem apply_step {t n} (h : Tracked root f) (next : Children ps d sub) :
                 finish_cleared child.toWithin fin,⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
             have empty : start.env = SHITalgebra.Owner.empty ∧ start.vacant = [] := by
               rw [shape]; exact ⟨rfl,rfl⟩
-            refine ⟨.apply pick room ⟨_,_,⟨_,_,_,popargs,popped,rfl⟩,fill⟩ empty route cert (fun done g hit ret => (returned done g hit ret).2),?_⟩
+            have exactSize : (bound ++ args).length = p.arity := by simpa using over
+            refine ⟨.apply pick room ⟨_,_,⟨_,_,_,popargs,popped,rfl⟩,exactSize,fill⟩
+              empty route cert (fun done g hit ret => (returned done g hit ret).2),?_⟩
             intro g ok
             unfold Acceptance.step at ok
             rw [route] at ok

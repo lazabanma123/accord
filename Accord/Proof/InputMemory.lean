@@ -1,0 +1,107 @@
+import Accord.Proof.InputCells
+import Accord.Proof.CallRoute
+
+/-! 成功步骤给出三个独立的事实。变量仍有值，默认堆满足静态标记，
+    普通值栈按已知数量变化。这里不需要标量的具体取值。 -/
+namespace Accord.Run.Entry
+open SHITalgebra Physical FrameInputs
+
+structure Change (f g : Frame) (op : Op) : Prop where
+  vars : ∀ ⦃i⦄, i ∈ f.vars ∨ i ∈ writes op → i ∈ g.vars
+  heap : ∀ b : Bool, (b → f.env 0 = some 0) → root b op → g.env 0 = some 0
+  stack : g.stack.length = CallStack.height f.stack.length op
+
+variable {s : State} {a f g : Frame} {op : Op} {label : String}
+
+theorem Change.simple (noRoot : root false op = false) (noNames : writes op = [])
+    (env : g.env = f.env) (vars : g.vars = f.vars)
+    (stack : g.stack.length = CallStack.height f.stack.length op) : Change f g op := by
+  refine ⟨by simp [noNames,vars],?_,stack⟩
+  rintro (_|_) h ok
+  · rw [noRoot] at ok; contradiction
+  rw [env]; exact h rfl
+
+theorem Cells.change (noRoot : root false op = false)
+    (size : CallStack.height f.stack.length op = f.stack.length)
+    (h : Cells f g (writes op)) : Change f g op := by
+  refine ⟨fun _ m => h.vars m,?_,by rw [h.stack,size]⟩
+  rintro (_|_) base ok
+  · rw [noRoot] at ok; contradiction
+  exact h.base (base rfl)
+
+theorem memory {i : Owner.Instr} (h : MemoryShape f g i) :
+    Change f g (.mem i label) := by
+  obtain ⟨vars,env,stack⟩ := h
+  refine ⟨by simp [writes,vars],?_,?_⟩
+  · intro b base yes
+    cases i with
+    | create x slot n =>
+      cases x <;> cases slot <;> simp [root,Lower.respects] at yes
+      all_goals rw [env]; simp [put]
+      all_goals exact base yes.1
+    | move x y =>
+      simp [root,Lower.respects] at yes
+      rcases env with same|move
+      · rw [same]; exact base yes.1
+      rw [move]
+      simp [Owner.transfer,Owner.swap,Ne.symm yes.2.1.2,Ne.symm yes.2.2.2,base yes.1]
+    | free x =>
+      simp [root,Lower.respects] at yes
+      rcases env with same|free
+      · rw [same]; exact base yes.1
+      rw [free]
+      simp [put,Ne.symm yes.2.2,base yes.1]
+    | read | write =>
+      simp only [root,Bool.and_eq_true] at yes
+      rw [env]; exact base yes.1
+  · cases i <;> simp only [CallStack.height] at stack ⊢ <;> first | omega | rw [stack]
+
+private theorem create {x slot n} (h : MemoryShape f g (.create x slot n)) :
+    (∀ ⦃i⦄, i ∈ f.vars ∨ i ∈ [] → i ∈ g.vars) ∧
+    (x ≠ 0 → f.env 0 = some 0 → g.env 0 = some 0) ∧
+    g.stack.length = f.stack.length - 1 := by
+  obtain ⟨v,e,len⟩ := h
+  refine ⟨by simp [v],?_,?_⟩
+  · intro ne yes; rw [e]; simp [put,Ne.symm ne,yes]
+  · exact Nat.eq_sub_of_add_eq len
+
+theorem created {id slot n hint} (h : MemoryShape f g (.create id slot n)) :
+    Change f g (.fresh id hint label) ∧ Change f g (.acquire id hint label) := by
+  obtain ⟨v,e,t⟩ := create h
+  constructor <;> refine ⟨v,?_,t⟩
+  all_goals
+    intro b heap ok
+    simp [root,Lower.respects] at ok
+    exact e ok.2.2 (heap ok.1)
+
+theorem duplicate {src id label hint fromLabel} (bound : Tracked a f)
+    (ok : Run.duplicate f src id label fromLabel = .ok g) :
+    Change f g (.duplicate src id hint label fromLabel) := by
+  unfold Run.duplicate at ok
+  split at ok
+  · cases ok; exact .simple rfl rfl rfl rfl rfl
+  obtain ⟨r,read,made⟩ := bind_ok ok
+  obtain ⟨start,_,_,h⟩ := bound.memory_shape read trivial
+  obtain ⟨_,_,_,k⟩ := start.memory_shape made trivial
+  obtain ⟨v,e,t⟩ := create k
+  refine ⟨?_,?_,?_⟩
+  · rw [←h.vars]; exact v
+  · intro b heap pass
+    simp [root,Lower.respects] at pass
+    exact e pass.2.2 (by rw [h.env]; exact heap pass.1)
+  · rw [t,h.stack]; rfl
+
+theorem released {id} (bound : Tracked a f)
+    (done : (do let r ← releaseChildren f id label
+                Run.memory r (.free id) label) = .ok g) :
+    Change f g (.mem (.free id) label) := by
+  obtain ⟨r,first,ok⟩ := bind_ok done
+  obtain ⟨start,ready,_⟩ := bound.children_exact first
+  have h := memory (label := label) (start.memory_shape ok ready).2.2.2
+  obtain ⟨_,eq⟩ := releaseChildren_exact f id label
+  rw [eq] at first
+  split at first
+  · cases first; exact ⟨fun _ m => h.vars m,h.heap,h.stack⟩
+  contradiction
+
+end Accord.Run.Entry

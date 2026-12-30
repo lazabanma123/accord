@@ -1,4 +1,4 @@
-import Accord.Proof.FrameStep
+import Accord.Proof.InputHeight
 import Accord.Proof.PrefixSafety
 
 /-! 还原实际指令之间的中间帧。扣费与弹出条件不产生资源指令。
@@ -21,7 +21,8 @@ inductive Stop (ps : Array Procedure) (d : Nat) (sub : ChildProof) (f : Frame)
   | clock : tick f = .error e → Stop ps d sub f code xs e
   | test : popCond f = .error e → Stop ps d sub f code xs e
   | limit : Stop ps d sub f code xs "LIMIT: 超出解释步数"
-  | op : ExecutionPrefix code (xs ++ [op]) → Route ps d sub f op → step ps d f op = .error e → Stop ps d sub f code xs e
+  | op : ExecutionPrefix code (xs ++ [op]) → CallStack.need op ≤ f.stack.length →
+      Route ps d sub f op → step ps d f op = .error e → Stop ps d sub f code xs e
 
 variable {ps : Array Procedure} {d : Nat} {sub : ChildProof} {root f g m : Frame}
   {ops xs ys : List Op} {code : Code} {exit : Option Exit} {e : String}
@@ -33,7 +34,7 @@ theorem Stop.place {outer ys} (stop : Stop ps d sub f code xs e)
   | clock err => exact .clock err
   | test err => exact .test err
   | limit => exact .limit
-  | op pre call err => exact .op (put _ pre) call err
+  | op pre size call err => exact .op (put _ pre) size call err
 
 namespace Walk
 theorem first (w : Walk ps d sub root f ops g) : Tracked root f := by cases w <;> assumption
@@ -125,8 +126,38 @@ theorem trace (next : Route.Children ps d sub) (h : Tracked root f)
   obtain ⟨x,t,run⟩ := actual
   exact .clock h t (visit next (h.clock t) run)
 
-private theorem cut (next : Route.Children ps d sub) (h : Tracked root f)
+-- 确切的执行路径包含隐式的条件消费。提前退出时不再进入顺序后段。
+private theorem visit_size {n k} (next : Route.Children ps d sub) (h : Tracked root f)
+    (actual : Drive.Visit tick popCond (step ps d) code f g ops exit)
+    (le : n ≤ f.stack.length) (pass : CallStack.scan n code = some k)
+    (forward : exit = none) : k ≤ g.stack.length := by
+  induction actual generalizing n k with
+  | block ok => exact (Entry.done next h ok le pass).2
+  | exit | skip => contradiction
+  | next t left u _ ih jh =>
+    obtain ⟨m,a,b⟩ := Entry.seq_sizes pass
+    have start := h.clock t
+    have mid := (visit next start left).last
+    refine jh (mid.clock u) ?_ b forward
+    rw [Entry.tick_size u]
+    exact ih start (by rw [Entry.tick_size t]; exact le) a rfl
+  | left c t _ ih =>
+    obtain ⟨_,_,a,_,rfl⟩ := Entry.branch_sizes pass
+    refine Nat.le_trans (Nat.min_le_left ..) (ih ((h.test c).clock t) ?_ a forward)
+    rw [Entry.tick_size t]
+    exact Entry.pop_size c le
+  | right c t _ ih =>
+    obtain ⟨_,_,_,b,rfl⟩ := Entry.branch_sizes pass
+    refine Nat.le_trans (Nat.min_le_right ..) (ih ((h.test c).clock t) ?_ b forward)
+    rw [Entry.tick_size t]
+    exact Entry.pop_size c le
+  | done | stop | ret | again =>
+    obtain ⟨_,_,_,_,rfl⟩ := Entry.loop_sizes pass
+    exact Nat.zero_le _
+
+private theorem cut {n k} (next : Route.Children ps d sub) (h : Tracked root f)
     (fail : Drive.BlockFailure tick (step ps d) ops f xs e)
+    (level : n ≤ f.stack.length) (pass : CallStack.block n ops = some k)
     (place : ∀ op, (xs ++ [op]) <+: ops → ExecutionPrefix code (xs ++ [op])) :
     ∃ last, Walk ps d sub root f xs last ∧ Stop ps d sub last code xs e := by
   obtain ⟨op,tail,m,eq,ok,bad⟩ := fail
@@ -139,44 +170,66 @@ private theorem cut (next : Route.Children ps d sub) (h : Tracked root f)
   | ok g =>
     rw [clk] at bad
     have track := w.last.clock clk
-    refine ⟨g,?_,.op (place op ⟨tail,by simp [eq]⟩) (inspect_step op track next).1 bad⟩
-    simpa using w.append (.clock w.last clk (.nil track))
+    rw [eq] at pass
+    obtain ⟨_,_,enough,last⟩ := Entry.block_size next h ok level pass
+    rw [CallStack.block] at last
+    split at last
+    · have size : CallStack.need op ≤ g.stack.length :=
+        by rw [Entry.tick_size clk]; exact Nat.le_trans (by assumption) enough
+      refine ⟨g,?_,.op (place op ⟨tail,by simp [eq]⟩) size (inspect_step op track next).1 bad⟩
+      simpa using w.append (.clock w.last clk (.nil track))
+    contradiction
 
-theorem failure {start n} (next : Route.Children ps d sub) (h : Tracked root f)
-    (fail : Drive.Failure tick popCond (step ps d) start n code f xs e) :
+theorem failure {start n level endLevel} (next : Route.Children ps d sub) (h : Tracked root f)
+    (fail : Drive.Failure tick popCond (step ps d) start n code f xs e)
+    (size : level ≤ f.stack.length) (pass : CallStack.scan level code = some endLevel) :
     ∃ last, Walk ps d sub root f xs last ∧ Stop ps d sub last code xs e := by
-  induction fail with
+  induction fail generalizing level endLevel with
   | tickFail err | testTick err => exact ⟨_,.nil h,.clock err⟩
   | limit => exact ⟨_,.nil h,.limit⟩
   | enter t _ ih =>
-    obtain ⟨_,w,stop⟩ := ih (h.clock t)
+    obtain ⟨_,w,stop⟩ := ih (h.clock t) (by rw [Entry.tick_size t]; exact size) pass
     exact ⟨_,.clock h t w,stop⟩
-  | block err => exact cut next h err (fun _ pre => .block pre)
+  | block err => exact cut next h err size pass (fun _ pre => .block pre)
   | first _ ih =>
-    obtain ⟨_,w,stop⟩ := ih h
+    obtain ⟨_,left,_⟩ := Entry.seq_sizes pass
+    obtain ⟨_,w,stop⟩ := ih h size left
     exact ⟨_,w,stop.place (fun _ pre => .first pre)⟩
   | next _ hit _ ih =>
     have w := trace next h hit
-    obtain ⟨_,v,stop⟩ := ih w.last
-    obtain ⟨_,_,path⟩ := hit
+    obtain ⟨_,a,b⟩ := Entry.seq_sizes pass
+    obtain ⟨_,t,path⟩ := hit
+    have mid := visit_size next (h.clock t) path (by rw [Entry.tick_size t]; exact size) a rfl
+    obtain ⟨_,v,stop⟩ := ih w.last mid b
     exact ⟨_,w.append v,stop.place (fun _ pre => by rw [List.append_assoc]; exact .next path.path pre)⟩
   | pop err => exact ⟨_,.nil h,.test err⟩
   | branch c _ ih =>
-    obtain ⟨_,w,stop⟩ := ih (h.test c)
-    exact ⟨_,.test h c w,stop.place (fun _ pre => by split at pre; exact .left pre; exact .right pre)⟩
+    obtain ⟨_,_,a,b,_⟩ := Entry.branch_sizes pass
+    have side := Entry.pop_size c size
+    split at ih
+    · obtain ⟨_,w,stop⟩ := ih (h.test c) side a
+      exact ⟨_,.test h c w,stop.place (fun _ pre => .left pre)⟩
+    · obtain ⟨_,w,stop⟩ := ih (h.test c) side b
+      exact ⟨_,.test h c w,stop.place (fun _ pre => .right pre)⟩
   | testOps t err =>
-    obtain ⟨_,w,stop⟩ := cut next (h.clock t) err (fun _ pre => .test pre)
+    obtain ⟨_,_,test,_,_⟩ := Entry.loop_sizes pass
+    obtain ⟨_,w,stop⟩ := cut next (h.clock t) err (Nat.zero_le _) test (fun _ pre => .test pre)
     exact ⟨_,.clock h t w,stop⟩
   | testPop t hit err =>
     exact ⟨_,.clock h t (block next (h.clock t) hit),.test err⟩
   | body c _ ih =>
     have w := condition next h c
-    obtain ⟨_,v,stop⟩ := ih w.last
+    obtain ⟨_,_,test,body,_⟩ := Entry.loop_sizes pass
+    obtain ⟨_,v,stop⟩ := ih w.last (Entry.condition_size next h c test) body
     exact ⟨_,w.append v,stop.place (fun _ pre => by rw [List.append_assoc]; exact .body pre)⟩
   | again c _ body back _ ih =>
     have w := condition next h c
     have b := w.append (trace next w.last body)
-    obtain ⟨_,v,stop⟩ := ih b.last
+    obtain ⟨_,_,a,r,_⟩ := Entry.loop_sizes pass
+    obtain ⟨_,v,stop⟩ := ih b.last (Nat.zero_le _) (by
+      rw [CallStack.scan]
+      simp only [bind,Option.bind_eq_some_iff]
+      exact ⟨_,a,_,r,rfl⟩ : CallStack.scan 0 _ = some 0)
     obtain ⟨_,_,path⟩ := body
     exact ⟨_,b.append v,stop.place (fun _ pre => by rw [List.append_assoc]; exact .again back path.path pre)⟩
 

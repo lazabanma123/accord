@@ -12,18 +12,19 @@ variable {code : CheckedProcedures} {d n : Nat} {p : Procedure} {s t : Frame}
 def Verified (code : CheckedProcedures) : Nat → Nat → ChildProof
   | 0, _, _, _ => False
   | n+1, d, p, s =>
-    p ∈ code.items ∧ Tracked s s ∧ Sourced code.items s ∧ Prepared p s ∧
+    p ∈ code.items ∧ Tracked s s ∧ Sourced code.items s ∧ Prepared p s ∧ Entry.Initial code.items p s ∧
     match executeCode code.items d p.code s with
     | .ok t => Normal code.items d (Verified code n (d+1)) p s t ∧ Sourced code.items t
     | .error err => Aborted code.items d (Verified code n (d+1)) p s err
 
-theorem verify (sound : Sound code n d p s) (ready : Prepared p s) (h : Sourced code.items s) :
+theorem verify (sound : Sound code n d p s) (ready : Prepared p s) (h : Sourced code.items s)
+    (initial : Entry.Initial code.items p s) :
     Verified code n d p s ∧ Preserves code.items (executeCode code.items d p.code s) := by
   induction n generalizing d p s with
   | zero => rw [Sound] at sound; contradiction
   | succ n ih =>
     have child : Children code.items d (Sound code n (d+1)) (Verified code n (d+1)) :=
-      fun _ _ proof check bound => ih proof check bound
+      fun _ _ proof check bound start => ih proof check bound start
     rw [Sound] at sound
     rw [Verified]
     obtain ⟨mem,tracked,body⟩ := sound
@@ -31,21 +32,26 @@ theorem verify (sound : Sound code n d p s) (ready : Prepared p s) (h : Sourced 
     | ok t =>
       rw [ran] at body
       obtain ⟨last,ops,a,ys,hit,exit,trace,path,replay,check,closed,safe,w,endAt⟩ := body
-      obtain ⟨run,out⟩ := paired code.ports child w h (listed mem path.asPrefix)
+      obtain ⟨run,out⟩ := paired code.ports child w h (covered mem path.asPrefix)
       have ht : Sourced code.items t := by rw [exit]; exact out.same rfl rfl rfl rfl
-      exact ⟨⟨mem,tracked,h,ready,⟨last,ops,a,ys,hit,exit,trace,path,replay,check,closed,safe,run,endAt⟩,ht⟩,
+      exact ⟨⟨mem,tracked,h,ready,initial,⟨last,ops,a,ys,hit,exit,trace,path,replay,check,closed,safe,run,endAt⟩,ht⟩,
         fun _ eq => by cases eq; exact ht⟩
     | error err =>
       rw [ran] at body
       obtain ⟨last,ops,a,ys,cut,path,replay,safe,w,endAt⟩ := body
-      obtain ⟨run,out⟩ := paired code.ports child w h (listed mem path)
-      exact ⟨⟨mem,tracked,h,ready,last,ops,a,ys,cut,path,replay,safe,run,
-        stop code.ports child endAt out⟩,fun _ eq => by contradiction⟩
+      obtain ⟨run,out⟩ := paired code.ports child w h (covered mem path)
+      exact ⟨⟨mem,tracked,h,ready,initial,last,ops,a,ys,cut,path,replay,safe,run,
+        stop mem code.ports child endAt out⟩,fun _ eq => by contradiction⟩
 
 theorem Verified.prepared (v : Verified code n d p s) : Prepared p s := by
   cases n <;> rw [Verified] at v
   · contradiction
   · exact v.2.2.2.1
+
+theorem Verified.initial (v : Verified code n d p s) : Entry.Initial code.items p s := by
+  cases n <;> rw [Verified] at v
+  · contradiction
+  · exact v.2.2.2.2.1
 
 theorem Verified.preserves (v : Verified code n d p s) :
     Preserves code.items (executeCode code.items d p.code s) := by
@@ -53,7 +59,7 @@ theorem Verified.preserves (v : Verified code n d p s) :
   cases n <;> rw [Verified] at v
   · contradiction
   · rw [ok] at v
-    exact v.2.2.2.2.2
+    exact v.2.2.2.2.2.2
 
 /-- 在指定指令的具体出现位置，切出两份带来源条件的实际帧。 -/
 theorem at_site {root last pre op post ys f g a b}
@@ -62,17 +68,18 @@ theorem at_site {root last pre op post ys f g a b}
     (site : Site code.items d (Verified code n (d+1)) root last pre op post ys f g a b) :
     Sourced code.items f ∧ Sourced code.items g := by
   have same : Children code.items d (Verified code n (d+1)) (Verified code n (d+1)) :=
-    fun _ _ child _ _ => ⟨child,child.preserves⟩
+    fun _ _ child _ _ _ => ⟨child,child.preserves⟩
   have hf := (walk code.ports same site.left h
-    (fun op m => listed mem path op (List.mem_append_left _ m))).2
-  exact ⟨hf,(route code.ports same hf site.route).2
-    (listed mem path op (by simp)) site.ran⟩
+    (fun op m => covered mem path op (List.mem_append_left _ m))).2
+  exact ⟨hf,(route code.ports same hf site.route (covered mem path op (by simp))).2 site.ran⟩
 
 theorem main_verified {p : Procedure} (pick : code.items.find? (·.name == "main") = some p) :
     Verified code 128 1 p (initial trace fuel limit grants) := by
   have sound := (procedure_sound (code := code) (depth := 1) (s := initial trace fuel limit grants)
     (Array.mem_of_find?_eq_some pick) initial_tracked (by decide)).1
-  exact (verify sound (main_entry code.ports pick) (empty _)).1
+  exact (verify sound (main_entry code.ports pick) (empty _) (Entry.origin_main (by
+    have name := Array.find?_some pick
+    simpa using name))).1
 
 /-- 子帧和主帧可用同一条定理取得路径。失败时保留精确的停点和可用的子证明。 -/
 theorem Verified.path (v : Verified code (n+1) d p s) :
@@ -84,7 +91,7 @@ theorem Verified.path (v : Verified code (n+1) d p s) :
         ExecutionPath p.code ops t.exit) ∨
        (∃ err, executeCode ps d p.code s = .error err ∧ Stop ps d sub last p.code ops err)) := by
   rw [Verified] at v
-  obtain ⟨mem,_,start,pre,body⟩ := v
+  obtain ⟨mem,_,start,pre,_,body⟩ := v
   cases ran : executeCode code.items d p.code s with
   | ok t =>
     rw [ran] at body
@@ -96,8 +103,8 @@ theorem Verified.path (v : Verified code (n+1) d p s) :
     rw [ran] at body
     obtain ⟨last,ops,_,ys,_,path,_,_,pair,cut⟩ := body
     have same : Children code.items d (Verified code n (d+1)) (Verified code n (d+1)) :=
-      fun _ _ child _ _ => ⟨child,child.preserves⟩
-    have ht := (walk code.ports same pair.walk start (listed mem path)).2
+      fun _ _ child _ _ _ => ⟨child,child.preserves⟩
+    have ht := (walk code.ports same pair.walk start (covered mem path)).2
     exact ⟨last,ops,ys,path,pair,pre path,ht,.inr ⟨err,ran,cut⟩⟩
 
 /-- 任意实际完成的动态应用，包括部分应用，取到的名字有构造指令见证。

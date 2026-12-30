@@ -50,4 +50,68 @@ private def accepted (ps : Array Procedure) : Bool :=
 #guard rejected #[caller .shared .shared 1,callee .shared .owned] "调用点与函数契约不一致"
 #guard rejected #[caller .shared .shared 1] "函数不存在"
 
+-- 没有资源列的复合返回也要交接默认堆。port 只改变投影。
+private def bundle : Procedure := {(default : Procedure) with
+  name := "pair", code := .seq (.block [.port (.create 0 0 0),
+    .push 0,.ret,.gather [],.port (.free 0)]) (.exit .returned)}
+
+private def services (real : Bool) : Array Procedure :=
+  let init : List Op := if real then [.push 0,.mem (.create 0 0 0) "heap"]
+    else [.port (.create 0 0 0)]
+  let done := if real then Op.mem (.free 0) "heap" else Op.port (.free 0)
+  let main : Procedure := {(default : Procedure) with
+    name := "main", code := .seq (.block (init ++
+      [.invoke token [] none (some []) [],.push 42,.ret,done])) (.exit .returned)}
+  #[main,bundle]
+
+private def inputRejected (ps : Array Procedure) (why : String) : Bool :=
+  earlier ps && ps.all (fun p => p.code.allOps (CallCheck.check ps)) &&
+    match checkProcedures ps, run ps with
+    | .error check, .error physical => check.startsWith "CALL_INPUT:" && physical.contains why
+    | _, _ => false
+
+#guard accepted (services true)
+#guard inputRejected (services false) "缺少默认堆服务"
+
+private def writer : Procedure := {(default : Procedure) with
+  name := "pair", modes := [.update], arity := 1,
+  code := .seq (.block [.get 1,.ret]) (.exit .returned)}
+
+private def assign : Code := .block [.push 42,.set 1]
+private def empty : Code := .block []
+private def writeback (setup : Code) : Array Procedure :=
+  let main : Procedure := {(default : Procedure) with
+    name := "main", code := .seq setup (.seq (.block [.invoke token [(.update,1)] none none [],.ret])
+      (.exit .returned))}
+  #[main,writer]
+
+private def branch (other : Code) : Code := .seq (.block [.push 0]) (.branch assign other)
+#guard accepted (writeback (branch assign))
+#guard inputRejected (writeback (branch empty)) "缺少写回实参"
+#guard inputRejected (writeback (.loop [.push 0] assign)) "缺少写回实参"
+#guard accepted (writeback (.seq assign (.loop [.push 0] empty)))
+#guard accepted (writeback (branch (.seq (.block [.push 42,.ret]) (.exit .returned))))
+-- 条件在解释器的控制流中弹出，不属于显式的 Op。两条分支都必须留下实参。
+private def scalar (setup : Code) : Array Procedure :=
+  let p : Procedure := {writer with modes := [.value]}
+  let main : Procedure := {(default : Procedure) with
+    name := "main", code := .seq setup (.seq (.block [.invoke token [(.value,0)] none none [],.ret])
+      (.exit .returned))}
+  #[main,p]
+
+private def stackRejected (ps : Array Procedure) : Bool :=
+  earlier ps && ps.all (fun p => p.code.allOps (CallCheck.check ps) && FrameInputs.check ps p) &&
+    match checkProcedures ps, run ps with
+    | .error check, .error physical => check.startsWith "CALL_STACK:" && physical.contains "缺少操作数"
+    | _, _ => false
+
+private def arg : Code := .block [.push 42]
+private def choice (b : Code) : Code := .seq (.block [.push 0]) (.branch arg b)
+
+#guard accepted (scalar arg)
+#guard accepted (scalar (choice arg))
+#guard stackRejected (scalar empty)
+#guard stackRejected (scalar (choice empty))
+#guard stackRejected (scalar (.loop [.push 0] arg))
+
 end Accord.Tests.CallEntry

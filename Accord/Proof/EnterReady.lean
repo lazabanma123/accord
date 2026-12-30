@@ -1,4 +1,4 @@
-import Accord.Proof.CallInputs
+import Accord.Proof.InputReady
 
 /-! 入口循环的正向证明。在交接前直接给出 enter 的成功结果，
     不能把运行时已经通过 ALIAS 检查当作前提。 -/
@@ -39,9 +39,6 @@ theorem pop_ready {count : Nat} (enough : count ≤ f.stack.length) :
   rfl
 
 -- 普通值由值栈供给，写回参数由本帧的值表供给。
-def Updates (f : Frame) (args : List Arg) : Prop :=
-  ∀ ⦃x⦄, (.update,x) ∈ args → ∃ v, f.vars[x]? = some v
-
 def valueCount (args : List Arg) := args.countP (·.1 == .value)
 
 def Scalars (f : Frame) (args : List Arg) : Prop :=
@@ -149,27 +146,24 @@ variable {code : CheckedProcedures} {p : Procedure} {root : Frame} {n d : Nat}
     {pre : List Op} {t : Token} {target : Option Nat}
     {fields : Option (List (Nat × Ty))} {slots : List Nat}
 
-def SharesHeap (args : List Arg) (target : Option Nat) (fields : Option (List (Nat × Ty))) :=
-  fields.isSome || target.isSome || args.any (·.1.heap)
-
-/-- 不假设本步已执行。给定默认堆、普通值和深度预算，下一步确实会进入
+/-- 不假设本步已执行。若普通实参数量和深度预算足够，下一步确实会进入
     找到的那个子过程。即使子执行或写回失败，调用本身的分解依然成立。 -/
 theorem dispatch (h : Access.Verified code (n+1) d p root)
     (next : ExecutionPrefix p.code (pre ++ [.invoke t args target fields slots]))
     (before : Walk code.items d (Access.Verified code n (d+1)) root root pre f)
-    (heap : SharesHeap args target fields → f.env 0 = some 0)
-    (values : Scalars f args) (depth : d < 128) :
+    (enough : valueCount args ≤ f.stack.length) (depth : d < 128) :
     ∃ q caller child,
       code.items.find? (·.name == t.text) = some q ∧
       enter f args (Cross q args fields) = .ok (caller,child) ∧
       Routed code.items d f (.invoke t args target fields slots) q
         (stamp child s!"Call {q.name}") (back q caller args target fields) := by
   obtain ⟨⟨q,pick,fit⟩,named,sep⟩ := prepare h next before
+  obtain ⟨heap,updates⟩ := inputs h next before
   have flag := beq_iff_eq.mp (Bool.and_eq_true_iff.mp fit).2
   have same : Cross q args fields = SharesHeap args target fields := by
     rw [Cross,SharesHeap,flag]
   obtain ⟨caller,child,ran⟩ := enter_ready (cross := Cross q args fields)
-    (by rw [same]; exact heap) named sep values
+    (by rw [same]; exact heap) named sep ⟨enough,updates⟩
   refine ⟨q,caller,child,pick,ran,?_⟩
   have host := (enter_mixed ran).2.exec
   have noHost : syntaxCall? q (stamp child s!"Call {q.name}") = .ok none := by
@@ -197,8 +191,7 @@ theorem failure {err ys} (h : Access.Verified code (n+1) d p root)
     (next : ExecutionPrefix p.code (pre ++ [.invoke t args target fields slots]))
     (r : Route code.items d (Access.Verified code n (d+1)) f (.invoke t args target fields slots))
     (failed : step code.items d f (.invoke t args target fields slots) = .error err)
-    (heap : SharesHeap args target fields → f.env 0 = some 0)
-    (values : Scalars f args) (depth : d < 128) :
+    (enough : valueCount args ≤ f.stack.length) (depth : d < 128) :
     ∃ q caller child,
       let start := stamp child s!"Call {q.name}"
       code.items.find? (·.name == t.text) = some q ∧
@@ -208,7 +201,7 @@ theorem failure {err ys} (h : Access.Verified code (n+1) d p root)
       (executeCode code.items (d+1) q.code start = .error err ∨
         ∃ done, executeCode code.items (d+1) q.code start = .ok done ∧
           back q caller args target fields done = .error err) := by
-  obtain ⟨_,_,_,_,_,called⟩ := dispatch h next ran.walk heap values depth
+  obtain ⟨_,_,_,_,_,called⟩ := dispatch h next ran.walk enough depth
   obtain ⟨_,_,_,_,_,cases⟩ := Access.interrupted h ran next r failed
   exact cases.resolve_left (not_refused called)
 

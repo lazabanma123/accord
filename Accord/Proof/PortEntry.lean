@@ -31,7 +31,7 @@ theorem input_counts (mix : MixedInputs a b args cross) (i : Nat) :
         · obtain ⟨slot,_,live,missing⟩ := h
           simp [count,mark,yes,live,List.count_eq_zero_of_not_mem missing]
       · rename_i no
-        simp [count,mark,no,h.1,List.count_eq_zero_of_not_mem h.2]
+        simp [count,mark,no,h.1,List.count_eq_zero_of_not_mem h.2.1]
 
 def Prepared (p : Procedure) (s : Frame) :=
   ∀ ⦃xs⦄, ExecutionPrefix p.code xs → NameBalance.Ready s {} xs

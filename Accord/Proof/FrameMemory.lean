@@ -19,21 +19,56 @@ def Memory (f g : Frame) (i : Owner.Instr) :=
 
 end Access
 
+namespace Physical
+
+theorem pop_length {f g v} (ok : pop f = .ok (v,g)) :
+    g.stack.length + 1 = f.stack.length := by
+  unfold pop at ok
+  split at ok
+  · cases ok
+    rename_i eq
+    rw [eq]
+    rfl
+  · contradiction
+
+theorem int_length {f g v} (ok : popInt f = .ok (v,g)) :
+    g.stack.length + 1 = f.stack.length := by
+  unfold popInt at ok
+  obtain ⟨⟨s,r⟩,one,rest⟩ := bind_ok ok
+  cases s <;> first | contradiction | cases rest; exact pop_length one
+
+/-- 成功执行后供下一次调用使用的物理帧信息。空占位移动和释放
+    不改名表，创建仍使用实际选定的槽。 -/
+structure MemoryShape (f g : Frame) (i : Owner.Instr) : Prop where
+  vars : g.vars = f.vars
+  env : match i with
+    | .create x s _ => g.env = put f.env x (some s)
+    | .move x y => g.env = f.env ∨ g.env = Owner.transfer f.env x y
+    | .free x => g.env = f.env ∨ g.env = put f.env x none
+    | .write .. | .read .. => g.env = f.env
+  stack : match i with
+    | .create .. | .write .. => g.stack.length + 1 = f.stack.length
+    | .read .. => g.stack.length = f.stack.length + 1
+    | _ => g.stack = f.stack
+
+end Physical
+
 namespace Tracked
 variable {a f g : Frame}
 
 private theorem ok_bind {α β} (x : α) (k : α → Check β) : (Except.ok x >>= k) = k x := rfl
 
 private theorem logged {test : Prop} [Decidable test] {start i}
-    (h : Tracked a f ∧ Delta start f i ∧ Access.Memory start f i)
+    (h : Tracked a f ∧ Delta start f i ∧ Access.Memory start f i ∧ MemoryShape start f i)
     (pass : pure (f := Check) (if test then compact f else f) = Except.ok g) :
-    Tracked a g ∧ Delta start g i ∧ Access.Memory start g i := by
+    Tracked a g ∧ Delta start g i ∧ Access.Memory start g i ∧ MemoryShape start g i := by
   cases pass
   split
   · rw [compact_eq h.1.toWithin]
-    exact ⟨h.1.same rfl rfl rfl rfl rfl rfl,h.2.1,fun _ hf w => by
-      have step := h.2.2 hf w
-      exact step.trans (step.valid.same rfl rfl rfl rfl)⟩
+    exact ⟨h.1.same rfl rfl rfl rfl rfl rfl,h.2.1,(fun _ hf w => by
+      have step := h.2.2.1 hf w
+      exact step.trans (step.valid.same rfl rfl rfl rfl)),
+      by cases i <;> exact ⟨h.2.2.2.vars,h.2.2.2.env,h.2.2.2.stack⟩⟩
   · exact h
 
 theorem install (h : Tracked a f) {x s n : Nat}
@@ -85,8 +120,8 @@ def Ready (f : Frame) : Owner.Instr → Prop
   | .free x => ∀ s, f.env x = some s → f.trees[s]? = none
   | _ => True
 
-theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (ready : Ready f i) :
-    Tracked a g ∧ Delta f g i ∧ Access.Memory f g i := by
+theorem memory_shape {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (ready : Ready f i) :
+    Tracked a g ∧ Delta f g i ∧ Access.Memory f g i ∧ MemoryShape f g i := by
   cases i with
   | create x s n =>
     by_cases vac : f.vacant.contains x = true
@@ -95,6 +130,7 @@ theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .
     | error => simp only [Run.memory,vac,stk] at ok; contradiction
     | ok pair =>
       obtain ⟨n',r⟩ := pair
+      have len := int_length stk
       have same := popInt_shape stk
       rw [same] at stk
       simp only [Run.memory,vac,Bool.false_eq_true,↓reduceIte,stk,ok_bind,pure_bind] at ok
@@ -106,7 +142,8 @@ theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .
         obtain ⟨rfl,rfl⟩ := ev
         exact ⟨h.install (x := x) (s := s) (n := encode n') rfl rfl rfl (fun _ _ => rfl) rfl rfl rfl,
           (by apply allocated (s := s) <;> first | rfl | exact binding),
-          fun _ hf w => hf.install (n := encode n') w empty rfl rfl rfl rfl (fun _ _ => rfl)⟩
+          (fun _ hf w => hf.install (n := encode n') w empty rfl rfl rfl rfl (fun _ _ => rfl)),
+          ⟨rfl,rfl,len⟩⟩
   | read x =>
     simp only [Run.memory,pure_bind] at ok
     repeat' first | contradiction | (refine logged ?_ ok; clear ok) | split at ok
@@ -120,14 +157,14 @@ theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .
             val,Heap.applyAt] at ev
         obtain ⟨rfl,rfl⟩ := ev
         exact ⟨⟨⟨h.names,h.data,h.epochs⟩,h.toRecords.same rfl rfl,h.runtime,h.attached⟩,
-          (fun i => (Int.add_zero (count f i)).symm),fun _ hf _ =>
-            hf.untouched rfl hf.outputs (fun _ live => live) (fun _ _ => ⟨rfl,rfl,rfl⟩)⟩
+          (fun i => (Int.add_zero (count f i)).symm),(fun _ hf _ =>
+            hf.untouched rfl hf.outputs (fun _ live => live) (fun _ _ => ⟨rfl,rfl,rfl⟩)),⟨rfl,rfl,rfl⟩⟩
   | free x =>
     by_cases vac : f.vacant.contains x = true
     · simp only [Run.memory,vac,↓reduceIte] at ok
       cases ok
       exact ⟨h.same rfl rfl rfl rfl rfl rfl,NameBalance.vacant_free rfl rfl (by simpa using vac),
-        fun _ hf _ => hf.same rfl rfl rfl rfl⟩
+        (fun _ hf _ => hf.same rfl rfl rfl rfl),⟨rfl,.inl rfl,rfl⟩⟩
     simp only [Run.memory,vac,Bool.false_eq_true,↓reduceIte,pure_bind] at ok
     split at ok
     all_goals try
@@ -144,8 +181,8 @@ theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .
           simp [Owner.evalWith,Owner.lower,Owner.resolve,source,execute,Heap.step,Heap.lookup,
             val,Heap.applyAt] at ev
         obtain ⟨rfl,rfl⟩ := ev
-        refine ⟨?_,withdrawn rfl rfl source,fun _ hf w => hf.retire w source rfl rfl
-          (fun i ne => by simp [put,ne]) rfl (fun _ _ => rfl)⟩
+        refine ⟨?_,withdrawn rfl rfl source,(fun _ hf w => hf.retire w source rfl rfl
+          (fun i ne => by simp [put,ne]) rfl (fun _ _ => rfl)),⟨rfl,.inr rfl,rfl⟩⟩
         refine h.retireSlot (x := x) (s := s) (by simp [val]) rfl rfl rfl rfl ?_ (by simp) rfl
         intro i
         split
@@ -159,7 +196,7 @@ theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .
       split at ok
       · contradiction
       cases ok
-      refine ⟨h.same rfl rfl rfl rfl rfl rfl,?_,fun _ hf _ => hf.same rfl rfl rfl rfl⟩
+      refine ⟨h.same rfl rfl rfl rfl rfl rfl,?_,(fun _ hf _ => hf.same rfl rfl rfl rfl),⟨rfl,.inl rfl,rfl⟩⟩
       intro i
       have mem : x ∈ f.vacant := by simpa using vac
       simp only [count,vacant_add,vacant_drop mem,change]
@@ -176,7 +213,7 @@ theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .
       cases src : f.env x <;> cases dst : f.env y <;>
         simp [Owner.evalWith,Owner.lower,Owner.resolve,src,dst,execute] at ev
       obtain ⟨rfl,rfl⟩ := ev
-      refine ⟨?_,?_,fun _ hf w => hf.move w.1 w.2 rfl rfl rfl rfl⟩
+      refine ⟨?_,?_,(fun _ hf w => hf.move w.1 w.2 rfl rfl rfl rfl),⟨rfl,.inr rfl,rfl⟩⟩
       case refine_2 =>
         intro i
         have lo : Owner.resolve f.env (.move x y) = some (Owner.transfer f.env x y,[]) := by
@@ -205,6 +242,7 @@ theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .
       · contradiction
     | ok pair =>
       obtain ⟨n,r⟩ := pair
+      have len := int_length stk
       rw [popInt_shape stk] at stk
       simp only [Run.memory,stk,ok_bind,pure_bind] at ok
       split at ok
@@ -222,7 +260,7 @@ theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .
             simp [Owner.evalWith,Owner.lower,Owner.resolve,src,execute,Heap.step,Heap.lookup,
               val,Heap.applyAt] at ev
           obtain ⟨rfl,rfl⟩ := ev
-          refine ⟨?_,fun i => (Int.add_zero (count f i)).symm,?_⟩
+          refine ⟨?_,fun i => (Int.add_zero (count f i)).symm,?_,⟨rfl,rfl,len⟩⟩
           case refine_2 =>
             intro ms hf w
             refine hf.untouched rfl hf.outputs ?_ ?_
@@ -246,6 +284,11 @@ theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .
             rw [h.data i hi] at val
             contradiction
           simp [put,ne,h.data i hi]
+
+theorem memory_access {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (ready : Ready f i) :
+    Tracked a g ∧ Delta f g i ∧ Access.Memory f g i := by
+  obtain ⟨ht,d,m,_⟩ := h.memory_shape ok ready
+  exact ⟨ht,d,m⟩
 
 theorem memory_exact {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (ready : Ready f i) :
     Tracked a g ∧ Delta f g i :=

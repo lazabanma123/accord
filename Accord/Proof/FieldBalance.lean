@@ -73,7 +73,7 @@ theorem packed (ok : sealCell f root fields = .ok g) :
   refine ⟨_,rfl,trivial,Delta.single ?_⟩
   apply withdrawn (s := j) <;> first | rfl | exact (live_ok slot).1
 
-private theorem next_part (xs : Subarray Stored) {n : Nat} (len : xs.size = n+1) :
+theorem next_part (xs : Subarray Stored) {n : Nat} (len : xs.size = n+1) :
     ∃ v ys, Std.Stream.next? xs = some (v,ys) ∧ ys.size = n := by
   rw [Subarray.size_eq] at len
   have pos : xs.start < xs.stop := by omega

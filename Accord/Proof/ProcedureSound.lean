@@ -101,7 +101,8 @@ theorem procedure_sound (member : p ∈ code.items) (start : Tracked s s)
     | error err =>
       obtain ⟨ops,d,ys,cut,_,pre,replay,_,_,allSafe⟩ :=
         executeCode_error_safe (code := code) member room ran
-      obtain ⟨last,w,stop⟩ := Walk.failure next start cut
+      obtain ⟨_,scan⟩ := Option.isSome_iff_exists.mp (code.stack p member)
+      obtain ⟨last,w,stop⟩ := Walk.failure next start cut (Nat.zero_le _) scan
       exact ⟨⟨member,start,last,ops,d,ys,cut,pre,replay,allSafe,
         pair member pre w replay allSafe,stop⟩,fun _ h => by contradiction⟩
 

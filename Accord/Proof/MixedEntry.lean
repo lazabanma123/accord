@@ -22,7 +22,7 @@ def Bound (a b : Frame) (i : Nat) (arg : Arg) : Prop :=
   if arg.1.heap then
     if a.vacant.contains arg.2 then b.env i = none ∧ i ∈ b.vacant
     else ∃ s, a.env arg.2 = some s ∧ b.env i = some s ∧ i ∉ b.vacant
-  else b.env i = none ∧ i ∉ b.vacant
+  else b.env i = none ∧ i ∉ b.vacant ∧ i ∈ b.vars
 
 private abbrev State := List Value × Frame × List Site × Std.Legacy.Range
 
@@ -50,7 +50,8 @@ private structure Filled (a base child : Frame) (args : List Arg) (i : Nat) (see
 private theorem add {a base b c : Frame} {args : List Arg} {arg : Arg} {seen next : List Site}
     (h : Filled a base b args args.length seen)
     (layout : Layout base c (args.length+1))
-    (preserved : ∀ j, j ≤ args.length → c.env j = b.env j ∧ (j ∈ c.vacant ↔ j ∈ b.vacant))
+    (preserved : ∀ j, j ≤ args.length → c.env j = b.env j ∧
+      (j ∈ c.vacant ↔ j ∈ b.vacant) ∧ (j ∈ c.vars ↔ j ∈ b.vars))
     (col : Bound a c (args.length+1) arg)
     (update : next = (site a arg).toList ++ seen)
     (disjoint : ∀ u ∈ (site a arg).toList, ∀ v ∈ seen, Compatible u v) :
@@ -59,8 +60,8 @@ private theorem add {a base b c : Frame} {args : List Arg} {arg : Arg} {seen nex
   · intro j y atJ
     by_cases lt : j < args.length
     · rw [List.getElem?_append_left lt] at atJ
-      obtain ⟨env,vac⟩ := preserved (j+1) lt
-      simpa only [Bound,env,vac] using h.argsOk j y atJ
+      obtain ⟨env,vac,vals⟩ := preserved (j+1) lt
+      simpa only [Bound,env,vac,vals] using h.argsOk j y atJ
     · rw [List.getElem?_append_right (by omega)] at atJ
       have eq := (List.getElem?_eq_some_iff.mp atJ).choose
       simp only [List.length_cons,List.length_nil] at eq
@@ -110,7 +111,8 @@ private theorem scalar (v : Value) (h : Filled a base b xs xs.length seen) (plai
   apply add h
   · exact ⟨h.heap,h.trees,h.pending,h.exec,h.released,h.width,
       fun i hi => h.outside i (by omega),h.root,h.placeholders⟩
-  · exact fun _ _ => ⟨rfl,Iff.rfl⟩
+  · intro j hj
+    simp [show xs.length+1 ≠ j by omega]
   · simpa [Bound,plain] using h.outside (xs.length+1) (by omega)
   · simp [site,plain]
   · simp [site,plain]
