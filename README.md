@@ -1,13 +1,8 @@
-<img align="right" width="420" src="docs/assets/shockingly-delicious.jpg" alt="震撼美味 — lazabanma, Gemini Neon, GPT Astra" />
-
 # Accord v2
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25745549.svg)](https://doi.org/10.5281/zenodo.25745549)
 
-*Assisted by: Gemini Neon, GPT Astra*  
-*Character design inspired by 长了呆毛的薰*
-
-<br clear="right" />
+*Assisted by: Gemini Neon, GPT Astra*
 
 Accord 是一门使用 Lean 实现的实验性编程语言。编译器在运行前检查资源移交和借用，在作用域出口安排清理。可以直接解释执行，也可以将已支持的程序生成 C11，交给 Clang 编译。
 
@@ -68,3 +63,18 @@ lake exe accord --build demo.exe examples/move.ac
 - [解释器与原生对照](Tests/README.md)列出投影、清理和运行结果的复查命令。
 - [Lean 复核记录](docs/theory/reference/Verification.md)说明各组证明的适用范围。
 - [基准说明](bench/README.md)区分仓库内可运行的实验和需要外部输入的历史测量。
+
+---
+
+<details>
+<summary>🍽️ Kitchen Credits</summary>
+
+<p align="center">
+  <img src="docs/assets/shockingly-delicious.jpg" width="480" alt="震撼美味 — lazabanma, Gemini Neon, GPT Astra" />
+</p>
+
+<p align="center">
+  <sub>lazabanma · Gemini Neon · GPT Astra<br/>Character design inspired by 长了呆毛的薰 · Meme pose inspired by Doro "Shockingly Delicious"</sub>
+</p>
+
+</details>
