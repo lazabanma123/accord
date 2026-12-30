@@ -82,6 +82,36 @@ private def nested := mainIR (envelope attach)
 #guard [eraseEnd,reorderEnd,appendGap].all fun ops =>
   rejected (envelope ops) "RESOURCE_INACTIVE: main" "RESOURCE: 无法执行"
 
+private def attachChild (op : Op) (setup : List Op := [.push 7,.fresh 2 2 "child"]) :=
+  parent ++ setup ++ [op,.mem (.free 2) "child"] ++ finish
+private def link : Op := .storage (.child 2 1)
+
+#guard rejected (parent ++ [.storage (.child 9 1)] ++ finish) "RESOURCE_PRESENCE" "ARENA: 子块未绑定"
+#guard rejected (parent ++ [.storage (.child 1 9)] ++ finish) "RESOURCE_PRESENCE" "ARENA: 分配器未绑定"
+#guard rejected (attachChild link [.vacant 2 2]) "RESOURCE_INACTIVE" "ARENA: 子块未绑定"
+#guard rejected (attachChild (.storage (.child 1 2)) [.vacant 2 2]) "RESOURCE_INACTIVE" "ARENA: 分配器未绑定"
+#guard !Presence.childOwner [.shared] (.storage (.child 1 2))
+#guard !Presence.childOwner [] (.storage (.child 2 2))
+#guard Presence.childOwner [.shared] link
+
+private def arenaChild := mainIR (attachChild link)
+#guard (checkProcedures arenaChild).isOk && (ExitPorts.main arenaChild).isOk
+#guard (ResourceCheck.certify arenaChild).isOk
+#guard match interpret arenaChild true 1000 (some 2) with
+  | .ok out => out.value == 42 && out.events.contains "Depend slot=2 parent=1"
+  | _ => false
+
+-- 非活动分支需要一项真实的名字责任，不能用不存在的名字伪造空列。
+#guard rejected [.inactive [9]] "RESOURCE_PRESENCE" "MATCH: 非活动分支含有效资源"
+
+private def inactiveVacant := mainIR (vacantParent (.inactive [1]))
+private def inactiveLive := mainIR (parent ++ [.inactive [1]] ++ finish)
+#guard (ResourceCheck.certify inactiveVacant).isOk && (interpret inactiveVacant false 1000 none).isOk
+#guard (ResourceCheck.certify inactiveLive).isOk
+#guard match interpret inactiveLive false 1000 none with
+  | .error msg => msg == "MATCH: 非活动分支含有效资源"
+  | _ => false
+
 -- 分组只能提出候选。直接调用双方必须使用相同规则，动态入口不能
 -- 私换存储规则，孤立过程也仍然复核自身。
 private def tk : Token := {text := "other",line := 1,col := 1}
@@ -137,4 +167,4 @@ def main : IO Unit := do
   let roots ← IO.ofExcept (checkProgram (← SourceText.load "examples/multi-root.ac"))
   let result ← IO.ofExcept (roots.run true 1000000)
   unless result.value == 42 do throw (IO.userError "循环回边未能保留有效的根")
-  IO.println "presence: physical roots, packed scalars, vacant input, recursive tag, protected tail, call groups, task, loop back edge OK"
+  IO.println "presence: physical roots, packed scalars, vacant input, recursive tag, protected tail, call groups, child dependency, inactive, task, loop back edge OK"

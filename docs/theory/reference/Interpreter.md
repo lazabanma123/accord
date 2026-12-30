@@ -321,6 +321,10 @@
 
 ## 底层存储与宿主效果
 
+[AtStep.dependency](../../../Accord/Proof/SafetyStep.lean)证明在 `child` 指令执行前，子块和父块已经绑定到彼此不同的活槽。子块必须是可独占的非根名字。登记一定成功，只能追加可选的依赖轨迹，不改写堆、存储树或名字绑定。这是登记时的结论，不能单独推出任意时刻的父子生存期。
+
+[AtStep.inactive_iff](../../../Accord/Proof/SafetyStep.lean)区分了没有绑定的名字与枚举中的空列。`inactive` 列出的名字必须各有一项责任。检查全部是占位时直接保留原帧。若失败，必有一列能指出仍存活的实际槽。[例子](../../../Tests/Checks/CheckPresence.lean)分别覆盖合法空列、错误标记活对象和缺失绑定。
+
 [StorageSafety.bounds](../../../Accord/Proof/StorageSafetyBounds.lean)覆盖 13 种存储操作。成功读写定长数组时下标在范围内，划分成功时起止点在后备块内且起点满足请求的对齐。划分失败可以返回原游标和失败位。已划分的后备块不能再用作新块初始化。依赖事件给出两个名字的活槽，不能单凭这条事件反推真实分配器的来源。
 
 [StorageSafety.at_site](../../../Accord/Proof/StorageSafety.lean)在任一成功步骤给出执行权限、受保护槽的保持和具体效果。宿主调用和任务登记的结论只描述顺序解释器。文本字节按实际 UTF-8 数组检查。存储描述符、数组和字段打包都按解释器值栈解释。
@@ -349,3 +353,15 @@ lake exe accord --heap-limit 0 Tests/fixtures/iter-control.ac
 ```
 
 [回归](../../../Tests/FrameSound.lean)随默认构建运行，含端口交出和接回、重复占位、结果覆盖共享名、等长异型返回列，以及仅改变嵌套捕获目标的来源反例、部分应用后成功执行与除零失败。公理检查应只列出 `propext`、`Classical.choice`、`Quot.sound` 的子集。`CheckProjection` 报告受检过程数、有资源名字交接的过程数、空帧入口数，以及含共享形参、返回资源的过程数。每份程序中的过程分别计数。`CheckFrames` 需要 Clang，核对跨层转借的结果和两次分配、两次释放。四个解释结果依次为 42、42、42、−1。
+
+### 从空环境重放
+
+默认构建完成后可用 `lake env leanchecker --fresh Accord.Proof.Soundness` 让 Lean 内核从空环境重放整个模块和导入的声明。若只复核顶层定理和它用到的声明，可以单独导出并交给两个检查器。
+
+```sh
+lake env leanexport Accord.Proof.Soundness -- Accord.Run.Safety.runSource_sound > .lake/build/runSource_sound.jsonl
+lake env leanchecker-paranoid --from-export .lake/build/runSource_sound.jsonl
+lake env lean4lean --import .lake/build/runSource_sound.jsonl
+```
+
+`lean4lean` 使用 `--import` 读取导出的 JSON 行文件，避开不同构建之间的 `.olean` 文件头差异。本次复核通过了 17,505 条声明，导出文件约 200 MiB。复查完成后可以删除。这里检查的是定理及其依赖的证明项，仍需对照上面的验证边界理解定理的含义。

@@ -9,15 +9,17 @@ variable {program : Executable} {trace : Bool} {fuel : Nat} {limit : Option Nat}
     {p : Procedure} {root f g : Frame} {d : Nat} {op : Op} {err : String}
 
 /-- 除整槽和容器外，可以因动态值、外部服务等原因拒绝的指令。 -/
-def Other : Op → Prop
+def Other (f : Frame) : Op → Prop
+  | .storage (.child ..) => False
   | .text .length | .text .byteAt | .get .. | .set .. | .binary .. | .floating ..
   | .convert .. | .host .. | .pack .. | .field .. | .drop | .ret
-  | .storage .. | .inactive .. => True
+  | .storage .. => True
+  | .inactive ids => ∃ i ∈ ids, ∃ s, liveSlot f i = .ok s
   | _ => False
 
 def Obstruction (f : Frame) (op : Op) : Prop :=
   (Memory.Whole op ∧ ¬Budget f op) ∨
-  (AggregateSafety.Relevant op ∧ ¬AggregateSafety.Ready f op) ∨ Other op
+  (AggregateSafety.Relevant op ∧ ¬AggregateSafety.Ready f op) ∨ Other f op
 
 theorem AtStep.obstruction (safe : AtStep program.code d p root op f)
     (localOp : ¬callOp op) (stop : step program.code.items d f op = .error err) :
@@ -34,6 +36,11 @@ theorem AtStep.obstruction (safe : AtStep program.code d p root op f)
     | exact (localOp rfl).elim
   case launch =>
     obtain ⟨_,_,_,_,_,_,ok,_⟩ := safe.launched
+    rw [ok] at stop; contradiction
+  case inactive => exact safe.inactive_iff.2.mp ⟨_,stop⟩
+  case storage o =>
+    cases o <;> try exact True.intro
+    obtain ⟨_,_,_,_,_,_,ok,_⟩ := safe.dependency
     rw [ok] at stop; contradiction
   case' text t => cases t
   all_goals first | exact True.intro | cases stop

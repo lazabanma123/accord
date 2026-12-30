@@ -143,12 +143,14 @@ def containers : Op → List Nat
 
 -- 必须有物理槽的名字。共享实参可指向同一槽。
 def roots : Op → List Nat
+  | .storage (.child x parent) => [x,parent]
   | .launch x _ => [x]
   | .host s none => if s.sync then [1] else []
   | op => containers op
 
--- 输入和清理句柄可以是占位，执行时跳过，但名字责任不能消失。
+-- 输入和清理句柄可为占位，非活动分支也需有相应列。名字责任不能消失。
 def needed : Op → List Nat
+  | .inactive ids => ids
   | .launch x src => x :: src.toList
   | .host _ (some x) => [x]
   | op => roots op
@@ -163,12 +165,17 @@ def valid : Op → Bool
   | .host _ (some x) => x != 0
   | _ => true
 
+-- 登记分配依赖时子块刚创建，应能独占；父块可共享，但不能与子块同槽。
+def childOwner (modes : List Passing) : Op → Bool
+  | .storage (.child x parent) => x != 0 && x != parent && Lower.canWrite modes x
+  | _ => true
+
 def rule : NameScan.Rule := ⟨needed,NameBalance.resident⟩
 
 def check (entry : Nat → Int) (c : Code) := NameScan.check rule (fun i => 1 - entry i) c
 
 def checkOne (ps : Array Procedure) (p : Procedure) : Bool :=
-  p.code.allOps valid &&
+  p.code.allOps (fun op => valid op && childOwner p.modes op) &&
     check (PortScan.inputs p.modes (ExitPorts.crosses p)) p.code &&
     (check (fun _ => 0) p.code || !PortScan.usesEmpty ps p.name)
 

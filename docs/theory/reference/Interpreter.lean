@@ -32,6 +32,9 @@ open Accord
 #print axioms Run.Safety.Entered.whole_failure
 #print axioms Run.Safety.Entered.chain
 #print axioms Run.Safety.AtStep.root_live
+#print axioms Run.Safety.Present.live_iff
+#print axioms Run.Safety.AtStep.inactive_iff
+#print axioms Run.Safety.AtStep.dependency
 #print axioms Run.Safety.AtStep.launched
 #print axioms Run.Safety.Entered.packing
 #print axioms Run.Safety.AtStep.seal_iff

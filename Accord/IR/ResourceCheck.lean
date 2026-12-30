@@ -47,7 +47,7 @@ def certify (ps : Array Procedure) : Check (PLift (Certified ps)) := do
   let ⟨r⟩ ← confirm (ps.all keeps) fun _ =>
     s!"RESOURCE_ROOT: {failed ps keeps} 不能用默认堆的 0 号名字移交对象"
   let ⟨m⟩ ← confirm (ps.all (Presence.checkOne ps)) fun _ =>
-    s!"RESOURCE_PRESENCE: {failed ps (Presence.checkOne ps)} 的容器或任务缺少有效名字，或与移交对象重叠"
+    s!"RESOURCE_PRESENCE: {failed ps (Presence.checkOne ps)} 的资源列未绑定、缺少独占权限或与移交对象重叠"
   let table := Active.infer ps
   let ⟨a⟩ ← confirm (ps.all (Active.checkOne ps table)) fun _ =>
     s!"RESOURCE_RETURN: {failed ps (Active.checkOne ps table)} 未能保证资源实参、写回或返回列始终有效"

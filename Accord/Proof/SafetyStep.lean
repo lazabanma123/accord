@@ -127,6 +127,8 @@ theorem Entered.replay (entered : Entered program trace fuel limit d p root)
     输入或条件清理可以是占位，访问实物时名字一定能定位到活槽。 -/
 structure Present (f : Frame) (op : Op) : Prop where
   separate : Presence.valid op
+  distinct : ∀ ⦃x parent s⦄, op = .storage (.child x parent) →
+    f.env x = some s → f.env parent ≠ some s
   counted : ∀ i ∈ Presence.needed op, count f i = 1
   slot : ∀ i ∈ Presence.needed op, i ∉ f.vacant → ∃ s, liveSlot f i = .ok s
 
@@ -149,7 +151,11 @@ theorem Entered.present (entered : Entered program trace fuel limit d p root)
         h.names z.path read
     rw [steps,← eq]
     omega
-  refine ⟨z.path.allOps uses.1.1 _ (by simp),one,?_⟩
+  obtain ⟨separate,owner⟩ := Bool.and_eq_true_iff.mp (z.path.allOps uses.1.1 op (by simp))
+  refine ⟨separate,?_,one,?_⟩
+  · rintro x parent s rfl child same
+    simp [Presence.childOwner] at owner
+    exact owner.1.2 (z.before.valid.unique owner.2 child same)
   intro i read active
   rcases count_one (one i read) with ⟨has,_⟩|⟨_,gap⟩
   · obtain ⟨s,env⟩ := Option.isSome_iff_exists.mp has
@@ -199,8 +205,58 @@ theorem AtStep.root_live (h : AtStep code d p root op f) {i}
     fun gap => List.not_mem_nil (h.pre.active (List.mem_append_right _ used) gap)
   refine ⟨active,h.present.slot i ?_ active⟩
   cases op <;> try exact used
+  case inactive => contradiction
   case launch => exact List.mem_cons.mpr (.inl (List.mem_singleton.mp used))
   case host input key => cases key <;> first | exact used | contradiction
+
+/-- 一个已登记的名字只能处于占位或拥有活槽两种状态之一。 -/
+theorem Present.live_iff (h : Present f op) {i} (m : i ∈ Presence.needed op) :
+    (∃ s, liveSlot f i = .ok s) ↔ i ∉ f.vacant := by
+  refine ⟨?_,h.slot i m⟩
+  rintro ⟨s,found⟩
+  rcases count_one (h.counted i m) with ⟨_,live⟩|⟨missing,_⟩
+  · exact live
+  rw [(Physical.live_ok found).1] at missing
+  contradiction
+
+/-- 标注非活动分支时，失败一定能指出一项真实存活的对象。
+    空列表必通过。不会用缺少绑定冒充空列。 -/
+theorem AtStep.inactive_iff {ids}
+    (h : AtStep code d p root (.inactive ids) f) :
+    (step code.items d f (.inactive ids) = .ok f ↔ ∀ i ∈ ids, i ∈ f.vacant) ∧
+    ((∃ msg, step code.items d f (.inactive ids) = .error msg) ↔
+      ∃ i ∈ ids, ∃ s, liveSlot f i = .ok s) := by
+  have live : (∃ i ∈ ids, ∃ s, liveSlot f i = .ok s) ↔ ∃ i ∈ ids, i ∉ f.vacant :=
+    exists_congr fun i => and_congr_right fun mem => h.present.live_iff mem
+  rw [live]
+  by_cases all : ids.all f.vacant.contains
+  · have ok : step code.items d f (.inactive ids) = .ok f := by
+      simp only [step,executeOp,all,↓reduceIte]
+      rfl
+    simp at all
+    simp [ok]
+    exact all
+  · have stop : step code.items d f (.inactive ids) = .error "MATCH: 非活动分支含有效资源" := by
+      simp only [step,executeOp,all]
+      rfl
+    simp at all
+    simp [stop,all]
+
+/-- 登记分配依赖时两个名字都能解析为不同活槽。该步只写可选轨迹。 -/
+theorem AtStep.dependency {x parent}
+    (h : AtStep code d p root (.storage (.child x parent)) f) :
+    ∃ s t g, s ≠ t ∧ f.env x = some s ∧ f.env parent = some t ∧
+      step code.items d f (.storage (.child x parent)) = .ok g ∧
+      StorageSafety.Dependency f g x parent ∧ g.heap = f.heap ∧ g.trees = f.trees ∧ g.env = f.env := by
+  obtain ⟨_,s,a⟩ := h.root_live (i := x) (.head _)
+  obtain ⟨_,t,b⟩ := h.root_live (i := parent) (by simp [Presence.roots])
+  obtain ⟨child,alive⟩ := Physical.live_ok a
+  obtain ⟨source,live⟩ := Physical.live_ok b
+  let g : Frame := {f with exec.events := f.exec.events.map (Array.push · s!"Depend slot={s} parent={t}")}
+  refine ⟨s,t,g,fun eq => h.present.distinct rfl child (eq.symm ▸ source),child,source,?_,
+    ⟨s,t,child,source,alive,live,rfl,rfl⟩,rfl,rfl,rfl⟩
+  simp only [step,executeOp,bind_pure,storageOp,child,source]
+  rfl
 
 /-- 装入普通字段、移交唯一对象和跳过占位都已就绪。此时装箱
     成功的充要条件仅是目标尚未被初始化。 -/
