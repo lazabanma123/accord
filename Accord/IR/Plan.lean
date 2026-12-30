@@ -34,7 +34,7 @@ def checkProcedures (ps : Array Procedure) : Check CheckedProcedures := do
   let ⟨hints⟩ ← certify ps (fun p => p.code.allOps Op.hintsFit)
     (fun n => s!"E: {n} 的交接槽号与资源列不匹配")
   let ⟨ports⟩ ← certify ps (PortScan.checkOne ps)
-    (fun n => s!"E: {n} 的入口资源与调用端口不匹配")
+    (fun n => s!"E: {n} 的实际资源操作与端口不匹配")
   let ⟨access⟩ ← certify ps Procedure.accessOK
     (fun n => s!"ACCESS: {n} 的资源读写或交接超出形参权限")
   let ⟨calls⟩ ← certify ps (fun p => p.code.allOps (CallCheck.check ps))

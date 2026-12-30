@@ -22,6 +22,8 @@ open Accord
 #print axioms Acceptance.Paired.call_names
 #print axioms Acceptance.Paired.ready_iff
 #print axioms Acceptance.Paired.main_names
+#print axioms PortScan.aligned
+#print axioms PortScan.crosses_eq
 #print axioms PortScan.ready
 #print axioms PortScan.input_counts
 #print axioms PortScan.prepare_invoke
@@ -67,6 +69,11 @@ open Accord
 #print axioms Run.Access.runSource_verified
 #print axioms Run.Access.runSource_failure
 #print axioms Run.Entry.separated
+#print axioms Run.Entry.at_action
+#print axioms Run.Entry.local_inputs
+#print axioms Run.Entry.mem_inputs
+#print axioms Run.Entry.Memory.mem
+#print axioms Run.Entry.Memory.progress
 #print axioms Run.Entry.prepare
 #print axioms Run.Entry.pop_ready
 #print axioms Run.Entry.enter_ready

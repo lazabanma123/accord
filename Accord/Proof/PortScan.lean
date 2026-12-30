@@ -154,26 +154,28 @@ private theorem found (path : ExecutionPath code xs d) (member : i ∈ xs.flatMa
     i ∈ names code := by
   induction path <;> simp only [names,List.flatMap_append,List.mem_append] at * <;> grind
 
-/-- 核对只枚举直接调用涉及的名字。中断前缀可在语法上补成一条路径，
-    不需要给求值器加预算，也不要求被检查的程序会终止。 -/
-theorem ready {f : Frame} {entry : Nat → Int} (checked : check entry code)
-    (start : ∀ i, count f i = entry i) (used : ExecutionPrefix code xs) :
-    NameBalance.Ready f {} xs := by
+/-- 下一个操作即使失败也有同一项保证。只用到语法前缀的可扩展性，
+    不要求求值器有足够预算运行到出口。 -/
+theorem aligned {f : Frame} {entry : Nat → Int} {op : Op} {pre post : List Op}
+    (checked : check entry code) (start : ∀ i, count f i = entry i)
+    (used : ExecutionPrefix code (pre ++ op :: post)) (read : i ∈ mentioned op) :
+    offset f {} pre i = 0 := by
   obtain ⟨tail,d,p⟩ := used.extend
-  intro pre t args target fields slots post atOp i hit
-  let op := Op.invoke t args target fields slots
-  have read : i ∈ mentioned op := by
-    obtain ⟨act,mem,n,e⟩ := hit
-    apply List.mem_map.mpr
-    exact ⟨(i,n),List.mem_filterMap.mpr ⟨act,mem,e⟩,rfl⟩
   have mem : i ∈ names code :=
-    found p (List.mem_flatMap.mpr ⟨op,by simp [atOp,op],read⟩)
+    found p (List.mem_flatMap.mpr ⟨op,by simp,read⟩)
   have ok := List.all_eq_true.mp checked i (List.mem_eraseDups.mpr mem)
-  have eq := (path p ok).1 pre op (post ++ tail) (by simp [atOp,op]) read
+  have eq := (path p ok).1 pre op (post ++ tail) (by simp) read
   unfold offset
   rw [start,eq]
   change bump i pre - 0 - bump i pre = 0
   omega
+
+theorem ready {f : Frame} {entry : Nat → Int} (checked : check entry code)
+    (start : ∀ i, count f i = entry i) (used : ExecutionPrefix code xs) :
+    NameBalance.Ready f {} xs := by
+  rintro pre t args target fields slots post rfl i ⟨act,mem,n,e⟩
+  apply aligned checked start used
+  exact List.mem_map.mpr ⟨(i,n),List.mem_filterMap.mpr ⟨act,mem,e⟩,rfl⟩
 
 theorem empty {f : Frame} (checked : check (fun _ => 0) code)
     (env : f.env = SHITalgebra.Owner.empty) (vacant : f.vacant = [])

@@ -9,12 +9,15 @@ variable {ps : Array Procedure} {d : Nat} {sub next : ChildProof} {op : Op}
     {root f g t : Frame} {xs : List Op} {e : String}
 
 def Covered (ps : Array Procedure) (op : Op) :=
-  Listed ps op ∧ ∀ q, ps.all (fun p => p.code.allOps (FrameInputs.grants q)) →
+  Listed ps op ∧ ReturnCheck.check (ps.map ReturnCheck.view) op ∧
+    ∀ q, ps.all (fun p => p.code.allOps (FrameInputs.grants q)) →
     FrameInputs.grants q op
 
-theorem covered {p xs} (mem : p ∈ ps) (path : ExecutionPrefix p.code xs) :
+theorem covered {p xs} (mem : p ∈ ps)
+    (valid : p.code.allOps (ReturnCheck.check (ps.map ReturnCheck.view)))
+    (path : ExecutionPrefix p.code xs) :
     ∀ op ∈ xs, Covered ps op :=
-  fun op m => ⟨listed mem path op m,fun _ ok =>
+  fun op m => ⟨listed mem path op m,path.allOps valid op m,fun _ ok =>
     path.allOps (Array.all_eq_true_iff_forall_mem.mp ok p mem) op m⟩
 
 def Preserves (ps : Array Procedure) (r : Check Frame) :=
@@ -48,8 +51,9 @@ theorem route (audit : PortScan.audit ps) (ih : Children ps d sub next) (h : Sou
     exact rest.pushed (.closure source bound)
   | invoke pick room modes entered mix called proof handoff =>
     obtain ⟨caller,child⟩ := h.entered entered
-    obtain ⟨cert,post⟩ := ih proof (direct audit (Array.mem_of_find?_eq_some pick) modes mix)
-      (child.same rfl rfl rfl rfl) (Entry.origin_direct here.2 pick modes mix)
+    obtain ⟨cert,post⟩ := ih proof (direct audit (Array.mem_of_find?_eq_some pick) modes
+      (ReturnCheck.linked here.2.1 pick).2 mix)
+      (child.same rfl rfl rfl rfl) (Entry.origin_direct here.2.2 pick modes mix)
     refine ⟨.invoke pick room modes entered mix called cert handoff,?_⟩
     intro out ok
     unfold step at ok
@@ -101,14 +105,16 @@ theorem walk (audit : PortScan.audit ps) (ih : Children ps d sub next)
       (fun op m => used op (List.mem_cons_of_mem _ m))
     exact ⟨.one tracked proof ok steps,endAt⟩
 
-theorem stop {entry} {p} (mem : p ∈ ps) (audit : PortScan.audit ps) (ih : Children ps d sub next)
+theorem stop {entry} {p} (mem : p ∈ ps)
+    (valid : p.code.allOps (ReturnCheck.check (ps.map ReturnCheck.view)))
+    (audit : PortScan.audit ps) (ih : Children ps d sub next)
     (cut : Stop ps d sub entry f p.code xs e) (h : Sourced ps f) : Stop ps d next entry f p.code xs e := by
   cases cut with
   | clock failed => exact .clock failed
   | test failed => exact .test failed
   | limit => exact .limit
   | op pre size call failed place =>
-    exact .op pre size (route audit ih h call (covered mem pre _ (by simp))).1 failed place
+    exact .op pre size (route audit ih h call (covered mem valid pre _ (by simp))).1 failed place
 
 theorem paired {ys} (audit : PortScan.audit ps) (ih : Children ps d sub next)
     (run : Paired ps d sub f t xs ys) (h : Sourced ps f) (used : ∀ op ∈ xs, Covered ps op) :

@@ -32,16 +32,16 @@ theorem verify (sound : Sound code n d p s) (ready : Prepared p s) (h : Sourced 
     | ok t =>
       rw [ran] at body
       obtain ⟨last,ops,a,ys,hit,exit,trace,path,replay,check,closed,safe,w,endAt⟩ := body
-      obtain ⟨run,out⟩ := paired code.ports child w h (covered mem path.asPrefix)
+      obtain ⟨run,out⟩ := paired code.ports child w h (covered mem (code.results _ mem) path.asPrefix)
       have ht : Sourced code.items t := by rw [exit]; exact out.same rfl rfl rfl rfl
       exact ⟨⟨mem,tracked,h,ready,initial,⟨last,ops,a,ys,hit,exit,trace,path,replay,check,closed,safe,run,endAt⟩,ht⟩,
         fun _ eq => by cases eq; exact ht⟩
     | error err =>
       rw [ran] at body
       obtain ⟨last,ops,a,ys,cut,path,replay,safe,w,endAt⟩ := body
-      obtain ⟨run,out⟩ := paired code.ports child w h (covered mem path)
+      obtain ⟨run,out⟩ := paired code.ports child w h (covered mem (code.results _ mem) path)
       exact ⟨⟨mem,tracked,h,ready,initial,last,ops,a,ys,cut,path,replay,safe,run,
-        stop mem code.ports child endAt out⟩,fun _ eq => by contradiction⟩
+        stop mem (code.results _ mem) code.ports child endAt out⟩,fun _ eq => by contradiction⟩
 
 theorem Verified.prepared (v : Verified code n d p s) : Prepared p s := by
   cases n <;> rw [Verified] at v
@@ -70,8 +70,8 @@ theorem at_site {root last pre op post ys f g a b}
   have same : Children code.items d (Verified code n (d+1)) (Verified code n (d+1)) :=
     fun _ _ child _ _ _ => ⟨child,child.preserves⟩
   have hf := (walk code.ports same site.left h
-    (fun op m => covered mem path op (List.mem_append_left _ m))).2
-  exact ⟨hf,(route code.ports same hf site.route (covered mem path op (by simp))).2 site.ran⟩
+    (fun op m => covered mem (code.results _ mem) path op (List.mem_append_left _ m))).2
+  exact ⟨hf,(route code.ports same hf site.route (covered mem (code.results _ mem) path op (by simp))).2 site.ran⟩
 
 theorem main_verified {p : Procedure} (pick : code.items.find? (·.name == "main") = some p) :
     Verified code 128 1 p (initial trace fuel limit grants) := by
@@ -98,14 +98,14 @@ theorem Verified.path (v : Verified code (n+1) d p s) :
     obtain ⟨last,ops,_,ys,_,eq,_,path,_,_,_,_,pair,_⟩ := body.1
     have ht : Sourced code.items last :=
       body.2.same (by rw [eq]) (by rw [eq]) (by rw [eq]) (by rw [eq])
-    exact ⟨last,ops,ys,path.asPrefix,pair,pre path.asPrefix,ht,.inl ⟨t,ran,eq,path⟩⟩
+    exact ⟨last,ops,ys,path.asPrefix,pair,pre.ready path.asPrefix,ht,.inl ⟨t,ran,eq,path⟩⟩
   | error err =>
     rw [ran] at body
     obtain ⟨last,ops,_,ys,_,path,_,_,pair,cut⟩ := body
     have same : Children code.items d (Verified code n (d+1)) (Verified code n (d+1)) :=
       fun _ _ child _ _ _ => ⟨child,child.preserves⟩
-    have ht := (walk code.ports same pair.walk start (covered mem path)).2
-    exact ⟨last,ops,ys,path,pair,pre path,ht,.inr ⟨err,ran,cut⟩⟩
+    have ht := (walk code.ports same pair.walk start (covered mem (code.results _ mem) path)).2
+    exact ⟨last,ops,ys,path,pair,pre.ready path,ht,.inr ⟨err,ran,cut⟩⟩
 
 /-- 任意实际完成的动态应用，包括部分应用，取到的名字有构造指令见证。
     即使执行的目标恰名为 main，也不能靠入口名特例冒充闭包来源。 -/

@@ -1,8 +1,8 @@
-import Accord.IR.Instructions
+import Accord.IR.ExitPorts
 
-/-! 按直接调用涉及的资源名字核对端口。指令树只需静态扫描，循环无需展开。
-    入口处已装入的形参与只影响投影的 port 指令形成差额。在调用实际用到某个
-    名字时，该名字的差额必须为零。充分性证明见 Accord.Proof.PortScan。 -/
+/-! 在每个实际资源动作前核对端口差额。形参在帧内已经存在，
+    port 只改变投影，不能单凭它构造可以读取的物理对象。
+    循环无需展开，充分性证明见 Accord.Proof.PortScan。 -/
 namespace Accord
 open SHITalgebra
 
@@ -33,9 +33,15 @@ end NameBalance
 namespace PortScan
 open NameBalance
 
+def operands : Owner.Instr → List Nat
+  | .move i j => [i,j]
+  | .read i | .write i _ | .free i | .create i .. => [i]
+
+-- 包括默认堆的名字 0。投影提示中的槽号不是名字，移动需核对两端。
 def mentioned : Op → List Nat
   | op@(.invoke ..) => (op.effects.filterMap requiresName).map Prod.fst
-  | _ => []
+  | .port .. => []
+  | op => op.effects.flatMap operands
 
 def names : Code → List Nat
   | .block xs => xs.flatMap mentioned
@@ -45,7 +51,7 @@ def names : Code → List Nat
 
 def bump (i : Nat) (xs : List Op) := net i (xs.flatMap ports)
 
-/-- 检查从当前差额进入基本块，每个直接调用使用该名字时的差额是否为零。 -/
+/-- 检查从当前差额进入基本块，使用该名字的实际操作之前差额是否为零。 -/
 def block (i : Nat) (v : Int) : List Op → Bool
   | [] => true
   | op :: rest => (!((mentioned op).contains i) || v == 0) &&
@@ -91,8 +97,10 @@ def usesEmpty (ps : Array Procedure) (name : String) : Bool :=
     | .function n _ | .worker _ n => n != name
     | _ => true)
 
+-- 直接入口是否共享调用者的默认堆由参数和返回布局决定。
+-- 通过函数值进入同一过程时仍然单独核对空帧。
 def checkOne (ps : Array Procedure) (p : Procedure) : Bool :=
-  check (inputs p.modes false) p.code && check (inputs p.modes true) p.code &&
+  check (inputs p.modes (ExitPorts.crosses p)) p.code &&
     (check (fun _ => 0) p.code || !usesEmpty ps p.name)
 
 def audit (ps : Array Procedure) := ps.all (checkOne ps)

@@ -41,9 +41,15 @@
 
 ### 怎样核对端口前提
 
-[PortScan.ready](../../../Accord/Proof/PortScan.lean) 把任意长的执行前缀归结到有限的指令树。只枚举直接调用涉及的名字，按名字记录差额。分支只合并能继续执行的出口。循环测试须保留差额，回边和跳出循环也须与循环入口对齐。提前返回的路径不必加入后续语句。这给出充分条件，未通过核对时仍需分析具体路径。
+[PortScan.ready](../../../Accord/Proof/PortScan.lean) 把任意长的执行前缀归结到有限的指令树。在每个实际有整槽投影的操作前，核对它用到的名字。`Move` 同时核对源和目标，创建时用的槽号提示不当作名字。纯 `port` 可以暂时产生差额。分支只合并能继续执行的出口。循环测试须保留差额，回边和跳出循环也须与循环入口对齐。提前返回的路径不必加入后续语句。这给出充分条件，未通过核对时仍需分析具体路径。
 
-[PortScan.audit](../../../Accord/IR/PortScan.lean) 按形参权限检查每个过程，分别考虑有无默认堆端口。`input_counts` 从 `enter` 的实参装入结果推出这份初值，包含占位只出现一次的证明。`main` 以及 `function`、`worker` 指令显式提到的目标还按空帧核对。`prepare_invoke` 和 `prepare_apply` 将核对结果交给子过程证明。闭包情形所需的目标来源由下述证明给出。
+[PortScan.audit](../../../Accord/IR/PortScan.lean) 按形参权限和返回布局确定直接调用是否接收默认堆。`crosses_eq` 从实际调用与被调方的布局相容性证明入口一致，零号名字同样参加核对。`input_counts` 从 `enter` 的实参装入结果推出这份初值，包含占位只出现一次的证明。`main` 以及 `function`、`worker` 指令显式提到的目标还按空帧核对。`prepare_invoke` 和 `prepare_apply` 将核对结果交给子过程证明。闭包情形所需的目标来源由下述证明给出。
+
+[at_action 和 local_inputs](../../../Accord/Proof/OpInputs.lean) 对尚未执行的下一步也成立。只要实际前缀已经走完，投影就能给出该步各名字的占用要求。同一步内有多个动作时，按已经发生的动作修正重数。[反例](../../../Tests/FrameSound.lean)在投影中成对登记和撤销名字，却在中间读取从未分配的对象。出口能平衡，指令前的端口核对仍会拒绝。
+
+[Memory.progress](../../../Accord/Proof/MemoryReady.lean) 从实际前缀推出整槽创建、读写、移动、释放、占位、动态分配和复制在各自条件下成功。动态分配总能选出空槽。移动和撤销兼容占位，复制占位不花分配额度。读取或写入实际载荷还要排除占位。其余条件按操作包括栈顶标量、任务占用、固定槽空闲、分配额度及清理子树的步数。它们仍是前提。
+
+[失败链](../../../Accord/Proof/ActiveFault.lean)在本地操作上保留 `¬Memory.Ready f op`。这排除了占位指令本身失败。对上述其余操作，至少有一项具体条件未满足。对不在定理范围内的指令，`Ready` 为假，不作推论。
 
 [checkProcedures](../../../Accord/IR/Plan.lean) 在整组过程重排后核对端口，普通降级和增量复用共用此入口。成功返回的 `CheckedProcedures.ports` 保存证明，运行时擦除。[runSource_names 与 runSource_failed_names](../../../Accord/Proof/PortEntry.lean) 直接从 `checkProgram` 的成功结果取得主过程在成功路径和已执行失败前缀上的 `Ready`，无需调用者另交核对证明。缺少主入口时不能构造可执行程序。
 

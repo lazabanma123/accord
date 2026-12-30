@@ -1,4 +1,5 @@
 import Accord.Proof.PortScan
+import Accord.Proof.ReturnPaths
 import Accord.Proof.SourceSound
 
 /-! 从真正的形参入口和空帧入口取得端口核对前提。只对已核对的过程使用结论。
@@ -33,38 +34,67 @@ theorem input_counts (mix : MixedInputs a b args cross) (i : Nat) :
       · rename_i no
         simp [count,mark,no,h.1,List.count_eq_zero_of_not_mem h.2.1]
 
-def Prepared (p : Procedure) (s : Frame) :=
-  ∀ ⦃xs⦄, ExecutionPrefix p.code xs → NameBalance.Ready s {} xs
+def Prepared (p : Procedure) (s : Frame) : Prop :=
+  check (count s) p.code = true
 
-theorem direct (ok : audit ps) (mem : p ∈ ps)
-    (modes : args.map Prod.fst = p.modes) (mix : MixedInputs a b args cross) :
+theorem Prepared.ready (h : Prepared p s) (path : ExecutionPrefix p.code ops) :
+    NameBalance.Ready s {} ops :=
+  PortScan.ready h (fun _ => rfl) path
+
+theorem crosses_eq {layout : Option ReturnCheck.Fields} {q : Procedure} (modes : args.map Prod.fst = q.modes)
+    (ports : ResultPorts.compatible (ReturnCheck.view q).layout layout)
+    : ExitPorts.crosses q = Cross q args layout := by
+  have present : (ReturnCheck.first q.code).isSome = layout.isSome := by
+    change ResultPorts.compatible (ReturnCheck.first q.code) layout = true at ports
+    cases shape : ReturnCheck.first q.code <;> rw [shape] at ports <;>
+      cases layout <;> first | contradiction | rfl
+  rw [ExitPorts.crosses,←modes,present,List.any_map]
+  change (q.output.isSome || args.any (·.1.heap) || layout.isSome) = Cross q args layout
+  rw [Bool.or_comm,←Bool.or_assoc]
+  rfl
+
+theorem direct {layout : Option ReturnCheck.Fields} (ok : audit ps) (mem : p ∈ ps)
+    (modes : args.map Prod.fst = p.modes)
+    (ports : ResultPorts.compatible (ReturnCheck.view p).layout layout)
+    (mix : MixedInputs a b args (Cross p args layout)) :
     Prepared p (stamp b s!"Call {p.name}") := by
   have all := Array.all_eq_true_iff_forall_mem.mp ok p mem
   simp only [checkOne,Bool.and_eq_true] at all
-  have cert : check (inputs p.modes cross) p.code := by
-    cases cross
-    · exact all.1.1
-    · exact all.1.2
-  intro xs pre
-  exact ready cert (fun i => by rw [← modes]; exact input_counts mix i) pre
+  have cert := all.1
+  rw [crosses_eq modes ports] at cert
+  have eq : count (stamp b s!"Call {p.name}") = inputs p.modes (Cross p args layout) := by
+    funext i
+    rw [← modes]
+    exact input_counts mix i
+  unfold Prepared
+  rw [eq]
+  exact cert
 
 theorem from_empty (ok : audit ps) (mem : p ∈ ps) (used : usesEmpty ps p.name)
     (plain : s.env = Owner.empty ∧ s.vacant = []) : Prepared p s := by
   have all := Array.all_eq_true_iff_forall_mem.mp ok p mem
   simp only [checkOne,Bool.and_eq_true,used,Bool.not_true,Bool.or_false] at all
-  exact fun _ pre => empty all.2 plain.1 plain.2 pre
+  have eq : count s = fun _ => 0 := by
+    funext i
+    rw [count,plain.1,plain.2]
+    rfl
+  unfold Prepared
+  rw [eq]
+  exact all.2
 
 /-- 从真实的调用分解中增强子证明。包括尚未归还的子调用，
     无需先假设它返回成功。 -/
 theorem prepare_invoke {site target fields hints}
-    (ok : audit ps) (route : Route ps d sub a (.invoke site args target fields hints)) :
+    (ok : audit ps)
+    (checked : ReturnCheck.check (ps.map ReturnCheck.view) (.invoke site args target fields hints))
+    (route : Route ps d sub a (.invoke site args target fields hints)) :
     Route ps d (fun p s => sub p s ∧ Prepared p s) a (.invoke site args target fields hints) := by
   cases route with
   | basic => contradiction
   | refused e reject => exact .refused e reject
   | invoke pick room modes entered mix called proof handoff =>
     exact .invoke pick room modes entered mix called
-      ⟨proof,direct ok (Array.mem_of_find?_eq_some pick) modes mix⟩ handoff
+      ⟨proof,direct ok (Array.mem_of_find?_eq_some pick) modes (ReturnCheck.linked checked pick).2 mix⟩ handoff
 
 /-- 闭包没有资源形参帧。只对核对过空帧入口的目标给出额外结论。 -/
 theorem prepare_apply {site n} (ok : audit ps) (route : Route ps d sub a (.apply site n)) :
@@ -81,13 +111,13 @@ theorem Prepared.normal (pre : Prepared p s) (done : Normal ps d sub p s t) :
     ∃ last ops ys, t = {last with exit := t.exit} ∧ ExecutionPath p.code ops t.exit ∧
       Paired ps d sub s last ops ys ∧ NameBalance.Ready s {} ops := by
   obtain ⟨last,ops,_,ys,_,out,_,path,_,_,_,_,paired,_⟩ := done
-  exact ⟨last,ops,ys,out,path,paired,pre path.asPrefix⟩
+  exact ⟨last,ops,ys,out,path,paired,pre.ready path.asPrefix⟩
 
 theorem Prepared.aborted {err} (pre : Prepared p s) (failed : Aborted ps d sub p s err) :
     ∃ last ops ys, ExecutionPrefix p.code ops ∧ Paired ps d sub s last ops ys ∧
       Stop ps d sub s last p.code ops err ∧ NameBalance.Ready s {} ops := by
   obtain ⟨last,ops,_,ys,_,path,_,_,paired,stop⟩ := failed
-  exact ⟨last,ops,ys,path,paired,stop,pre path⟩
+  exact ⟨last,ops,ys,path,paired,stop,pre.ready path⟩
 
 theorem main_entry {trace fuel limit grants} (ok : audit ps)
     (pick : ps.find? (·.name == "main") = some p) :

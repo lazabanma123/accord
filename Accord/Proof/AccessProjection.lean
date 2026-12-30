@@ -81,7 +81,7 @@ theorem boundary (h : Verified code (n+1) d p root) (path : ExecutionPrefix p.co
       ∀ i, count f i = mark a.frame.env i + offset root {} pre i ∧
         (offset root {} pre i = 0 → Reflects f a i ∧
           ∀ u, a.frame.env i = some u → a.frame.table.live u ∧ Image a f u (identityAt f i)) := by
-  have ready := h.entry.1.prepared path
+  have ready := h.entry.1.prepared.ready path
   obtain ⟨mid,c,zs,left,right,_,replay,part,safe,counts,agree⟩ := run.names cut (ready.front cut)
   have permitted := path.allOps (allowed h.member)
   rw [cut] at permitted

@@ -1,4 +1,4 @@
-import Accord.Proof.AccessProjection
+import Accord.Proof.OpInputs
 
 /-! 对实际调用之前的执行前缀推理。即使最后的调用失败，投影仍能回放到
     这条指令。所有堆实参在入口都恰好有一份责任，独占位置没有物理别名。 -/
@@ -73,18 +73,11 @@ theorem prepare (h : Access.Verified code (n+1) d p root)
       Available f args ∧ (args.filterMap (site f)).Pairwise Compatible := by
   have seen := next.allOps (code.calls _ h.member) (.invoke t args target fields slots) (by simp)
   have allow := next.allOps (Access.allowed h.member)
-  have valid := (Access.walk Access.reuse before h.entry.2.1
-    (fun _ m => allow _ (List.mem_append_left _ m))).2.valid
   have auth := Access.permit (allow (.invoke t args target fields slots) (by simp))
-  have ready := h.entry.1.prepared next
-  obtain ⟨_,_,ran,_⟩ := next.safe (code.projected _ h.member)
-  rw [List.flatMap_append,List.flatMap_singleton] at ran
-  obtain ⟨a,_,_,first,invoke,_⟩ := Replay.cut ran
-  have counts := occupancy before
-    (fun x mem => CheckedProcedures.handoff_prefix h.member next x (List.mem_append_left _ mem))
-    first (ready.front rfl)
+  obtain ⟨valid,_,_,_,invoke,counts⟩ := at_action h next before
   have live := available (f := f) invoke (fun i hit => by
-    rw [counts,ready pre t args target fields slots [] rfl i hit,Int.add_zero])
+    obtain ⟨act,mem,n,e⟩ := hit
+    exact counts i (List.mem_map.mpr ⟨(i,n),List.mem_filterMap.mpr ⟨act,mem,e⟩,rfl⟩))
   simp only [CallCheck.check] at seen
   split at seen
   · contradiction

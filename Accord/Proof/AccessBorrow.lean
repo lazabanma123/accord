@@ -165,7 +165,7 @@ theorem call {ops} (h : Verified code (n+1) d p root)
       (∀ i, touches op.effects i → Reflects f a i ∧ Reflects g b i) ∧
       ∀ x, (.shared,x) ∈ args → ∀ s, f.env x = some s →
         g.env x = some s ∧ SameCell f g s := by
-  obtain ⟨f,g,a,b,site,both⟩ := run.call_names cut (h.entry.1.prepared path)
+  obtain ⟨f,g,a,b,site,both⟩ := run.call_names cut (h.entry.1.prepared.ready path)
   rw [cut] at path
   obtain ⟨before,across,after⟩ := at_site h path site
   exact ⟨f,g,a,b,site,before,across,after,both,
@@ -216,7 +216,7 @@ theorem interrupted {err} (h : Verified code (n+1) d p root)
         (executeCode code.items (d+1) q.code start = .error err ∨
           ∃ done, executeCode code.items (d+1) q.code start = .ok done ∧
             back q caller args target outputs done = .error err)) := by
-  have ready := h.entry.1.prepared next
+  have ready := h.entry.1.prepared.ready next
   obtain ⟨_,a,zs,_,_,_,replay,_,_,safe⟩ := run.split pre [] (List.append_nil _).symm
   have counts := occupancy run.walk run.ports replay (ready.front rfl)
   have agree : ∀ i, touches (Op.invoke t args target outputs slots).effects i → Reflects f a i := by

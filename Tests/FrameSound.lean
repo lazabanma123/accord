@@ -166,12 +166,51 @@ private def portRejected (ps : Array Procedure) : Bool :=
   ps.all (fun p => p.code.project.check && p.code.allOps Op.hintsFit && p.code.allOps (CallCheck.check ps)) &&
     match checkProcedures ps with
     | .ok _ => false
-    | .error msg => msg.contains "入口资源与调用端口不匹配"
+    | .error msg => msg.contains "实际资源操作与端口不匹配"
 
 #guard (checkProcedures #[child,readSix]).toOption.isSome
 #guard portRejected #[child,readSix,producer (.function "child" 0)]
 #guard portRejected #[child,readSix,producer (.worker default "child")]
 #guard portRejected #[{child with name := "main"},readSix]
+
+-- 只有投影做了创建和撤销，真实解释器没有分配对象。入口、出口净差额相同，
+-- 只看出口会漏掉中间的读取。正例仅将两个端口改为真实分配和释放。
+private def readDuring (actual : Bool) : Procedure :=
+  let build := if actual then [Op.push 42,.fresh 1 1 "x"] else [.port (.create 1 1 0)]
+  let close := if actual then Op.mem (.free 1) "x" else .port (.free 1)
+  {(default : Procedure) with
+    name := "main"
+    code := .seq (.block ([.push 0,.mem (.create 0 0 0) "heap"] ++ build ++
+      [.mem (.read 1) "x",.ret,close,.mem (.free 0) "heap"])) (.exit .returned)}
+
+#guard (checkProcedures #[readDuring true]).toOption.isSome &&
+  (interpret #[readDuring true] false 64 none []).toOption.map (·.value) == some 42
+#guard portRejected #[readDuring false] && ExitPorts.check (readDuring false) &&
+  match interpret #[readDuring false] false 64 none [] with
+  | .error msg => msg.contains "RESOURCE:"
+  | _ => false
+
+-- 默认堆来自真实的调用入口或本地创建。空帧不能仅凭端口取得它。
+private def replaceHeap : Procedure := {(default : Procedure) with
+  name := "main"
+  code := .seq (.block [.port (.create 0 0 0),.mem (.free 0) "heap",.push 0,
+    .mem (.create 0 0 0) "heap",.push 42,.ret,.port (.free 0)]) (.exit .returned)}
+
+#guard ExitPorts.check replaceHeap && portRejected #[replaceHeap]
+#guard PortScan.check (PortScan.inputs [] true) replaceHeap.code &&
+  !PortScan.check emptyStart replaceHeap.code
+
+-- 不仅查源名。投影里刚撤销了 6，物理帧仍保留它，不能再用作目标。
+#guard [Op.mem (.read 6) "x",.mem (.write 6 1) "x",.mem (.free 6) "x",
+  .mem (.move 6 2) "x",.duplicate 6 2 1 "x" "y",.seal 1 [(6,.ownedI32)],
+  .elements (.append 1 6 .ownedI32) default].all fun op =>
+    !PortScan.check emptyStart (.block [restoreName,op])
+#guard [Op.mem (.move 2 6) "x",.fresh 6 1 "x",.acquire 6 1 "x",.vacant 6 1,
+  .duplicate 2 6 1 "x" "y",.openCell 1 [(6,.ownedI32)] [2],
+  .elements (.take 1 6 .ownedI32 2) default].all fun op =>
+    !PortScan.check emptyStart (.block [suspendName,op])
+-- 槽号提示即便与暂时失配的名字相同，也不能被当作这个名字来核对。
+#guard PortScan.check emptyStart (.block [suspendName,.fresh 2 6 "x"])
 
 -- 入口名字能通过空帧检查，仍不足以证明有构造该闭包的指令。
 private def literals : Array Procedure := #[producer (.function "child" 0),

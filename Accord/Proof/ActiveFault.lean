@@ -1,6 +1,7 @@
 import Accord.Proof.ActiveSound
 import Accord.Proof.CallFault
 import Accord.Proof.ClosureEnter
+import Accord.Proof.MemoryReady
 
 /-! 从真实中断起逐层穿过直接调用和动态应用。两种入口都只从真实执行取得
     子帧。到达正常出口后，归还与清理都不会产生新的错误。 -/
@@ -78,7 +79,7 @@ end Progress
 inductive Chain (code : CheckedProcedures) (err : String) : Nat → Procedure → Frame → Prop where
   | test : (err = "内部错误：缺少操作数" ∨ err = "内部错误：需要标量") → Chain code err d p s
   | limit : err = "LIMIT: 超出解释步数" → Chain code err d p s
-  | localOp {p : Procedure} : ¬callOp op → Before code.items d p.code s op f →
+  | localOp {p : Procedure} : ¬callOp op → ¬Memory.Ready f op → Before code.items d p.code s op f →
       Access.Verified code (n+1) d p s →
       Paired code.items d (Access.Verified code n (d+1)) s f pre ys →
       ExecutionPrefix p.code (pre ++ [op]) → Route code.items d (Access.Verified code n (d+1)) f op →
@@ -126,7 +127,11 @@ theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
         cases head <;> simp [popCond,popInt,pop,ss] at test <;> cases test <;> exact .inr rfl
     · exact .limit limit
     by_cases full : callOp op
-    case neg => exact .localOp full site proof paired pre r bad
+    case neg =>
+      refine .localOp full ?_ site proof paired pre r bad
+      intro ready
+      obtain ⟨_,ok⟩ := Memory.progress proof pre paired.walk ready
+      rw [ok] at bad; contradiction
     cases op <;> try contradiction
     case function name count =>
       obtain ⟨_,ok⟩ := Closure.captured (ps := code.items) (d := d) (f := f)

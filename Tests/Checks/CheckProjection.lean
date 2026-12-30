@@ -92,7 +92,9 @@ private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO
         i != 0 && p.modes[i-1]?.any Passing.heap
       s := {s with resourceResults := s.resourceResults + 1
                    dependentResults := s.dependentResults + (if used then 1 else 0)}
-    unless (PortScan.names p.code).isEmpty do s := {s with callsWithNames := s.callsWithNames + 1}
+    unless p.code.allOps (fun
+      | op@(.invoke ..) => (PortScan.mentioned op).isEmpty
+      | _ => true) do s := {s with callsWithNames := s.callsWithNames + 1}
     if PortScan.usesEmpty ps p.name then s := {s with emptyEntries := s.emptyEntries + 1}
     unless p.code.allOps (fun op => (mapping op).2 == !op.effects.isEmpty) do
       throw (IO.userError s!"{file}/{p.name}: unexpected instruction mapping")
