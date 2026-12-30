@@ -127,6 +127,7 @@ theorem Entered.replay (entered : Entered program trace fuel limit d p root)
 /-- 到达指令即可取得的资源结论，既不要求当前指令成功，也不要求整个过程完成。 -/
 structure AtStep (code : CheckedProcedures) (d : Nat) (p : Procedure)
     (root : Frame) (op : Op) (f : Frame) : Prop where
+  arguments : Origin.Sourced code.items f ∧ CallStack.need op ≤ f.stack.length
   permission : Lower.respects p.modes [] op
   exactPorts : op.exactHandoff
   pre : Preconditions code.items f op
@@ -143,7 +144,7 @@ theorem Entered.at_step (entered : Entered program trace fuel limit d p root)
     AtStep program.code d p root op f := by
   have h := entered.checked
   obtain ⟨_,next,walk,_,permit,_⟩ := Before.verified_site h.verified here
-  exact ⟨permit,Before.handoff h.verified h.depth here,entered.preconditions here,
+  exact ⟨Before.arguments h.verified here,permit,Before.handoff h.verified h.depth here,entered.preconditions here,
     entered.replay here,fun kind => ⟨entered.whole_progress here kind,entered.whole_failure here kind⟩,
     fun kind => ⟨AggregateSafety.physical_inputs h.verified next walk kind,
       AggregateSafety.ready_iff h.verified next walk kind,

@@ -5,6 +5,16 @@ open Accord
 #print axioms Run.Safety.runSource_sound
 #print axioms Run.Safety.soundness
 #print axioms Run.Safety.Entered.frame_safe
+#print axioms Run.Walk.arguments
+#print axioms Run.Before.arguments
+#print axioms Run.Safety.History.trace
+#print axioms Run.Safety.History.failure
+#print axioms Run.Safety.Entered.observed
+#print axioms Run.Safety.Entered.position
+#print axioms Run.Safety.Entered.matched
+#print axioms Run.Safety.Entered.direct_call
+#print axioms Run.Safety.Entered.application
+#print axioms Run.Safety.Entered.calls
 #print axioms Run.Safety.Entered.checked
 #print axioms Run.Safety.Entered.preconditions
 #print axioms Run.Safety.Entered.at_step

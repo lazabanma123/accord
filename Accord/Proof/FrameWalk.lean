@@ -176,6 +176,48 @@ private theorem visit_size {n k} (next : Route.Children ps d sub) (h : Tracked r
     obtain ⟨_,_,_,_,rfl⟩ := Entry.loop_sizes pass
     exact Nat.zero_le _
 
+/-- 调用点弹出的所有普通实参已经在栈中，也包括闭包应用的目标。
+    条件仅约束调用和捕获，不对普通表达式的值种类作推断。 -/
+theorem arguments {n k op} (next : Route.Children ps d sub) (h : Tracked root f)
+    (here : Before ps d code f op g)
+    (level : n ≤ f.stack.length) (pass : CallStack.scan n code = some k) :
+    CallStack.need op ≤ g.stack.length := by
+  induction here generalizing n k with
+  | clock t _ ih => exact ih (h.clock t) (by rw [Entry.tick_size t]; exact level) pass
+  | block eq run t =>
+    rw [eq,CallStack.scan] at pass
+    obtain ⟨_,_,enough,last⟩ := Entry.block_size next h run level pass
+    rw [CallStack.block] at last
+    split at last
+    · rw [Entry.tick_size t]
+      exact Nat.le_trans (by assumption) enough
+    contradiction
+  | first _ ih => exact ih h level (Entry.seq_sizes pass).choose_spec.1
+  | next hit _ ih =>
+    obtain ⟨_,left,right⟩ := Entry.seq_sizes pass
+    obtain ⟨_,t,actual⟩ := hit
+    have start := h.clock t
+    have mid := (visit next start actual).last
+    exact ih mid (visit_size next start actual (by rw [Entry.tick_size t]; exact level) left rfl) right
+  | branch b _ ih =>
+    obtain ⟨_,_,a,b',_⟩ := Entry.branch_sizes pass
+    split at ih
+    · exact ih (h.test b) (Entry.pop_size b level) a
+    · exact ih (h.test b) (Entry.pop_size b level) b'
+  | test t _ ih =>
+    obtain ⟨_,_,test,_,_⟩ := Entry.loop_sizes pass
+    exact ih (h.clock t) (Nat.zero_le _) test
+  | body cond _ ih =>
+    obtain ⟨_,_,test,body,_⟩ := Entry.loop_sizes pass
+    exact ih (condition next h cond).last (Entry.condition_size next h cond test) body
+  | again cond body _ _ ih =>
+    obtain ⟨_,_,test,b,_⟩ := Entry.loop_sizes pass
+    have mid := (trace next (condition next h cond).last body).last
+    exact ih mid (Nat.zero_le _) (by
+      rw [CallStack.scan]
+      simp only [bind,Option.bind_eq_some_iff]
+      exact ⟨_,test,_,b,rfl⟩ : CallStack.scan 0 _ = some 0)
+
 private theorem cut {n k} (next : Route.Children ps d sub) (h : Tracked root f)
     (fail : Drive.BlockFailure tick (step ps d) ops f xs e)
     (level : n ≤ f.stack.length) (pass : CallStack.block n ops = some k) :

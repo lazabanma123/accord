@@ -62,8 +62,9 @@ private theorem children : Route.Children code.items d (Sound code (128-d) (d+1)
   rw [show 129-(d+1) = 128-d by omega] at h
   exact h
 
-theorem verified_site (v : Access.Verified code (n+1) d p root)
+private theorem detailed (v : Access.Verified code (n+1) d p root)
     (here : Before code.items d p.code root op f) :
+    Origin.Sourced code.items f ∧ CallStack.need op ≤ f.stack.length ∧
     ∃ pre, ExecutionPrefix p.code (pre ++ [op]) ∧
       Walk code.items d (Access.Verified code (128-d) (d+1)) root root pre f ∧
       Route code.items d (Access.Verified code (128-d) (d+1)) f op ∧
@@ -86,7 +87,22 @@ theorem verified_site (v : Access.Verified code (n+1) d p root)
   have r' := (Origin.route code.ports oc hf r (cover op (by simp))).1
   have permitted := allow op (by simp)
   obtain ⟨atOp,kept⟩ := Access.route ac w.last k.valid r' permitted
-  exact ⟨_,path,w'',atOp,permitted,kept⟩
+  obtain ⟨_,scan⟩ := Option.isSome_iff_exists.mp (code.stack p member)
+  have enough := Walk.arguments (children (code := code)) start here (Nat.zero_le _) scan
+  exact ⟨hf,enough,_,path,w'',atOp,permitted,kept⟩
+
+theorem arguments (v : Access.Verified code (n+1) d p root)
+    (here : Before code.items d p.code root op f) :
+    Origin.Sourced code.items f ∧ CallStack.need op ≤ f.stack.length :=
+  ⟨(detailed v here).1,(detailed v here).2.1⟩
+
+theorem verified_site (v : Access.Verified code (n+1) d p root)
+    (here : Before code.items d p.code root op f) :
+    ∃ pre, ExecutionPrefix p.code (pre ++ [op]) ∧
+      Walk code.items d (Access.Verified code (128-d) (d+1)) root root pre f ∧
+      Route code.items d (Access.Verified code (128-d) (d+1)) f op ∧
+      Lower.respects p.modes [] op ∧ Access.Preserves p.modes f (step code.items d f op) :=
+  (detailed v here).2.2
 
 theorem tracked (v : Access.Verified code (n+1) d p root)
     (here : Before code.items d p.code root op f) : Tracked root f := by

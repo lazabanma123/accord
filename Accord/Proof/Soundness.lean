@@ -1,4 +1,5 @@
-import Accord.Proof.SafetyFailure
+import Accord.Proof.SafetyPath
+import Accord.Proof.SafetyCalls
 
 /-! L1 资源可靠性。入口是经过整表复核的 Executable，语义为有限预算下的
     参考解释器。对每一个到达的调用帧同时覆盖正常出口与失败前缀。 -/
@@ -11,9 +12,12 @@ variable {program : Executable} {trace : Bool} {fuel : Nat} {limit : Option Nat}
 structure FrameSafe (program : Executable) (trace : Bool) (fuel : Nat) (limit : Option Nat)
     (d : Nat) (p : Procedure) (root : Frame) : Prop where
   checked : FrameOK program.code d p root
+  observed : Observed program.code d p root (executeCode program.code.items d p.code root)
   path : Access.Path program.code d (Access.Verified program.code (128-d) (d+1)) p root
   atStep : ∀ ⦃op f⦄, Before program.code.items d p.code root op f →
     AtStep program.code d p root op f
+  calls : ∀ ⦃op f⦄, Before program.code.items d p.code root op f →
+    Calls program trace fuel limit d f op
   closed : ∀ g, executeCode program.code.items d p.code root = .ok g →
     Normal program.code.items d (Sound program.code (128-d) (d+1)) p root g ∧
     Acceptance.Certified program.code.items d p root g
@@ -30,7 +34,8 @@ theorem Entered.frame_safe (entered : Entered program trace fuel limit d p root)
     rw [Origin.Verified] at orig
     exact orig.2.1
   have tree := (procedure_sound (code := program.code) h.verified.member start h.depth).1
-  refine ⟨h,h.verified.path,fun _ _ => entered.at_step,?_,?_⟩
+  refine ⟨h,entered.observed,h.verified.path,fun _ _ => entered.at_step,
+    fun _ _ => entered.calls,?_,?_⟩
   · exact fun _ ran => ⟨tree.ok ran h.depth,executeCode_safe (code := program.code) h.verified.member ran⟩
   intro err failed
   have chain := entered.chain failed
