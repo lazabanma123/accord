@@ -122,6 +122,9 @@ def main : IO Unit := do
   let bad ← IO.ofExcept (checkProcedures (variant (.pack 0)))
   unless OperandSafety.Calls.check good.items && !OperandSafety.Calls.check bad.items do
     throw (IO.userError "栈高相同的空记录与标量没有区分")
+  let _ ← IO.ofExcept (ResourceCheck.certify good.items)
+  let .error msg := ResourceCheck.certify bad.items | throw (IO.userError "记录通过整表复核")
+  unless msg.startsWith "RESOURCE_INPUT: main" do throw (IO.userError msg)
   let result ← IO.ofExcept (interpret good.items)
   unless result.value == 42 do throw (IO.userError "标量样本结果错误")
   let .error why := interpret bad.items | throw (IO.userError "记录载荷未触发解释器中断")

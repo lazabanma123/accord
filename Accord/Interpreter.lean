@@ -1,4 +1,5 @@
 import Accord.Frontend.Stage
+import Accord.IR.ResourceCheck
 import Accord.Interpreter.ScopedRelease
 import Accord.Backend.C11
 
@@ -12,6 +13,7 @@ structure Executable where
   grants : List String
   authorized : Boundary.authorize code.items grants = .ok ()
   entry : ExitPorts.Main code.items
+  safety : ResourceCheck.Certified code.items
 
 private def authorizeProgram (m : Module) (code : CheckedProcedures) (grants : List String) :
     Check {p : Executable // p.grants = grants} := do
@@ -19,7 +21,8 @@ private def authorizeProgram (m : Module) (code : CheckedProcedures) (grants : L
   | .error msg => throw msg
   | .ok () =>
     let ⟨entry⟩ ← ExitPorts.main code.items
-    return ⟨⟨m,code,grants,ok,entry⟩,rfl⟩
+    let ⟨safety⟩ ← ResourceCheck.certify code.items
+    return ⟨⟨m,code,grants,ok,entry,safety⟩,rfl⟩
 
 def checkProgram (src : SourceText) (target : IntTarget := {}) (limits : Stage.Limits := {})
     (grants : List String := []) : Check Executable := do
@@ -27,18 +30,25 @@ def checkProgram (src : SourceText) (target : IntTarget := {}) (limits : Stage.L
   let (code,_) ← compileChecked m
   return (← authorizeProgram m code grants).val
 
--- 查看和构建共用同一次静态检查。只有通过 authorizeProgram 才能得到 Executable。
-def analyzeProgramCached (src : SourceText) (limits : Stage.Limits)
+private def prepareProgramCached (src : SourceText) (limits : Stage.Limits)
     (parts : Stage.Cache) (previous : LowerCache) :
     Check (Module × CheckedProcedures × Stage.Cache × LowerCache × Nat × Nat × Nat) := do
   let (m,parts,files) ← Stage.prepareCached src limits parts
   let (code,_,next,reused,lowered) ← compileCached m true previous
   return (m,code,parts,next,files,reused,lowered)
 
+-- 查看同样复核最终过程，不要求运行授权，也不构造 Executable。
+def analyzeProgramCached (src : SourceText) (limits : Stage.Limits)
+    (parts : Stage.Cache) (previous : LowerCache) :
+    Check (Module × CheckedProcedures × Stage.Cache × LowerCache × Nat × Nat × Nat) := do
+  let result ← prepareProgramCached src limits parts previous
+  let _ ← ResourceCheck.certify result.2.1.items
+  return result
+
 def checkProgramCached (src : SourceText) (limits : Stage.Limits) (grants : List String)
     (parts : Stage.Cache) (previous : LowerCache) :
     Check (Executable × Stage.Cache × LowerCache × Nat × Nat × Nat) := do
-  let (m,code,parts,next,files,reused,lowered) ← analyzeProgramCached src limits parts previous
+  let (m,code,parts,next,files,reused,lowered) ← prepareProgramCached src limits parts previous
   return ((← authorizeProgram m code grants).val,parts,next,files,reused,lowered)
 
 def Executable.run (program : Executable) (traceEvents := false) (fuel := 1000000)

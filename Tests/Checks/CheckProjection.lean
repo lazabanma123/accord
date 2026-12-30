@@ -2,6 +2,7 @@ import Accord.Interpreter
 import Accord.Source
 import Accord.IR.ActiveCalls
 import Accord.Proof.PortEntry
+import Accord.Proof.Soundness
 import Tests.RuntimeChecks
 
 /-! 对最终 Procedure 复查资源投影。按程序统计，同名的库过程在不同程序中分别计入。
@@ -253,7 +254,25 @@ private def spoiled (ps : Array Procedure) (damage : Damage) :=
     | "use",[x] => {p with code := overwrite damage x p.code}
     | _,_ => p
 
+-- 投影闭合、出入栈平衡，也不能把占位当作活槽读写。
+private def inactive (w : Bool) : Array Procedure :=
+  let change : List Op := if w then [.push 9,.mem (.write 1 0) "a"] else [.mem (.read 1) "a",.drop]
+  let ops : List Op := [.push 0,.mem (.create 0 0 0) "heap",.vacant 1 1] ++ change ++
+       [.mem (.free 1) "a",.mem (.free 0) "heap",.push 42,.ret]
+  #[⟨"main",0,[],[],none,.seq (.block ops) (.exit .returned),#[],[],{}⟩]
+
+private def inactiveSamples : IO Unit := do
+  for write in [false,true] do
+    let ps := inactive write
+    let _ ← IO.ofExcept (checkProcedures ps)
+    let .error msg := ResourceCheck.certify ps | throw (IO.userError "inactive name passed")
+    unless msg.startsWith "RESOURCE_INACTIVE: main" && msg.contains "[1]" do
+      throw (IO.userError msg)
+    let .error err := interpret ps | throw (IO.userError "inactive name read or written")
+    unless err.startsWith "RESOURCE:" do throw (IO.userError err)
+
 private def activeSamples : IO Unit := do
+  inactiveSamples
   for file in ["active-nested","active-reversed","active-control"] do
     let src ← SourceText.load s!"Tests/fixtures/{file}.ac"
     let ps ← IO.ofExcept (checkSource src)
@@ -268,10 +287,12 @@ private def activeSamples : IO Unit := do
       let bad := spoiled ps damage
       unless (checkProcedures bad).toOption.isSome && !Active.check bad do
         throw (IO.userError s!"{file}/{repr damage}: overwritten tag trusted or earlier checks changed")
+      let .error msg := ResourceCheck.certify bad | throw (IO.userError "forged tag passed")
+      unless msg.startsWith "RESOURCE_RETURN:" do throw (IO.userError msg)
       let .error err := interpret bad true 1000000 none []
         | throw (IO.userError s!"{file}/{repr damage}: missing inactive owner error")
       unless err.contains "被调者遗留非活跃位置" do throw (IO.userError err)
-  IO.println "Active: nested, reversed and loop cases returned 42, four changed tags rejected"
+  IO.println "Active: nested, reversed and loop cases returned 42, four changed tags and two inactive accesses rejected"
 
 private def argumentSamples : IO Unit := do
   for (file,name) in [("active-argument","recover"),("active-exit","plain")] do

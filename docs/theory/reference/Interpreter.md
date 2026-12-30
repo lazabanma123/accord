@@ -1,16 +1,25 @@
 # 解释器的跨帧资源证明
 
-主帧清空见 [SourceSound.lean](../../../Accord/Proof/SourceSound.lean)，调用树的来源与端口见 [OriginSound.lean](../../../Accord/Proof/OriginSound.lean)。这里讨论 L1 参考解释器。它对通过检查的同一份 `Procedure.code` 求值，E 对同一条实际路径的 `Op.effects` 做整槽回放。
+[Run.Safety.runSource_sound](../../../Accord/Proof/Soundness.lean)把真实检查入口与 L1 参考解释器连在一起。对任意源码、目标、编译限额和授权，只要 `checkProgram` 成功交出 `program`，任取跟踪开关、步数和分配限额，`runSource` 就等于同一程序的 `run`，而且 `Soundness program trace fuel limit` 成立。无需先假设程序能运行到终点。普通编译与缓存编译得到的 `Executable` 都可直接使用 `Run.Safety.soundness`。
+
+[整表复核](../../../Accord/IR/ResourceCheck.lean)在构造可执行程序时完成。静态分析入口也执行同样的复核。E 的整槽回放使用同一份 `Procedure.code` 上实际路径的 `Op.effects`。单独通过 E 或 `checkProcedures` 只提供部分前提。
 
 | 实际结果 | 可以推出 |
 | --- | --- |
 | `runSource ... = .ok out` | `Acceptance.runSource_sound` 给出已授权程序、执行过的主过程及其子调用、结果整数和事件。堆配额恢复，主帧所有编号的名字与物理槽为空，容器表、等待义务、未激活列和值栈均已清空。 |
 | `runSource ... = .error err` | `Acceptance.runSource_failure` 区分检查拒绝、执行中断和主过程结束后的出口拒绝。已经进入执行的路径仍有证明。 |
 
+## 从入口取出结论
+
+1. `start` 给出实际选中的主过程及初始帧。[Entered](../../../Accord/Proof/SafetyEntry.lean)沿直接调用和完整闭包应用递归进入子帧，使用同一组实参及操作数。部分应用只生成函数值。
+2. `frames` 为每个这样的帧给出 `FrameSafe`。它记录入口条件、实际路径、终止或中断时的资源证明。用 `atStep` 可在指令执行前取得[权限、占位、操作数、任务与回放证据](../../../Accord/Proof/SafetyStep.lean)。成功时的后置条件使用同一段回放。
+3. `finished` 在主过程主体完成时给出空资源表和可取得的返回值。它比只检查 `run` 成功时更早。`success` 还给出整数结果、实际事件和预算恢复。
+4. `failure` 区分执行中断与最后的出口检查。[中断归因](../../../Accord/Proof/SafetyFailure.lean)沿直接调用和闭包应用追到实际失败帧。整槽操作只能因为预算条件不满足而停止。容器移交保留动态的布局、值、容量和下标条件。
+
 ## 沿一次执行读证明
 
 1. [procedure_sound](../../../Accord/Proof/ProcedureSound.lean) 按剩余调用深度归纳。每个真正进入的过程都属于同一组受检过程。主过程深度为 1，第 128 层仍有本帧证明。
-2. [Walk](../../../Accord/Proof/FrameWalk.lean) 展开顺序、选臂、循环、跳转以及测试中的扣费。每个指令边界都可以将路径切为前后两段，两段在同一个实际帧相接。失败的指令另记在 `Stop`。被调过程已执行、归还失败时，父帧的完成前缀不包含这次调用。
+2. [Walk](../../../Accord/Proof/FrameWalk.lean) 展开顺序、选臂、循环、跳转以及测试中的扣费。每个指令边界都可以将路径切为前后两段，两段在同一个实际帧相接。失败的指令另记在 `Stop`。子调用中断时，父帧的完成前缀不包含这次调用。
 3. `Paired.split` 在同一位置截断资源回放。一个计算指令可能对应零条或多条资源动作。前缀有 `Owner.SafeRun`，正常过程另有 `Owner.ClosedRun`。回放允许重新选择创建槽，擦去槽号提示后仍保留名字和动作次序。
 4. [Route](../../../Accord/Proof/CallRoute.lean) 对直接调用和闭包应用分情况。真正进入子调用时，对任意替换的子执行函数，整步都等价于用它执行选中的过程和实际参数帧，再执行同一条返回路径。调用前的拒绝与仅保存部分应用都不依赖该函数。
 5. [Tracked](../../../Accord/Proof/FrameState.lean) 记录实际帧的扫描范围与腾空历史。由[内存](../../../Accord/Proof/FrameMemory.lean)、[容器](../../../Accord/Proof/FrameStorage.lean)、[其余指令](../../../Accord/Proof/FrameStep.lean)和[跨帧返回](../../../Accord/Proof/FrameReturn.lean)共同保持。入口从空帧开始，证明不需要用户另给栈宽。
@@ -47,11 +56,11 @@
 
 [at_action 和 local_inputs](../../../Accord/Proof/OpInputs.lean) 对尚未执行的下一步也成立。只要实际前缀已经走完，投影就能给出该步各名字的占用要求。同一步内有多个动作时，按已经发生的动作修正重数。[反例](../../../Tests/FrameSound.lean)在投影中成对登记和撤销名字，却在中间读取从未分配的对象。出口能平衡，指令前的端口核对仍会拒绝。
 
-[Memory.progress](../../../Accord/Proof/MemoryReady.lean) 从实际前缀推出整槽创建、读写、移动、释放、占位、动态分配和复制在各自条件下成功。动态分配总能选出空槽。移动和撤销兼容占位，复制占位不花分配额度。读取或写入实际载荷还要排除占位。其余条件按操作包括栈顶标量、任务占用、固定槽空闲、分配额度及清理子树的步数。它们仍是前提。
+[Memory.progress](../../../Accord/Proof/MemoryReady.lean) 从实际前缀推出整槽创建、读写、移动、释放、占位、动态分配和复制在各自条件下成功。动态分配总能选出空槽。移动和撤销兼容占位，复制占位不花分配额度。读取或写入实际载荷还要排除占位。其余条件按操作包括栈顶标量、任务占用、固定槽空闲、分配额度及清理子树的步数。这些是局部定理的前提。下表先列出原始条件，再说明整表复核怎样排除其中的静态障碍。
 
 [Memory.succeeds_iff 与 fails_iff](../../../Accord/Proof/MemoryExact.lean)也证明了反向。在通过检查并实际到达的指令前，`Memory.Whole` 范围内的原语执行成功当且仅当 `Ready` 成立。这一步中断当且仅当至少一项必要条件不成立。结论针对执行指令本身，不含进入指令前的步数扣减。
 
-| 指令 | 仍会阻止这一步的条件 |
+| 指令 | 单独使用 `Memory.fails_iff` 时的失败条件 |
 | --- | --- |
 | `vacant` | 无 |
 | 读取 | 名字对应占位 |
@@ -62,7 +71,7 @@
 | 固定槽创建 | 除上述创建条件外，还要排除指定槽被占用 |
 | 复制 | 复制活对象到非根位置时额度不足。复制占位不消耗额度 |
 
-[slot_failure_iff 和失败链](../../../Accord/Proof/ActiveFault.lean)在额外通过 `Active.check` 时，把上述失败条件接到各帧。若整槽读写遇到占位，对应名字必在当前过程的清单内。多项同时成立时没有断定首先报告哪一项。其他指令不受此表约束。
+[Entered.whole_progress 与 whole_failure](../../../Accord/Proof/SafetyStep.lean)消去表中的占位、任务占用、标量和固定槽前提。对于到达指令并扣过步数的受检调用帧，读取、写入、移动与登记占位必定成功。创建、申请及复制活对象仍受分配限额约束，释放仍需有足够步数清理子树。只有这两类额度出现在 `Budget` 中。
 
 程序按自己的类型返回 `Err(e)` 或 `Ok(None)` 仍是一次正常返回。此处的中断是解释器执行该指令返回 `.error`。两者在[嵌套结果样例](../../../Tests/fixtures/active-nested.ac)中分别由正常程序和篡改标签的对照覆盖。
 
@@ -123,7 +132,7 @@
 
 [实参栈下界](../../../Accord/IR/CallStack.lean)为构造操作保留捕获值，为应用保留新实参和函数值。[captured 和 refused](../../../Accord/Proof/ClosureEnter.lean)排除捕获缺值、找不到目标和装入失败。实参数量不足时保存部分应用，达到约定数量才执行子过程。手写 IR 仍可能传入非函数或过多参数，调用深度也可能耗尽。这三类入口拒绝分别保留操作数或实际目标的证据。
 
-已经进入子过程后，[completed](../../../Accord/Proof/ClosureReturn.lean)从真实参数帧、过程主体执行成功及已有资源证明推出 `EmptyStore` 和 `finish` 成功。这个结论不需要额外的实参复核。若子过程执行失败，[chain](../../../Accord/Proof/ActiveFault.lean)在实参复核通过时沿混合调用链追到同一个错误，没有要求失败的子帧先完成清理。
+已经进入子过程后，[completed](../../../Accord/Proof/ClosureReturn.lean)从真实参数帧、过程主体执行成功及已有资源证明推出 `EmptyStore` 和 `finish` 成功。这个结论不需要额外的实参复核。若子过程执行失败，[chain](../../../Accord/Proof/ActiveFault.lean)沿混合调用链追到同一个错误，没有要求失败的子帧先完成清理。
 
 [部分应用示例](../../../Tests/fixtures/apply-frame.ac)先绑定 84，再传入除数。配额为 1 时，正常路径只分配并释放一个对象，结果是 42。将除数改成 0，错误为函数体内的 `DIV_ZERO`。
 
@@ -187,7 +196,7 @@
 
 `Active.validate` 独立复核每个过程。传入的空列及相关实参事实必须有对应的入口行，单个资源结果必须有活跃性证据，所有返回情况都要被表覆盖。候选搜索有步数限制，达到上限仍要通过复核。[delivered 和 before](../../../Accord/Proof/ActiveSound.lean)用实际的执行深度归纳，分别验证子过程已完成时的返回行和调用点之前的状态，无须假设递归必然终止。
 
-[direct_return 和 runSource_chain](../../../Accord/Proof/ActiveFault.lean)把这一复核用于真实调用。当 `checkProgram` 成功且同一份过程表通过 `Active.check` 时，深度预算内的直接调用能进入，子过程主体完成后也能交回结果。若源码执行中断，沿直接调用和闭包应用可追到预算、条件、闭包的值种类或参数个数、非调用指令，或主过程完成后的结果种类及分配限额检查。
+[direct_return 和 runSource_chain](../../../Accord/Proof/ActiveFault.lean)把这一复核用于真实调用。当 `checkProgram` 成功时，深度预算内的直接调用能进入，子过程主体完成后也能交回结果。若源码执行中断，沿直接调用和闭包应用可追到预算、条件、闭包的值种类或参数个数、非调用指令，或主过程完成后的结果种类及分配限额检查。
 
 [带标签的实参](../../../Tests/fixtures/active-argument.ac)把 `Option(Owned(i32))` 夹在两个普通整数中，分别传入 `None` 和 `Some(x)`。[实参规则](../../../Accord/IR/ActiveArgs.lean)只记录连续压入的整数或变量。普通值按弹栈后恢复的顺序定位，资源列不占值栈，标量写回从调用者的变量表取得。[stack_order 和 enter_values](../../../Accord/Proof/ActiveScalars.lean)从实际 `popArgs`、`enter` 证明每条已记录事实成立。入口按行把这些事实与空列保存在一起。没有空列的调用共用一条不带整数条件的行。
 
@@ -215,7 +224,7 @@
 
 [read_progress 和 write_progress](../../../Accord/Proof/ActiveFault.lean)把这个结论与端口核对合用。在已复核、可达的调用帧内，若名字未列入清单，整槽读取必定成功。写入还需要栈顶是标量，且任务未占用该槽。上述结论不覆盖容器字段或元素访问。
 
-`Active.check` 在证明和回归中单独运行，普通编译没有增加这一前提。连续接收复合返回值时，保留未被写回的标签，将旧行与新行配对。配对超过 1024 项时合并旧行的全部可能空列，丢弃旧标签。这个上限只影响分析精度。循环覆盖标签或无法识别值栈运算时也可能丢失行之间的关系。复核失败只说明缺少这项保证。
+可执行程序要求 `Active.check` 通过且每个过程的清单为空。实参或返回行无法验证时报 `RESOURCE_RETURN`，仍有未决整槽读写时报 `RESOURCE_INACTIVE`。整槽输入和任务复核分别报 `RESOURCE_INPUT`、`RESOURCE_TASK`。连续接收复合返回值时，保留未被写回的标签，将旧行与新行配对。配对超过 1024 项时合并旧行的全部可能空列，丢弃旧标签。这个上限只影响分析精度。循环覆盖标签或无法识别值栈运算时也可能丢失行之间的关系。复核失败只说明缺少这项保证。
 
 [Before.verified_site](../../../Accord/Proof/BeforeWalk.lean)从实际到达的位置恢复执行前缀、调用路线和权限。分析只使用这些位置上的结论。分支汇合时分别保留两侧的整数事实和返回行。若自动清理没有写回整数也不会新增占位，它会保留已经由 `gather` 确定的列。这个结论需要子调用遵守返回约定。
 

@@ -23,7 +23,8 @@ private def inject (damage : Damage) : Op → List Op
     | .release | .discard =>
       let i := if damage == .discard then h else x
       let hint := if damage == .discard then slots.headD h else x
-      [op,.mem (.free i) label,.push 40,.mem (.create i hint 0) label]
+      -- 重建时令解释器选择空槽，让反例只破坏任务义务。
+      [op,.mem (.free i) label,.push 40,.fresh i hint label]
   | op => [op]
 
 private def change (damage : Damage) : Code → Code
@@ -47,6 +48,10 @@ private def premature (x : Nat) : Code → Code
   | .seq a b => .seq (premature x a) (premature x b)
   | c => c
 
+private def rejected (ps : Array Procedure) : IO Unit := do
+  let .error msg := ResourceCheck.certify ps | throw (IO.userError "任务冲突通过整表复核")
+  unless msg.startsWith "RESOURCE_TASK: main" do throw (IO.userError msg)
+
 private def relay : IO Unit := do
   let src ← SourceText.load "Tests/fixtures/task-forward.ac"
   let program ← IO.ofExcept (checkProgram src (grants := ["Thread"]))
@@ -59,6 +64,7 @@ private def relay : IO Unit := do
   let bad := ps.map fun q => if q.name == "main" then {q with code := premature x q.code} else q
   let _ ← IO.ofExcept (checkProcedures bad)
   if TaskSafety.check bad then throw (IO.userError "转交时丢失借读义务")
+  rejected bad
   let .error err := interpret bad true 1000000 none ["Thread"] | throw (IO.userError "提前写入未被发现")
   unless err == "TASK_BUSY: early" do throw (IO.userError err)
   let table := TaskSafety.infer ps
@@ -85,6 +91,7 @@ def main : IO Unit := do
     let bad := ps.map fun p => if p.name == "main" then {p with code := change damage p.code} else p
     if TaskSafety.check bad then throw (IO.userError s!"{repr damage} 未被拒绝")
     let _ ← IO.ofExcept (checkProcedures bad)
+    rejected bad
     let .error err := interpret bad true 1000000 none ["Thread"]
       | throw (IO.userError s!"{repr damage} 没有触发解释器错误")
     let expected := match damage with

@@ -234,11 +234,10 @@ theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
           (ih (by omega) (allow entry _) sub)
       exact False.elim (active_exit valid room allow entry childProof ok badReturn)
 
-/-- 已检查源码的失败分类。只需要在原过程表上额外复核一次入口和返回行。
+/-- 已检查源码的失败分类。入口和返回行已在构造可执行程序时复核。
     失败的子程序没有清理成功的前提。 -/
 theorem runSource_chain {src : SourceText} {trace fuel limit target limits grants}
     {program : Executable} (checked : checkProgram src target limits grants = .ok program)
-    (cert : Active.check program.code.items)
     (failed : runSource src trace fuel limit target limits grants = .error err) :
     let ps := program.code.items
     let start := initial trace fuel limit program.grants
@@ -248,7 +247,7 @@ theorem runSource_chain {src : SourceText} {trace fuel limit target limits grant
   obtain ⟨_,main,pick,reason⟩ := runSource_located checked failed
   refine ⟨main,pick,?_⟩
   rcases reason with stopped|⟨t,ok,_,rest⟩
-  · have cause := chain (Active.from_check cert) (by decide) ⟨Active.empty_start rfl,StoredShape.Trees.empty rfl⟩ stopped
+  · have cause := chain (Active.from_check program.safety.active) (by decide) ⟨Active.empty_start rfl,StoredShape.Trees.empty rfl⟩ stopped
     rw [Located] at stopped
     exact .inl ⟨stopped.2.1,cause⟩
   exact .inr ⟨t,ok,rest⟩
