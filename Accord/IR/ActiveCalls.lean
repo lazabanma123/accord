@@ -33,8 +33,13 @@ def combine (x y : Report) (post : State) : Report :=
   ⟨post,x.packed && y.packed,x.calls ++ y.calls,x.results ++ y.results,x.exits ++ y.exits,
     x.unresolved ++ y.unresolved⟩
 
+-- 路径合流时，原来只在某一侧成立的事实随该行移动。
+def alternatives (s : State) : List Case :=
+  s.cases.map fun c => ⟨(s.holes ++ c.holes).eraseDups, (s.facts ++ c.facts).eraseDups⟩
+
 def join (x y : State) : State :=
-  {holes := (x.holes ++ y.holes).eraseDups, cases := (x.cases ++ y.cases).eraseDups}
+  {cases := (alternatives x ++ alternatives y).eraseDups
+   exports := (x.exports ++ y.exports).eraseDups}
 
 -- 循环内调用只可能把摘要列出的形参写成占位。对复合结果保留所有资源列。
 def issued (table : Table) (holes : List Nat) : Op → List Nat
@@ -71,8 +76,8 @@ def stable (table : Table) (s : State) (c : Code) : State :=
 def scan (table : Table) (s : State) : Code → Report
   | .block ops => block table s ops
   -- 出口保留应交回的列，但没有继续执行下一条语句的分支。
-  | .exit .returned => { post := {cases := []}, results := s.exports, exits := s.possible }
-  | .exit _ => { post := {cases := []} }
+  | .exit .returned => { post := {cases := [], exports := []}, results := s.exports, exits := s.possible }
+  | .exit _ => { post := {cases := [], exports := []} }
   | .seq a b =>
     let x := scan table s a
     let y := scan table x.post b

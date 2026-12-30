@@ -22,16 +22,17 @@ private theorem tail_names (table : Table) (s : State) (xs ys : List Op) :
     intro i m
     exact List.mem_append_right _ (ih (advance table s op) m)
 
-theorem allowed_before {names : List Nat} (next : Route.Children ps d sub) (offer : Offers table ps d sub)
+theorem allowed_before {names : List Nat} (next : Route.Children ps d sub)
     (start : Tracked a f) (site : Before ps d c f op g)
-    (fits : Starts table s f c) (pass : Good table name (scan table s c)) :
+    (fits : Starts table s f c) (pass : Good table name (scan table s c)) (guard : Guard table ps d c f) :
     (scan table s c).unresolved ⊆ names → Allowed table g op ∧ Listed names g op := by
   induction site generalizing s with
-  | clock clk _ ih => exact ih (start.clock clk) (fits.clock clk) pass
+  | clock clk _ ih => exact ih (start.clock clk) (fits.clock clk) pass (fun _ _ h => guard (.clock clk h))
   | block eq run clk =>
     intro cover
     rw [eq,scan] at pass cover
-    obtain ⟨_,h,tail,_⟩ := through next offer start run fits ⟨pass.sent,pass.packed⟩
+    obtain ⟨_,h,tail,_⟩ := through next start run fits ⟨pass.sent,pass.packed⟩
+      (fun _ _ _ _ _ e seen t => guard (.block (eq.trans e) seen t))
     refine ⟨allowed (h.clock clk).1 (h.clock clk).2 (fun _ m => tail (List.mem_append_left _ m)),?_⟩
     intro i atOp gap
     apply cover
@@ -42,14 +43,14 @@ theorem allowed_before {names : List Nat} (next : Route.Children ps d sub) (offe
     intro cover
     rw [scan] at pass cover
     have here : Bound table _ _ := fits
-    exact ih start (here.starts _) (separated pass).1 (fun _ m => cover (List.mem_append_left _ m))
+    exact ih start (here.starts _) (separated pass).1 (fun _ _ h => guard (.first h)) (fun _ m => cover (List.mem_append_left _ m))
   | next actual _ ih =>
     intro cover
     rw [scan] at pass cover
     obtain ⟨x,y⟩ := separated pass
     have here : Bound table _ _ := fits
-    have h : Bound table _ _ := (trace next offer start actual (here.starts _) x).1
-    exact ih (Walk.trace next start actual).last (h.starts _) y (fun _ m => cover (List.mem_append_right _ m))
+    have h : Bound table _ _ := (trace next start actual (here.starts _) x (fun _ _ h => guard (.first h))).1
+    exact ih (Walk.trace next start actual).last (h.starts _) y (fun _ _ h => guard (.next actual h)) (fun _ m => cover (List.mem_append_right _ m))
   | branch cond _ ih =>
     intro cover
     rw [scan] at pass cover
@@ -57,26 +58,27 @@ theorem allowed_before {names : List Nat} (next : Route.Children ps d sub) (offe
     have h := here.choose cond
     split at ih
     · rename_i eq
-      rw [eq] at h
-      exact ih (start.test cond) (h.starts _) (separated pass).1 (fun _ m => cover (List.mem_append_left _ m))
+      rw [eq] at h cond
+      exact ih (start.test cond) (h.starts _) (separated pass).1 (fun _ _ b => guard (.branch cond b)) (fun _ m => cover (List.mem_append_left _ m))
     · rename_i eq
-      rw [Bool.eq_false_iff.mpr eq] at h
-      exact ih (start.test cond) (h.starts _) (separated pass).2 (fun _ m => cover (List.mem_append_right _ m))
+      rw [Bool.eq_false_iff.mpr eq] at h cond
+      exact ih (start.test cond) (h.starts _) (separated pass).2 (fun _ _ b => guard (.branch cond b)) (fun _ m => cover (List.mem_append_right _ m))
   | test clk _ ih =>
     intro cover
     rw [scan] at cover
-    exact ih (start.clock clk) (Bound.clock fits clk) (block_check (loop_checks pass).1)
+    exact ih (start.clock clk) (Bound.clock fits clk) (block_check (loop_checks pass).1) (fun _ _ h => guard (.test clk h))
       (fun _ m => cover (List.mem_append_left _ m))
   | body cond _ ih =>
     intro cover
     rw [scan] at cover
-    obtain ⟨valid,before,_⟩ := condition next offer start cond fits pass
-    exact ih valid (before.starts _) (loop_checks pass).2 (fun _ m => cover (List.mem_append_right _ m))
+    obtain ⟨valid,before,_⟩ := condition next start cond fits pass guard
+    exact ih valid (before.starts _) (loop_checks pass).2 (fun _ _ h => guard (.body cond h)) (fun _ m => cover (List.mem_append_right _ m))
   | again cond body back _ ih =>
-    obtain ⟨valid,before,_⟩ := condition next offer start cond fits pass
+    obtain ⟨valid,before,_⟩ := condition next start cond fits pass guard
     have walk := Walk.trace next valid body
-    obtain ⟨atEnd,moves⟩ := trace next offer valid body (before.starts _) (loop_checks pass).2
-    obtain ⟨_,_,run⟩ := body
+    obtain ⟨atEnd,moves⟩ := trace next valid body (before.starts _) (loop_checks pass).2 (fun _ _ h => guard (.body cond h))
+    obtain ⟨atBody,clk,run⟩ := body
     exact ih walk.last ⟨iteration walk moves run.path before.1,recovered atEnd back⟩ pass
+      (fun _ _ h => guard (.again cond ⟨atBody,clk,run⟩ back h))
 
 end Accord.Active

@@ -43,12 +43,6 @@ variable {table : Active.Table} {code : CheckedProcedures}
     {t : Token} {args : List Input.Arg} {fields : Option ReturnCheck.Fields}
     {target : Option Nat} {slots : List Nat}
 
-private theorem tracked (h : Access.Verified code n d p s) : Tracked s s := by
-  have o := h.entry.1
-  cases n <;> rw [Origin.Verified] at o
-  · contradiction
-  exact o.2.1
-
 theorem supported (valid : Active.Valid table code.items) (depth : d ≤ 128)
     (h : Access.Verified code n d p s) (inputs : Active.Bound table (table.start p.name) s)
     (site : Before code.items d p.code s (.invoke t args target fields slots) f)
@@ -56,7 +50,7 @@ theorem supported (valid : Active.Valid table code.items) (depth : d ≤ 128)
     Active.Covers table q.name args f := by
   have same := Array.find?_some pick
   rw [show q.name = t.text from beq_iff_eq.mp same]
-  exact (Active.before valid depth h.member (tracked h) inputs site).1
+  exact (Active.before valid depth h inputs site).1
 
 /-- 单个结果既可直接按出口的有效分支检查，也可以反查来源。
     两者都只用真实执行已经取得的证据。 -/
@@ -68,10 +62,9 @@ theorem active_exit {caller child done cross label}
     (ok : executeCode code.items (d+1) q.code (stamp child label) = .ok done)
     (bad : Obstacle done q.output err) : False := by
   rcases (Active.provisions valid proof.member).1 with clear|⟨pass,absent⟩
-  · have sound := (procedure_sound (depth := d+1) proof.member (tracked proof) (by omega)).1
-    have live := (Active.delivered valid (by omega) sound
+  · have live := (Active.delivered valid (budget := 128-d) (by omega) proof
       (cover entry label)
-      (Access.enter_shape (b := child) entry).2.2 ok).1.2
+      (Access.enter_shape (b := child) entry).2.2 ok (by omega)).1.2
     cases bad with
     | inactive i mem hit => exact clear i (live mem) hit
   obtain ⟨i,m,x,hit,heap,wanted,gap⟩ := Activation.missing pass entry proof ok bad
@@ -105,7 +98,7 @@ theorem slot_failure_iff {op pre}
     (whole : Memory.Whole op) :
     (∃ e, step code.items d f op = .error e) ↔
       Memory.Blocked (Active.report table p).unresolved f op := by
-  have seen := (Active.before valid depth h.member (tracked h) inputs site).2
+  have seen := (Active.before valid depth h inputs site).2
   exact (Memory.fails_iff h next walk whole).trans (Memory.blocked_iff seen).symm
 
 /-- 名字没有列入本过程的待查清单时，抵达 read 就一定能读取。
@@ -118,7 +111,7 @@ theorem read_progress {x label pre}
     (walk : Walk code.items d (Access.Verified code n (d+1)) s s pre f)
     (clear : x ∉ (Active.report table p).unresolved) :
     ∃ g, step code.items d f (.mem (.read x) label) = .ok g := by
-  have seen := (Active.before valid depth h.member (tracked h) inputs site).2
+  have seen := (Active.before valid depth h inputs site).2
   exact Memory.progress h next walk (show x ∉ f.vacant from fun m => clear (seen rfl m))
 
 /-- 写入还要提供标量，且未完成的任务不能占用该槽。 -/
@@ -131,7 +124,7 @@ theorem write_progress {x v label pre}
     (clear : x ∉ (Active.report table p).unresolved)
     (scalar : Memory.Scalar f) (idle : Memory.Idle f x false) :
     ∃ g, step code.items d f (.mem (.write x v) label) = .ok g := by
-  have seen := (Active.before valid depth h.member (tracked h) inputs site).2
+  have seen := (Active.before valid depth h inputs site).2
   exact Memory.progress h next walk ⟨fun m => clear (seen rfl m),scalar,idle⟩
 
 def callOp : Op → Bool
@@ -196,7 +189,7 @@ theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
     · exact .limit limit
     by_cases full : callOp op
     case neg =>
-      have seen := (Active.before valid depth proof.member (tracked proof) inputs site).2
+      have seen := (Active.before valid depth proof inputs site).2
       refine .localOp full ((Memory.blocked_iff seen).mpr ?_) seen site proof paired pre r bad
       intro ready
       obtain ⟨_,ok⟩ := Memory.progress proof pre paired.walk ready

@@ -116,7 +116,7 @@ def constants (s : State) (op : Op) : Facts :=
   | _ => rest
 
 def retain : Op → Bool
-  | .invoke .. | .apply .. | .gather .. => false
+  | .gather .. => false
   | _ => true
 
 -- 原样转发另一个过程的复合结果时，每一行分别保存标签和载荷。
@@ -124,7 +124,7 @@ def rowsAfter (s : State) (op : Op) : List Row :=
   match op with
   | .gather fields => s.cases.map fun c => some (fields.map fun (x,t) => cell s c x t)
   | _ =>
-    if retain op && (writes op).isEmpty && (added s.possible op).isEmpty then s.exports
+    if retain op && (touched op).isEmpty && (added s.possible op).isEmpty then s.exports
     else [none]
 
 -- 来自分支的占位只沿自己的移动和复制边传递。

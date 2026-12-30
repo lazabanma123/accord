@@ -36,23 +36,23 @@ private theorem fresh_row (h : Fits s f) {fields : Fields}
   exact (encode (s := s) (c := c) allKnown sub fields).restrict (fun _ => rfl) (List.Subset.refl _)
 
 theorem advance_row (h : Fits s f) (bound : Tracked root f)
+    (post : Returns ps d sub) (route : Route ps d sub f op)
     (ok : step ps d f op = .ok g) : Exports g (rowsAfter s op) := by
   by_cases field : ∃ fields, op = .gather fields
   · obtain ⟨_,rfl⟩ := field; exact fresh_row h ok
   have eq : rowsAfter s op =
-      if retain op && (writes op).isEmpty && (added s.possible op).isEmpty then s.exports else [none] := by
+      if retain op && (touched op).isEmpty && (added s.possible op).isEmpty then s.exports else [none] := by
     cases op <;> first | rfl | simp at field
   rw [eq]
   split
   · rename_i valid
     simp only [Bool.and_eq_true,List.isEmpty_iff] at valid
     obtain ⟨⟨plain,untouched⟩,clean⟩ := valid
-    have basicOp : ordinary op := by cases op <;> first | rfl | contradiction
     have same : bundleAfter f op = f.bundle := by cases op <;> first | rfl | contradiction
-    have state := basic bound basicOp ok
-    have change := state.effect
+    have state := completed bound route ok
+    have change := state.changes
     rw [untouched] at change
-    refine Exports.restrict h.exportRow (fun k => change.stable (by simp)) ?_ (state.bundle.trans same)
+    refine Exports.restrict h.exportRow (fun k => change.stable (by simp)) ?_ ((state.ifPost post).bundle.trans same)
     intro x mem
     exact (change.vacant mem).resolve_right (fun bad =>
       List.not_mem_nil (clean ▸ added_mono op h.possible bad))
@@ -70,12 +70,12 @@ private theorem distribute (op : Op) (xs ys : List Nat) :
     simp only [added,relay,moved,inheritFrom,List.contains_iff_mem,List.mem_append] at *
     grind
 
-theorem regular_step (h : Fits s f) (bound : Tracked root f)
+theorem regular_step (h : Fits s f) (bound : Tracked root f) (post : Returns ps d sub)
     (route : Route ps d sub f op) (ok : step ps d f op = .ok g) :
     Fits (regular s op) g := by
   obtain ⟨c,hit,known,sub⟩ := h.cases
   have effect := (completed bound route ok).changes
-  refine ⟨advance_facts h ok effect,?_,advance_mark h.stack ok,advance_row h bound ok,updated_reads h.reads ok⟩
+  refine ⟨advance_facts h ok effect,?_,advance_mark h.stack ok,advance_row h bound post route ok,updated_reads h.reads ok⟩
   refine ⟨_,List.mem_map.mpr ⟨c,hit,rfl⟩,copied known h.stack ok effect,?_⟩
   intro i m
   rcases effect.vacant m with old|new

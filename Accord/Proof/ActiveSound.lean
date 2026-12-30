@@ -1,3 +1,4 @@
+import Accord.Proof.BeforeWalk
 import Accord.Proof.ActiveBefore
 import Accord.Proof.ControlFlow
 
@@ -7,7 +8,7 @@ namespace Accord.Active
 open Run Acceptance
 
 variable {table : Table} {p : Procedure} {code : CheckedProcedures}
-    {f g : Frame} {d n : Nat} {op : Op}
+    {f g : Frame} {d n budget : Nat} {op : Op}
 
 -- 在父操作上只需知道子过程已获独立的执行证明。
 private theorem children (eq : n + (d+1) = 129) :
@@ -17,39 +18,63 @@ private theorem children (eq : n + (d+1) = 129) :
   rw [show 129 - (d+1) = n by omega] at bound
   exact bound
 
-private theorem send_back (pass : Valid table code.items) (proof : Sound code n d p f)
+private theorem send_back (pass : Valid table code.items) (proof : Access.Verified code n d p f)
     (out : (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g) :
-    (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g := by
-  cases n <;> rw [Sound] at proof
-  · contradiction
-  exact ⟨⟨out.1.1,accounted pass proof.1 out.1.2⟩,out.2⟩
+    (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g :=
+  ⟨⟨out.1.1,accounted pass proof.member out.1.2⟩,out.2⟩
 
-theorem delivered (pass : Valid table code.items) (eq : n+d = 129)
-    (checked : Sound code n d p f) (inputs : Bound table (table.start p.name) f)
-    (empty : f.stack = []) (ok : executeCode code.items d p.code f = .ok g) :
+private theorem guard_at (v : Access.Verified code (n+1) d p f) (depth : d ≤ 128)
+    (offer : Offers table code.items d (Access.Verified code (128-d) (d+1))) :
+    Guard table code.items d p.code f := by
+  intro op here site s root g fit packed pass bound ok
+  exact transition Entry.child_returns offer fit packed pass bound (Run.Before.route v depth site) ok
+
+theorem delivered (pass : Valid table code.items) (eq : budget+d = 129)
+    (checked : Access.Verified code n d p f) (inputs : Bound table (table.start p.name) f)
+    (empty : f.stack = []) (ok : executeCode code.items d p.code f = .ok g) (depth : d ≤ 128) :
     (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g := by
-  induction n generalizing d p f g with
-  | zero => rw [Sound] at checked; contradiction
-  | succ n ih =>
-    have offer : Offers table code.items d (Sound code n (d+1)) :=
-      fun _ _ _ proof inputs empty ok => send_back pass proof (ih (by omega) proof inputs empty ok)
-    rw [Sound,ok] at checked
-    obtain ⟨member,start,last,_,_,_,_,exit,path,_⟩ := checked
-    have good := (provisions pass member).2
-    have out := (trace (children (by omega)) offer start path (inputs.starts _) good).1
-    have returned := (ReturnControl.end_state member start empty ok).1
-    rw [returned] at out
-    obtain ⟨⟨⟨row,mem,evidence⟩,bound⟩,trees⟩ := out
-    refine ⟨⟨⟨row,mem,Encodes.restrict evidence ?_ ?_ ?_⟩,?_⟩,trees.of_eq (by rw [exit])⟩
-    all_goals rw [exit] <;> first | rfl | exact List.Subset.refl _ | exact bound | intro; rfl
+  induction budget generalizing n d p f g with
+  | zero => omega
+  | succ budget ih =>
+    cases n with
+    | zero => rw [Access.Verified] at checked; contradiction
+    | succ n =>
+      have offer : Offers table code.items d (Access.Verified code (128-d) (d+1)) := by
+        intro q a b proof input stack ran
+        by_cases room : d < 128
+        · exact send_back pass proof (ih (by omega) proof input stack ran (by omega))
+        rw [show 128-d = 0 by omega,Access.Verified] at proof
+        contradiction
+      have origin := checked.entry.1
+      rw [Origin.Verified] at origin
+      have sound := (procedure_sound (depth := d) checked.member origin.2.1 depth).1
+      rw [show 129-d = budget+1 by omega,Sound,ok] at sound
+      obtain ⟨member,start,last,_,_,_,_,exit,path,_⟩ := sound
+      have good := (provisions pass member).2
+      have out := (trace (children (n := budget) (by omega)) start path (inputs.starts _) good
+        (guard_at checked depth offer)).1
+      have returned := (ReturnControl.end_state member start empty ok).1
+      rw [returned] at out
+      obtain ⟨⟨⟨row,mem,evidence⟩,bound⟩,trees⟩ := out
+      refine ⟨⟨⟨row,mem,Encodes.restrict evidence ?_ ?_ ?_⟩,?_⟩,trees.of_eq (by rw [exit])⟩
+      all_goals rw [exit] <;> first | rfl | exact List.Subset.refl _ | exact bound | intro; rfl
 
-theorem before (pass : Valid table code.items) (depth : d ≤ 128) (member : p ∈ code.items)
-    (start : Tracked f f) (inputs : Bound table (table.start p.name) f)
+theorem before (pass : Valid table code.items) (depth : d ≤ 128)
+    (checked : Access.Verified code n d p f) (inputs : Bound table (table.start p.name) f)
     (site : Before code.items d p.code f op g) :
     Allowed table g op ∧ Listed (report table p).unresolved g op := by
-  have offer : Offers table code.items d (Sound code (128-d) (d+1)) :=
-    fun _ _ _ proof input empty ran => send_back pass proof (delivered pass (by omega) proof input empty ran)
-  exact allowed_before (children (by omega)) offer start site (inputs.starts _)
-    (provisions pass member).2 (List.Subset.refl _)
+  cases n with
+  | zero => rw [Access.Verified] at checked; contradiction
+  | succ n =>
+    have offer : Offers table code.items d (Access.Verified code (128-d) (d+1)) := by
+      intro q a b proof input empty ran
+      by_cases room : d < 128
+      · exact send_back pass proof (delivered pass (budget := 128-d) (by omega) proof input empty ran (by omega))
+      rw [show 128-d = 0 by omega,Access.Verified] at proof
+      contradiction
+    have origin := checked.entry.1
+    rw [Origin.Verified] at origin
+    exact allowed_before (children (n := 128-d) (by omega)) origin.2.1 site (inputs.starts _)
+      (provisions pass checked.member).2 (guard_at checked depth offer) (List.Subset.refl _)
 
 end Accord.Active

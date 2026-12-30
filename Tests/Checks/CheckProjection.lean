@@ -415,7 +415,7 @@ def main : IO Unit := do
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"port audit: procedures={tally.total} with-call-names={tally.callsWithNames} empty-entries={tally.emptyEntries}"
   IO.println s!"payload audit: procedures={tally.withPayload} unresolved={tally.unresolved}"
-  unless tally.withPayload ≥ 160 && tally.unresolved ≤ 7 do
+  unless tally.withPayload ≥ 160 && tally.unresolved ≤ 3 do
     throw (IO.userError "整槽读写的有效列覆盖减少")
   IO.println s!"access audit: with-shared={tally.sharedFormals} with-resource-result={tally.resourceResults} need-arguments={tally.dependentResults}"
   unless tally.sharedFormals > 0 && tally.resourceResults > 0 do

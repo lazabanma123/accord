@@ -81,24 +81,27 @@ theorem loop_checks (h : Good table name (scan table s (.loop test body))) :
   obtain ⟨left,right⟩ := Bool.and_eq_true_iff.mp pack
   exact ⟨⟨fun _ m => sent (List.mem_append_left _ m),left⟩,fun _ m => sent (List.mem_append_right _ m),rows,right⟩
 
+theorem Fits.alternative (h : Fits s f) : ∃ c ∈ alternatives s, Knows f c.facts ∧ f.vacant ⊆ c.holes := by
+  obtain ⟨c,mem,known,sub⟩ := h.cases
+  refine ⟨_,List.mem_map.mpr ⟨c,mem,rfl⟩,?_,fun _ m => List.mem_eraseDups.mpr (sub m)⟩
+  intro i k hit
+  exact (List.mem_append.mp (List.mem_eraseDups.mp hit)).elim (fun m => h.certain m) (fun m => known m)
+
+private theorem Fits.merge_into {cases : List Case} {rows : List Row} (h : Fits s f)
+    (cs : alternatives s ⊆ cases) (rs : s.exports ⊆ rows) :
+    Fits {cases, exports := rows} f := by
+  obtain ⟨c,mem,know,sub⟩ := h.alternative
+  obtain ⟨r,there,ok⟩ := h.exportRow
+  exact ⟨by simp [Knows],⟨c,cs mem,know,by simpa using sub⟩,trivial,⟨r,rs there,ok⟩,by simp [Reads]⟩
+
 theorem merged (h : Arrives table name r f out ∨ Arrives table name t f out) :
     Arrives table name (combine r t (join r.post t.post)) f out := by
   cases out
-  · have trees : StoredShape.Trees table.bound f := h.elim (fun a => a.2) (fun b => b.2)
-    refine ⟨⟨by simp [combine,join,Knows],?_,trivial,.unknown,by simp [combine,join,Reads]⟩,trees⟩
-    rcases h with x|y
-    · obtain ⟨c,mem,know,sub⟩ := Fits.cases x.1
-      refine ⟨c,by simp [combine,join,mem],know,?_⟩
-      intro i hit
-      have m := sub hit
-      simp only [combine,join,List.mem_append,List.mem_eraseDups] at m ⊢
-      grind
-    obtain ⟨c,mem,know,sub⟩ := Fits.cases y.1
-    refine ⟨c,by simp [combine,join,mem],know,?_⟩
-    intro i hit
-    have m := sub hit
-    simp only [combine,join,List.mem_append,List.mem_eraseDups] at m ⊢
-    grind
+  · rcases h with ⟨x,trees⟩|⟨y,trees⟩
+    · exact ⟨Fits.merge_into x (fun _ m => List.mem_eraseDups.mpr (List.mem_append_left _ m))
+        (fun _ m => List.mem_eraseDups.mpr (List.mem_append_left _ m)),trees⟩
+    exact ⟨Fits.merge_into y (fun _ m => List.mem_eraseDups.mpr (List.mem_append_right _ m))
+      (fun _ m => List.mem_eraseDups.mpr (List.mem_append_right _ m)),trees⟩
   case some e =>
     cases e <;> try exact h.elim id id
     rcases h with ⟨⟨row,mem⟩,t⟩|⟨⟨row,mem⟩,t⟩

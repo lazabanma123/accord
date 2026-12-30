@@ -155,13 +155,13 @@ private theorem extract_flow
   simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,same] at closed
   exact (List.mem_append.mp (out gap)).elim (fun m => start m) (fun m => closed m)
 
-theorem transition (ih : Offers table ps d sub) (input : Bound table s f) (packed : packs table s op)
+theorem transition (post : Returns ps d sub) (ih : Offers table ps d sub) (input : Bound table s f) (packed : packs table s op)
     (pass : calls s op ⊆ table.entries) (bound : Tracked root f)
     (route : Route ps d sub f op) (ok : step ps d f op = .ok g) :
     Bound table (advance table s op) g ∧ Flow table [op] f g := by
   have part := stored_step input packed bound route ok
   have h := input.1
-  have regularStep := regular_step h bound route ok
+  have regularStep := regular_step h bound post route ok
   have grant := allowed h input.2 pass
   have changes := (completed bound route ok).changes
   cases op <;> try exact ⟨⟨regularStep,part⟩,ordinary_flow (fun _ => rfl) changes⟩
@@ -218,5 +218,14 @@ theorem transition (ih : Offers table ps d sub) (input : Bound table s f) (packe
       obtain ⟨facts,holes⟩ := received leaveOk back describes
       rw [(enter_mixed entry).1] at holes
       exact incoming_fits h changes (List.mem_map.mpr ⟨_,used,rfl⟩) facts holes
+
+-- 控制流只用到当前已到达位置的单步性质。
+def SafeStep (table : Table) (ps : Array Procedure) (d : Nat) (f : Frame) (op : Op) :=
+  ∀ ⦃s root g⦄, Bound table s f → packs table s op → calls s op ⊆ table.entries →
+    Tracked root f → step ps d f op = .ok g →
+    Bound table (advance table s op) g ∧ Flow table [op] f g
+
+def Guard (table : Table) (ps : Array Procedure) (d : Nat) (c : Code) (f : Frame) :=
+  ∀ ⦃op g⦄, Before ps d c f op g → SafeStep table ps d g op
 
 end Accord.Active

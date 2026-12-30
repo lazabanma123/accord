@@ -135,6 +135,10 @@ open Accord
 #print axioms Run.Entry.handover
 #print axioms Run.Entry.back_ready
 #print axioms Run.Entry.leave_effects
+#print axioms Run.Before.located
+#print axioms Run.Before.verified_site
+#print axioms Run.Before.site
+#print axioms Active.Fits.alternative
 #print axioms Active.Fits.choose
 #print axioms Active.copied
 #print axioms Active.accounted
