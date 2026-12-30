@@ -13,29 +13,44 @@ variable {table : Active.Table} {code : CheckedProcedures}
     {t : Token} {args : List Input.Arg} {fields : Option ReturnCheck.Fields}
     {target : Option Nat} {slots : List Nat}
 
+private theorem tracked (h : Access.Verified code n d p s) : Tracked s s := by
+  have o := h.entry.1
+  cases n <;> rw [Origin.Verified] at o
+  · contradiction
+  exact o.2.1
+
 theorem supported (valid : Active.Valid table code.items) (depth : d ≤ 128)
-    (h : Access.Verified code n d p s) (inputs : s.vacant ⊆ table.inputs p.name)
+    (h : Access.Verified code n d p s) (inputs : Active.Fits (table.start p.name) s)
     (site : Before code.items d p.code s (.invoke t args target fields slots) f)
     (pick : code.items.find? (·.name == t.text) = some q) :
-    Active.Covers table q.name args f ∧ Activation.checked q ∧ ¬Activation.Missing q args f := by
-  have start : Tracked s s := by
-    have o := h.entry.1
-    cases n <;> rw [Origin.Verified] at o
-    · contradiction
-    exact o.2.1
-  have allowed := Active.before valid depth h.member start inputs site
+    Active.Covers table q.name args f := by
   have same := Array.find?_some pick
-  have eq : q.name = t.text := beq_iff_eq.mp same
-  have cover : Active.Covers table q.name args f := by rw [eq]; exact allowed
-  obtain ⟨ok,absent,_⟩ := Active.provisions valid (Array.mem_of_find?_eq_some pick)
-  refine ⟨cover,ok,?_⟩
-  rintro ⟨i,m,x,hit,heap,wanted,gap⟩
-  exact absent (i+1) wanted (cover hit heap gap)
+  rw [show q.name = t.text from beq_iff_eq.mp same]
+  exact Active.before valid depth h.member (tracked h) inputs site
 
-/-- 在已经到达的调用位置，直接从过程表取得单资源结果的实参条件。 -/
+/-- 单个结果既可直接按出口的有效分支检查，也可以反查来源。
+    两者都只用真实执行已经取得的证据。 -/
+theorem active_exit {caller child done cross label}
+    (valid : Active.Valid table code.items) (room : d < 128)
+    (cover : Active.Covers table q.name args f)
+    (entry : enter f args cross = .ok (caller,child))
+    (proof : Access.Verified code n (d+1) q (stamp child label))
+    (ok : executeCode code.items (d+1) q.code (stamp child label) = .ok done)
+    (bad : Obstacle done q.output err) : False := by
+  rcases (Active.provisions valid proof.member).1 with clear|⟨pass,absent⟩
+  · have sound := (procedure_sound (depth := d+1) proof.member (tracked proof) (by omega)).1
+    have live := (Active.delivered valid (by omega) sound
+      (cover entry label)
+      (Access.enter_shape (b := child) entry).2.2 ok).2
+    cases bad with
+    | inactive i mem hit => exact clear i (live mem) hit
+  obtain ⟨i,m,x,hit,heap,wanted,gap⟩ := Activation.missing pass entry proof ok bad
+  exact absent (i+1) wanted (cover.hole entry hit heap gap)
+
+/-- 在已经到达的调用位置，子程序完成后一定能归还。 -/
 theorem direct_return {pre caller child done}
-    (valid : Active.Valid table code.items) (depth : d ≤ 128)
-    (h : Access.Verified code (n+1) d p s) (inputs : s.vacant ⊆ table.inputs p.name)
+    (valid : Active.Valid table code.items) (depth : d < 128)
+    (h : Access.Verified code (n+1) d p s) (inputs : Active.Fits (table.start p.name) s)
     (site : Before code.items d p.code s (.invoke t args target fields slots) f)
     (next : ExecutionPrefix p.code (pre ++ [.invoke t args target fields slots]))
     (walk : Walk code.items d (Access.Verified code n (d+1)) s s pre f)
@@ -44,8 +59,12 @@ theorem direct_return {pre caller child done}
     (proof : Access.Verified code n (d+1) q (stamp child s!"Call {q.name}"))
     (ok : executeCode code.items (d+1) q.code (stamp child s!"Call {q.name}") = .ok done) :
     ∃ g, back q caller args target fields done = .ok g := by
-  obtain ⟨_,pass,live⟩ := supported valid depth h inputs site pick
-  exact back_ready h next walk pick entry proof ok pass live
+  have cover := supported valid (by omega) h inputs site pick
+  cases out : back q caller args target fields done with
+  | ok g => exact ⟨g,rfl⟩
+  | error e =>
+    have bad := (handover h next walk pick entry proof ok out).2.2.2.1
+    exact False.elim (active_exit valid depth cover entry proof ok bad)
 
 def direct : Op → Bool
   | .invoke .. => true
@@ -79,7 +98,7 @@ variable {table : Active.Table} {code : CheckedProcedures}
     {target : Option Nat} {slots : List Nat}
 
 theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
-    (inputs : s.vacant ⊆ table.inputs p.name) (failure : Located code err n d p s) :
+    (inputs : Active.Fits (table.start p.name) s) (failure : Located code err n d p s) :
     Chain code err d p s := by
   induction n generalizing d p s with
   | zero => rw [Located] at failure; contradiction
@@ -101,13 +120,13 @@ theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
     cases op <;> try contradiction
     case invoke =>
       rw [Cause] at cause
-      rcases cause with ⟨deep,eq⟩|⟨room,q,caller,child,pick,entry,route,_,_,stage⟩
+      rcases cause with ⟨deep,eq⟩|⟨room,q,caller,child,pick,entry,route,childProof,_,stage⟩
       · exact .depth deep eq site
-      obtain ⟨allow,pass,live⟩ := supported valid depth proof inputs site pick
-      rcases stage with ⟨error,sub⟩|⟨_,_,_,_,_,_,missing,_⟩
+      have allow := supported valid depth proof inputs site pick
+      rcases stage with ⟨error,sub⟩|⟨done,ok,_,_,_,badReturn,_⟩
       · exact .call room site pick entry route error
-          (ih (by omega) (allow.start (g := child) (enter_mixed entry).2) sub)
-      exact False.elim (live (missing pass))
+          (ih (by omega) (allow entry _) sub)
+      exact False.elim (active_exit valid room allow entry childProof ok badReturn)
 
 /-- 已检查源码的失败分类。只需要在原过程表上额外复核一次入口和返回行。
     失败的子程序没有清理成功的前提。 -/
@@ -123,7 +142,7 @@ theorem runSource_chain {src : SourceText} {trace fuel limit target limits grant
   obtain ⟨_,main,pick,reason⟩ := runSource_located checked failed
   refine ⟨main,pick,?_⟩
   rcases reason with stopped|⟨t,ok,_,rest⟩
-  · have cause := chain (Active.from_check cert) (by decide) (List.nil_subset _) stopped
+  · have cause := chain (Active.from_check cert) (by decide) (Active.empty_start rfl) stopped
     rw [Located] at stopped
     exact .inl ⟨stopped.2.1,cause⟩
   exact .inr ⟨t,ok,rest⟩

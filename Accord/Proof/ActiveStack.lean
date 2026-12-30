@@ -35,6 +35,27 @@ theorem advance_mark (top : OnStack f s.top) (ok : step ps d f op = .ok g) :
     cases eq : s.top <;> rw [eq] at top <;> simp only [mark,eq] <;> try trivial
     exact compare top ok
 
+theorem updated_reads (haveRead : Reads f s.pushed) (ok : step ps d f op = .ok g) :
+    Reads g (recorded s op) := by
+  cases op <;> try simp [recorded,Reads]
+  case push n =>
+    simp only [step,executeOp] at ok
+    cases ok
+    intro i v hit
+    cases i with
+    | zero => simp at hit; cases hit; rfl
+    | succ i => exact haveRead (i := i) hit
+  case get k =>
+    simp only [step,executeOp] at ok
+    split at ok
+    · rename_i a eq
+      cases ok
+      intro i v hit
+      cases i with
+      | zero => simp at hit; cases hit; exact eq.symm
+      | succ i => exact haveRead (i := i) hit
+    contradiction
+
 private theorem inserted (top : OnStack f (.literal n))
     (ok : step ps d f (.set k) = .ok g) :
     g.vars[k]? = some (.scalar n) := by
@@ -85,6 +106,6 @@ theorem Fits.choose (h : Fits s f) (ok : popCond f = .ok (side,g)) :
   rw [popInt_shape pop]
   cases mark : s.top <;> simp only [Active.choose,mark] at hit ⊢ <;>
     exact ⟨h.certain,⟨w,hit,v,bound⟩,trivial,
-      Encodes.restrict h.exportRow (fun _ => rfl) (List.Subset.refl _) rfl⟩
+      Encodes.restrict h.exportRow (fun _ => rfl) (List.Subset.refl _) rfl,by simp [Reads]⟩
 
 end Accord.Active

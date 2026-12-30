@@ -1,4 +1,4 @@
-import Accord.IR.ActiveFrame
+import Accord.IR.ActiveArgs
 
 /-! 从所有直接调用提出各过程可能收到的空列，从每个返回出口提出可能输出的各组列。
     推测只用于寻找候选表。逐过程复核才提供证明，递归调用也用同一张表复核。 -/
@@ -10,15 +10,17 @@ structure Report where
   calls : List Call := []
   results : List Row := []
   closed : Bool := true
+  -- 只合并实际 return 处的可能空列，不拿分支汇合后的状态判断返回值。
+  exits : List Nat := []
 
 def block (table : Table) : State → List Op → Report
-  | s, [] => ⟨s,[],[],true⟩
+  | s, [] => { post := s }
   | s, op::ops =>
     let r := block table (advance table s op) ops
-    {r with calls := calls s.possible op ++ r.calls}
+    {r with calls := calls s op ++ r.calls}
 
 def combine (x y : Report) (post : State) : Report :=
-  ⟨post,x.calls ++ y.calls,x.results ++ y.results,x.closed && y.closed⟩
+  ⟨post,x.calls ++ y.calls,x.results ++ y.results,x.closed && y.closed,x.exits ++ y.exits⟩
 
 def join (x y : State) : State :=
   {holes := (x.possible ++ y.possible).eraseDups}
@@ -40,7 +42,7 @@ def within (s : State) (limit : List Nat) := s.possible.all limit.contains
 
 def scan (table : Table) (limit : List Nat) (s : State) : Code → Report
   | .block ops => block table s ops
-  | .exit .returned => { post := s, results := [s.row] }
+  | .exit .returned => { post := s, results := [s.row], exits := s.possible }
   | .exit _ => { post := s, closed := within s limit }
   | .seq a b =>
     let x := scan table limit s a
@@ -54,21 +56,23 @@ def scan (table : Table) (limit : List Nat) (s : State) : Code → Report
     let xs := bound s test body
     let r := block table {holes := xs} test
     let c := scan table xs {holes := xs} body
-    {post := {holes := xs}, calls := r.calls ++ c.calls, results := c.results,
+    {post := {holes := xs}, calls := r.calls ++ c.calls, results := c.results, exits := c.exits,
      closed := c.closed && within r.post xs && within c.post xs}
 
 def report (table : Table) (p : Procedure) :=
-  scan table [] {holes := table.inputs p.name} p.code
+  scan table [] (table.start p.name) p.code
 
 def validate (table : Table) (p : Procedure) : Bool :=
   let r := report table p
-  checked p && !(demand p).any (table.inputs p.name).contains &&
-    r.closed && r.calls.all table.holes.contains && r.results.all (table.results p.name).contains
+  let live := !(p.output.any r.exits.contains) ||
+    (checked p && !(demand p).any (table.inputs p.name).contains)
+  live &&
+    r.closed && r.calls.all table.entries.contains && r.results.all (table.results p.name).contains
 
 def generate (ps : Array Procedure) (table : Table) : Table :=
   ps.foldl (fun acc p =>
     let r := report table p
-    { holes := r.calls.eraseDups ++ acc.holes,
+    { entries := r.calls.eraseDups ++ acc.entries,
       rows := (r.results.eraseDups.map (p.name,·)) ++ acc.rows }) {}
 
 def propose (ps : Array Procedure) (s : Table) : Nat → Table

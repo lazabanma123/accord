@@ -7,7 +7,7 @@ open Run Run.Physical Acceptance
 
 structure Good (table : Table) (name : String) (r : Report) : Prop where
   closed : r.closed
-  sent : r.calls ⊆ table.holes
+  sent : r.calls ⊆ table.entries
   rows : r.results ⊆ table.results name
 
 def Valid (table : Table) (ps : Array Procedure) :=
@@ -18,9 +18,9 @@ def Starts (s : State) (f : Frame) : Code → Prop
   | _ => Fits s f
 
 def Arrives (table : Table) (name : String) (limit : List Nat)
-    (s : State) (f : Frame) : Option Exit → Prop
-  | none => Fits s f
-  | some .returned => Offered table name f
+    (r : Report) (f : Frame) : Option Exit → Prop
+  | none => Fits r.post f
+  | some .returned => Offered table name f ∧ f.vacant ⊆ r.exits
   | some _ => f.vacant ⊆ limit
 
 variable {table : Table} {s u : State} {a f g : Frame} {test ops : List Op}
@@ -31,14 +31,19 @@ theorem from_check (pass : check ps) : Valid (infer ps) ps :=
   Array.all_eq_true_iff_forall_mem.mp pass
 
 theorem provisions (ok : Valid table ps) (member : p ∈ ps) :
-    Activation.checked p ∧
-    (∀ i ∈ Activation.demand p, i ∉ table.inputs p.name) ∧
+    ((∀ i ∈ (report table p).exits, p.output ≠ some i) ∨
+      (Activation.checked p ∧ ∀ i ∈ Activation.demand p, i ∉ table.inputs p.name)) ∧
     Good table p.name (report table p) := by
   have h := ok p member
   simp only [validate,Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨proof,absent⟩,closed⟩,sent⟩,rows⟩ := h
-  refine ⟨proof,?_,closed,?_,?_⟩
-  · simpa using absent
+  obtain ⟨⟨⟨live,closed⟩,sent⟩,rows⟩ := h
+  refine ⟨?_,closed,?_,?_⟩
+  · rcases Bool.or_eq_true_iff.mp live with clear|need
+    · left
+      intro i mem out
+      simp [out,mem] at clear
+    obtain ⟨proof,absent⟩ := Bool.and_eq_true_iff.mp need
+    exact .inr ⟨proof,by simpa using absent⟩
   · exact fun i m => List.contains_iff_mem.mp (List.all_eq_true.mp sent i m)
   exact fun i m => List.contains_iff_mem.mp (List.all_eq_true.mp rows i m)
 
@@ -65,7 +70,7 @@ theorem loop_checks (h : Good table name (scan table limit s (.loop test body)))
     let xs := bound s test body
     let first := block table {holes := xs} test
     let last := scan table xs {holes := xs} body
-    first.calls ⊆ table.holes ∧ within first.post xs ∧ Good table name last ∧ within last.post xs := by
+    first.calls ⊆ table.entries ∧ within first.post xs ∧ Good table name last ∧ within last.post xs := by
   rw [scan] at h
   obtain ⟨closed,sent,rows⟩ := h
   obtain ⟨a,b⟩ := Bool.and_eq_true_iff.mp closed
@@ -76,20 +81,37 @@ theorem loop_checks (h : Good table name (scan table limit s (.loop test body)))
 theorem Fits.within (h : Fits s f) (m : Active.within s limit) : f.vacant ⊆ limit :=
   fun i v => List.contains_iff_mem.mp (List.all_eq_true.mp m i (h.possible v))
 
-theorem jump (h : Arrives table name limit s f out)
-    (back : out = none ∨ out = some .again) (m : within s limit) : f.vacant ⊆ limit := by
+theorem jump (h : Arrives table name limit r f out)
+    (back : out = none ∨ out = some .again) (m : within r.post limit) : f.vacant ⊆ limit := by
   rcases back with rfl|rfl
   · exact Fits.within h m
   exact h
 
-theorem merged (h : Arrives table name limit s f out ∨ Arrives table name limit u f out) :
-    Arrives table name limit (join s u) f out := by
+theorem merged (h : Arrives table name limit r f out ∨ Arrives table name limit t f out) :
+    Arrives table name limit (combine r t (join r.post t.post)) f out := by
   cases out
   · apply blank
     intro i v
     rcases h with x|y
     · exact List.mem_eraseDups.mpr (List.mem_append_left _ (Fits.possible x v))
     exact List.mem_eraseDups.mpr (List.mem_append_right _ (Fits.possible y v))
-  case some e => cases e <;> exact h.elim id id
+  case some e =>
+    cases e <;> try exact h.elim id id
+    rcases h with ⟨row,mem⟩|⟨row,mem⟩
+    · exact ⟨row,fun _ m => List.mem_append_left _ (mem m)⟩
+    exact ⟨row,fun _ m => List.mem_append_right _ (mem m)⟩
+
+theorem then_last (h : Arrives table name limit t f out) :
+    Arrives table name limit (combine r t t.post) f out := by
+  cases out
+  · exact h
+  case some e =>
+    cases e <;> try exact h
+    exact ⟨h.1,fun _ m => List.mem_append_right _ (h.2 m)⟩
+
+theorem then_first {e : Exit} (h : Arrives table name limit r f (some e)) :
+    Arrives table name limit (combine r t t.post) f (some e) := by
+  cases e <;> try exact h
+  exact ⟨h.1,fun _ m => List.mem_append_left _ (h.2 m)⟩
 
 end Accord.Active

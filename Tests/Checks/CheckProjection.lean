@@ -231,8 +231,33 @@ private def activeSamples : IO Unit := do
       unless err.contains "被调者遗留非活跃位置" do throw (IO.userError err)
   IO.println "Active: nested and reversed variants returned 42, stale tag rejected"
 
+private def argumentSamples : IO Unit := do
+  for (file,name) in [("active-argument","recover"),("active-exit","plain")] do
+    let src ← SourceText.load s!"Tests/fixtures/{file}.ac"
+    let ps ← IO.ofExcept (checkSource src)
+    let out ← IO.ofExcept (interpret ps true 1000000 none [])
+    unless Active.check ps && out.value == 42 && out.events.count s!"Call {name}" == 2 do
+      throw (IO.userError s!"{file}: both return paths must be exercised")
+    let table := Active.infer ps
+    let some p := ps.find? (·.name == name) | throw (IO.userError s!"missing {name}")
+    if name == "recover" then
+      -- 两个实参数值夹住中间的枚举，第三列是资源，不弹出栈上的值。
+      let row : Active.Case := {holes := [3], facts := [(1,17),(2,1),(4,0),(5,25)]}
+      unless table.entries.contains ("recover",row) do
+        throw (IO.userError "recover: incorrect tag or argument order")
+      let unknown := {table with entries := [("recover",{row with facts := []})]}
+      let forged := {table with entries := [("recover",{row with facts := [(2,0)]})]}
+      if Active.validate unknown p || Active.validate forged p ||
+          ps.all (Active.validate {table with entries := []}) then
+        throw (IO.userError "recover: unproven, false or missing tag was trusted")
+    else
+      if Activation.checked p || ps.all (Active.validate {table with rows := []}) then
+        throw (IO.userError "plain: return path must depend on verified rows")
+  IO.println "Active: argument order and branch results checked, bad candidates rejected"
+
 def main : IO Unit := do
   activeSamples
+  argumentSamples
   let floats := "Tests/fixtures/f64-cell.ac"
   let fp ← IO.ofExcept (checkSource (← IO.FS.readFile floats) (grants := ["Thread"]))
   let mut tally ← classify floats fp {}

@@ -29,11 +29,17 @@ def OnStack (f : Frame) : Mark → Prop
   | .decision x n => ∃ a vs, f.vars[x]? = some (.scalar a) ∧
       f.stack = .scalar (if a == n then 1 else 0) :: vs
 
+def Reads (f : Frame) (xs : List Source) :=
+  ∀ ⦃i : Nat⦄ ⦃v : Source⦄, xs[i]? = some v → f.stack[i]? = match v with
+    | .inl k => f.vars[k]?
+    | .inr n => some (.scalar n)
+
 structure Fits (s : State) (f : Frame) : Prop where
   certain : Knows f s.facts
   cases : ∃ c ∈ s.cases, Knows f c.facts ∧ f.vacant ⊆ s.holes ++ c.holes
   stack : OnStack f s.top
   exportRow : Encodes f s.row
+  reads : Reads f s.pushed
 
 variable {s : State} {a f g : Frame} {op : Op} {xs : Facts}
     {written old : List Nat} {row : Row} {k : Nat} {t : Ty} {fields : Fields}
@@ -47,7 +53,7 @@ theorem Fits.possible (h : Fits s f) : f.vacant ⊆ s.possible := by
   exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨c,mem,yes⟩)
 
 theorem blank (sub : f.vacant ⊆ old) : Fits {holes := old} f := by
-  exact ⟨by simp [Knows],⟨{},by simp,by simp [Knows],by simpa using sub⟩,trivial,trivial⟩
+  exact ⟨by simp [Knows],⟨{},by simp,by simp [Knows],by simpa using sub⟩,trivial,trivial,by simp [Reads]⟩
 
 theorem Knows.keep (h : Knows f xs) (ch : Changes f g written old) :
     Knows g (Active.keep written xs) := by
@@ -90,7 +96,7 @@ theorem Fits.clock (h : Fits s f) (ok : tick f = .ok g) : Fits s g := by
   · contradiction
   cases ok
   obtain ⟨c,mem,known,sub⟩ := h.cases
-  refine ⟨h.certain,⟨c,mem,known,sub⟩,?_,Encodes.restrict h.exportRow (fun _ => rfl) (by exact List.Subset.refl _) rfl⟩
+  refine ⟨h.certain,⟨c,mem,known,sub⟩,?_,Encodes.restrict h.exportRow (fun _ => rfl) (by exact List.Subset.refl _) rfl,h.reads⟩
   have top := h.stack
   cases x : s.top <;> rw [x] at top <;> exact top
 

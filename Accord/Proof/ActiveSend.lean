@@ -1,4 +1,5 @@
 import Accord.Proof.ActiveRelay
+import Accord.Proof.ActiveScalars
 import Accord.Proof.ActiveSource
 
 /-! 只给调用约定中实际传递的资源列建立输入条件。
@@ -7,7 +8,8 @@ namespace Accord.Active
 open Run Run.Physical Run.Entry Acceptance
 
 def Covers (table : Table) (name : String) (args : List Input.Arg) (f : Frame) :=
-  ∀ ⦃j m x⦄, args[j]? = some (m,x) → m.heap → x ∈ f.vacant → j+1 ∈ table.inputs name
+  ∀ ⦃a b cross⦄, enter f args cross = .ok (a,b) →
+    ∀ label, Fits (table.start name) (stamp b label)
 
 def Allowed (table : Table) (f : Frame) : Op → Prop
   | .invoke t args .. => Covers table t.text args f
@@ -17,21 +19,28 @@ def Offered (table : Table) (name : String) (f : Frame) :=
   ∃ row ∈ table.results name, Encodes f row
 
 def Offers (table : Table) (ps : Array Procedure) (d : Nat) (sub : ChildProof) :=
-  ∀ ⦃p f g⦄, sub p f → f.vacant ⊆ table.inputs p.name → f.stack = [] →
+  ∀ ⦃p f g⦄, sub p f → Fits (table.start p.name) f → f.stack = [] →
     executeCode ps (d+1) p.code f = .ok g → Offered table p.name g
 
 variable {table : Table} {s : State} {f g root : Frame} {op : Op} {ps : Array Procedure}
     {d : Nat} {sub : ChildProof} {args : List Input.Arg} {name : String} {p : Procedure}
 
-theorem Covers.start {cross} (ok : Covers table p.name args f) (entry : MixedInputs f g args cross) :
-    g.vacant ⊆ table.inputs p.name := by
-  intro i v
-  obtain ⟨j,m,x,rfl,h,heap,gap⟩ := Activation.input_hole entry v
-  exact ok h heap gap
+theorem empty_start (vacant : f.vacant = []) : Fits (table.start name) f := by
+  refine ⟨by simp [Table.start,Knows],⟨{},.head _,by simp [Knows],?_⟩,trivial,trivial,by simp [Table.start,Reads]⟩
+  rw [vacant]
+  exact List.nil_subset _
+
+theorem Covers.hole {a b cross j m x} (cover : Covers table name args f)
+    (entry : enter f args cross = .ok (a,b)) (hit : args[j]? = some (m,x))
+    (heap : m.heap) (gap : x ∈ f.vacant) : j+1 ∈ table.inputs name := by
+  have h := (enter_mixed entry).2.binding j _ hit
+  simp [Input.Bound,heap,gap] at h
+  have mem : j+1 ∈ b.vacant := h.2
+  exact (cover entry "").possible mem
 
 private theorem sent {j m x holes} (hit : args[j]? = some (m,x))
     (heap : m.heap) (gap : x ∈ holes) (base : Nat) :
-    (name,j+base) ∈ sends name holes base args := by
+    j+base ∈ sends holes base args := by
   induction args generalizing j base with
   | nil => simp at hit
   | cons hd tail ih =>
@@ -46,16 +55,32 @@ private theorem sent {j m x holes} (hit : args[j]? = some (m,x))
       rw [show j+1+base = j+(base+1) by omega,sends]
       split <;> simp [past]
 
-theorem allowed (h : Fits s f) (pass : calls s.possible op ⊆ table.holes) : Allowed table f op := by
+theorem allowed (h : Fits s f) (pass : calls s op ⊆ table.entries) : Allowed table f op := by
   cases op <;> try trivial
   case invoke t args _ _ _ =>
-    intro j m x hit heap gap
-    have request : (t.text,j+1) ∈ table.holes :=
-      pass (sent hit heap (h.possible gap) 1)
-    exact List.mem_filterMap.mpr ⟨_,request,by simp⟩
+    intro a b cross entry label
+    obtain ⟨c,mem,known,holes⟩ := h.cases
+    have sentHere : b.vacant ⊆ (sentCase s args c).holes := by
+      intro i v
+      obtain ⟨j,m,x,rfl,hit,heap,gap⟩ := Activation.input_hole (enter_mixed entry).2 v
+      exact sent hit heap (holes gap) 1
+    by_cases empty : (sentCase s args c).holes = []
+    · apply empty_start
+      rw [empty] at sentHere
+      exact List.eq_nil_iff_forall_not_mem.mpr fun _ m => List.not_mem_nil (sentHere m)
+    have got : (t.text,sentCase s args c) ∈ table.entries :=
+      pass (List.mem_filterMap.mpr ⟨c,mem,by simp [empty]⟩)
+    have both : Knows f (s.facts ++ c.facts) := by
+      intro i n hit
+      exact (List.mem_append.mp hit).elim (fun m => h.certain m) (fun m => known m)
+    refine ⟨by simp [Table.start,Knows],
+      ⟨sentCase s args c,.tail _ (List.mem_filterMap.mpr ⟨_,got,by simp⟩),?_,?_⟩,
+      trivial,trivial,by simp [Table.start,Reads]⟩
+    · exact enter_values (b := b) both h.reads entry
+    exact sentHere
 
 theorem transition (ih : Offers table ps d sub) (h : Fits s f)
-    (pass : calls s.possible op ⊆ table.holes) (bound : Tracked root f)
+    (pass : calls s op ⊆ table.entries) (bound : Tracked root f)
     (route : Route ps d sub f op) (ok : step ps d f op = .ok g) :
     Fits (advance table s op) g := by
   have regularStep := regular_step h bound route ok
@@ -65,21 +90,21 @@ theorem transition (ih : Offers table ps d sub) (h : Fits s f)
     cases route with
     | basic no => contradiction
     | refused _ reject => unfold step at ok; rw [reject] at ok; contradiction
-    | @invoke _ _ _ _ _ q caller child pick _ _ entry mix call proof handoff =>
+    | @invoke _ _ _ _ _ q caller child pick _ _ entry _ call proof handoff =>
       have same := Array.find?_some pick
       have id : q.name = t.text := beq_iff_eq.mp same
       have permit : Covers table q.name args f := id.symm ▸ (show Covers table t.text args f from grant)
       unfold step at ok
       rw [call] at ok
       obtain ⟨done,ran,res⟩ := bind_ok ok
-      obtain ⟨row,used,describes⟩ := ih proof (permit.start (g := child) mix)
+      obtain ⟨row,used,describes⟩ := ih proof (permit entry _)
         (Access.enter_shape (b := child) entry).2.2 ran
       obtain ⟨landed,leaveOk,rfl,_⟩ := handoff done g ran res
       obtain ⟨facts,holes⟩ := received leaveOk describes
       rw [(enter_mixed entry).1] at holes
       rw [id] at used
       refine ⟨by simp [advance,Knows],
-        ⟨receive (fields.getD []) row,List.mem_map.mpr ⟨_,used,rfl⟩,facts,?_⟩,trivial,trivial⟩
+        ⟨receive (fields.getD []) row,List.mem_map.mpr ⟨_,used,rfl⟩,facts,?_⟩,trivial,trivial,by simp [advance,Reads]⟩
       intro i mem
       rcases List.mem_append.mp (holes mem) with before|after
       · exact List.mem_append_left _ (List.mem_append.mpr

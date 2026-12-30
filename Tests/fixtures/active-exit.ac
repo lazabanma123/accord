@@ -1,0 +1,22 @@
+enum Found { Absent, Hit(Owned(i32)) }
+
+fn lookup = mode: i32 -> Found {
+    if mode == 0 { return Absent; }
+    let x = heap.new(42);
+    Hit(x)
+}
+
+fn plain = mode: i32 -> Owned(i32) {
+    let r = lookup(mode);
+    match r {
+        Absent => { let x = heap.new(10); return x; }
+        Hit(item) => { return item; }
+    }
+}
+
+fn main = () -> i32 {
+    let x = plain(0);
+    if x.read() != 10 { return -1; }
+    let y = plain(1);
+    y.read()
+}

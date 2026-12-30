@@ -8,7 +8,7 @@ variable {table : Table} {s : State} {a f g : Frame} {test ops tail : List Op}
     {ps : Array Procedure} {d : Nat} {sub : ChildProof} {name : String}
     {side : Bool} {limit : List Nat}
 
-theorem block_check (pass : (block table s ops).calls ⊆ table.holes) :
+theorem block_check (pass : (block table s ops).calls ⊆ table.entries) :
     Good table name (scan table limit s (.block ops)) := by
   rw [scan]
   refine ⟨?_,pass,?_⟩
@@ -23,9 +23,9 @@ theorem block_check (pass : (block table s ops).calls ⊆ table.holes) :
 
 theorem through (next : Route.Children ps d sub) (ih : Offers table ps d sub)
     (start : Tracked a f) (ok : Drive.runOps tick (step ps d) ops f = .ok g) (fits : Fits s f)
-    (pass : (block table s (ops ++ tail)).calls ⊆ table.holes) :
+    (pass : (block table s (ops ++ tail)).calls ⊆ table.entries) :
     Tracked a g ∧ Fits (block table s ops).post g ∧
-      (block table (block table s ops).post tail).calls ⊆ table.holes := by
+      (block table (block table s ops).post tail).calls ⊆ table.entries := by
   unfold Drive.runOps at ok
   induction ops generalizing s f with
   | nil => simp at ok; cases ok; exact ⟨start,fits,pass⟩
@@ -41,7 +41,7 @@ theorem through (next : Route.Children ps d sub) (ih : Offers table ps d sub)
 
 theorem through_block (next : Route.Children ps d sub) (ih : Offers table ps d sub)
     (start : Tracked a f) (ok : Drive.runOps tick (step ps d) ops f = .ok g) (fits : Fits s f)
-    (pass : (block table s ops).calls ⊆ table.holes) :
+    (pass : (block table s ops).calls ⊆ table.entries) :
     Tracked a g ∧ Fits (block table s ops).post g := by
   obtain ⟨t,h,_⟩ := through (tail := []) next ih start ok fits (by simpa)
   exact ⟨t,h⟩
@@ -49,7 +49,7 @@ theorem through_block (next : Route.Children ps d sub) (ih : Offers table ps d s
 theorem through_test (next : Route.Children ps d sub) (ih : Offers table ps d sub)
     (start : Tracked a f) (ok : Drive.testCond tick popCond (step ps d) test f = .ok (side,g))
     (fits : f.vacant ⊆ limit)
-    (pass : (block table {holes := limit} test).calls ⊆ table.holes)
+    (pass : (block table {holes := limit} test).calls ⊆ table.entries)
     (endTest : within (block table {holes := limit} test).post limit) :
     Tracked a g ∧ Fits {holes := limit} g := by
   unfold Drive.testCond at ok

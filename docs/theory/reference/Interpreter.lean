@@ -130,6 +130,11 @@ open Accord
 #print axioms Active.allowed_before
 #print axioms Active.delivered
 #print axioms Active.before
+#print axioms Active.stack_order
+#print axioms Active.enter_values
+#print axioms Active.updated_reads
+#print axioms Active.Covers.hole
+#print axioms Run.Entry.active_exit
 #print axioms Run.Entry.direct_return
 #print axioms Run.Entry.chain
 #print axioms Run.Entry.runSource_chain

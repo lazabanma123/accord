@@ -152,11 +152,15 @@
 
 [Active.infer](../../../Accord/IR/ActiveCalls.lean) 为整份过程表提出各过程可能收到的空列、可能返回的各组列。每组同时记录已知的整数和可能未激活的载荷。读取变量、压入整数再判等时，[分支规则](../../../Accord/IR/ActiveFrame.lean)只排除与实际判定矛盾的情况。变量改写会撤销相应事实。没有可用标签时保留所有可能。算法不认识 `Option`、`Result` 或固定的变体顺序，见[自定义枚举](../../../Tests/fixtures/active-reversed.ac)。
 
-`Active.validate` 独立复核每个过程。每次传入的空列要在目标入口范围内，依赖的实参必须活跃，所有返回情况都要被表覆盖，循环重新进入条件时也要满足上界。候选搜索有步数限制，达到上限仍要通过复核。[delivered 和 before](../../../Accord/Proof/ActiveSound.lean)用实际的执行深度归纳，分别验证子过程已完成时的返回行和调用点之前的状态，无须假设递归必然终止。
+`Active.validate` 独立复核每个过程。传入的空列及相关实参事实必须有对应的入口行，单个资源结果必须有活跃性证据，所有返回情况都要被表覆盖，循环重新进入条件时也要满足上界。候选搜索有步数限制，达到上限仍要通过复核。[delivered 和 before](../../../Accord/Proof/ActiveSound.lean)用实际的执行深度归纳，分别验证子过程已完成时的返回行和调用点之前的状态，无须假设递归必然终止。
 
 [direct_return 和 runSource_chain](../../../Accord/Proof/ActiveFault.lean)把这一复核用于真实调用。当 `checkProgram` 成功且同一份过程表通过 `Active.check` 时，深度预算内的直接调用能进入，子过程主体完成后也能交回结果。若源码执行中断，沿直接调用链可追到预算、条件、其他指令，或主过程完成后的结果种类及分配限额检查。闭包应用仍归入其他指令。
 
-`Active.check` 在证明和回归中单独运行。普通编译没有增加这一前提。当前分析会丢失跨参数传递的枚举标签，或无法回查从复合结果中直接抽出的资源。复核失败只说明缺少这项保证。
+[带标签的实参](../../../Tests/fixtures/active-argument.ac)把 `Option(Owned(i32))` 夹在两个普通整数中，分别传入 `None` 和 `Some(x)`。[实参规则](../../../Accord/IR/ActiveArgs.lean)只记录连续压入的整数或变量。普通值按弹栈后恢复的顺序定位，资源列不占值栈，标量写回从调用者的变量表取得。[stack_order 和 enter_values](../../../Accord/Proof/ActiveScalars.lean)从实际 `popArgs`、`enter` 证明每条已记录事实成立。入口按行把这些事实与空列保存在一起。没有空列的调用共用一条不带整数条件的行。
+
+[分支返回](../../../Tests/fixtures/active-exit.ac)还检验另一种情况。调用者直接把 `Hit(x)` 中的 `x` 返回，空分支改为创建新资源。沿出口正向核对可以排除单个资源结果为空。若正向分析保留了过多候选，还可用前述逆向实参条件。[active_exit](../../../Accord/Proof/ActiveFault.lean)接受任一种证据。
+
+`Active.check` 在证明和回归中单独运行，普通编译没有增加这一前提。分支汇合、循环边界或不认识的值栈运算可能丢失标签信息。复核失败只说明缺少这项保证。
 
 ## 过程怎样到达返回出口
 

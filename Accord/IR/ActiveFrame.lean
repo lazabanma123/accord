@@ -6,35 +6,31 @@ namespace Accord.Active
 open FrameInputs Activation
 
 abbrev Fields := List (Nat × Ty)
-abbrev Call := String × Nat
+abbrev Source := Sum Nat Int
 abbrev Facts := List (Nat × Int)
 abbrev Cell := Option Int × Bool
 abbrev Row := Option (List Cell)
 
-structure Table where
-  holes : List Call := []
-  rows : List (String × Row) := []
-  deriving BEq
-
-def Table.inputs (table : Table) (name : String) :=
-  table.holes.filterMap fun (t,i) => if name == t then some i else none
-
-def Table.results (table : Table) (name : String) : List Row :=
-  table.rows.filterMap fun (t,r) => if name == t then some r else none
-
-def sends (name : String) (holes : List Nat) : Nat → List (Passing × Nat) → List Call
-  | _, [] => []
-  | i, (m,x)::rest =>
-    let tail := sends name holes (i+1) rest
-    if m.heap && holes.contains x then (name,i)::tail else tail
-
-def calls (holes : List Nat) : Op → List Call
-  | .invoke t args .. => sends t.text holes 1 args
-  | _ => []
-
 structure Case where
   holes : List Nat := []
   facts : Facts := []
+  deriving BEq, ReflBEq, LawfulBEq, Repr
+
+abbrev Call := String × Case
+
+structure Table where
+  entries : List Call := []
+  rows : List (String × Row) := []
+  deriving BEq
+
+def Table.initial (table : Table) (name : String) : List Case :=
+  {} :: table.entries.filterMap fun (t,c) => if name == t then some c else none
+
+def Table.inputs (table : Table) (name : String) :=
+  (table.initial name).flatMap Case.holes
+
+def Table.results (table : Table) (name : String) : List Row :=
+  table.rows.filterMap fun (t,r) => if name == t then some r else none
 
 def keep (writes : List Nat) (facts : Facts) : Facts :=
   facts.filter fun (x,_) => !writes.contains x
@@ -67,7 +63,15 @@ structure State where
   facts : Facts := []
   cases : List Case := [{}]
   top : Mark := .clear
+  pushed : List Source := []
   row : Row := none
+
+def Table.start (table : Table) (name : String) : State := {cases := table.initial name}
+
+def recorded (s : State) : Op → List Source
+  | .get k => .inl k :: s.pushed
+  | .push n => .inr n :: s.pushed
+  | _ => []
 
 def State.possible (s : State) := s.holes ++ s.cases.flatMap Case.holes
 
@@ -110,6 +114,7 @@ def regular (s : State) (op : Op) : State :=
     facts := constants s op
     cases := s.cases.map fun c => {c with facts := keep (writes op) c.facts}
     top := mark s op
+    pushed := recorded s op
     row := rowAfter s op }
 
 def advance (table : Table) (s : State) (op : Op) : State :=
@@ -124,7 +129,7 @@ def consistent (k : Nat) (n : Int) (left : Bool) (c : Case) :=
 
 def choose (s : State) (left : Bool) : State :=
   match s.top with
-  | .decision x n => {s with cases := s.cases.filter (consistent x n left), top := .clear}
-  | _ => {s with top := .clear}
+  | .decision x n => {s with cases := s.cases.filter (consistent x n left), top := .clear, pushed := []}
+  | _ => {s with top := .clear, pushed := []}
 
 end Accord.Active

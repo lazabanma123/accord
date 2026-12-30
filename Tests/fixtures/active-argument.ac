@@ -1,0 +1,21 @@
+import std.core.option;
+
+fn recover = (left: i32, item: Option(Owned(i32)), right: i32) -> Owned(i32) {
+    match item {
+        Some(value) => { return value; }
+        None => {
+            let default_value = heap.new(left + right);
+            return default_value;
+        }
+    }
+}
+
+fn main = () -> i32 {
+    let missing: Option(Owned(i32)) = None;
+    let a = recover(17, missing, 25);
+    if a.read() != 42 { return -1; }
+    let x = heap.new(42);
+    let present: Option(Owned(i32)) = Some(x);
+    let b = recover(13, present, 7);
+    b.read()
+}

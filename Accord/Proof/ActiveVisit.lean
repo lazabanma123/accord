@@ -11,7 +11,7 @@ variable {table : Table} {s : State} {a f g : Frame} {xs : List Op}
 theorem visit (next : Route.Children ps d sub) (offer : Offers table ps d sub)
     (start : Tracked a f) (actual : Drive.Visit tick popCond (step ps d) c f g xs out)
     (fits : Starts s f c) (pass : Good table name (scan table limit s c)) :
-    Arrives table name limit (scan table limit s c).post g out := by
+    Arrives table name limit (scan table limit s c) g out := by
   induction actual generalizing s limit with
   | block ok =>
     rw [scan] at pass ⊢
@@ -19,7 +19,7 @@ theorem visit (next : Route.Children ps d sub) (offer : Offers table ps d sub)
   | @exit e =>
     have h : Fits _ _ := fits
     cases e
-    case returned => exact ⟨_,pass.rows (.head _),h.exportRow⟩
+    case returned => exact ⟨⟨_,pass.rows (.head _),h.exportRow⟩,h.possible⟩
     all_goals exact h.within pass.closed
   | next clk left clk' _ first last =>
     rw [scan] at pass ⊢
@@ -27,12 +27,12 @@ theorem visit (next : Route.Children ps d sub) (offer : Offers table ps d sub)
     have mid := (Walk.visit next (start.clock clk) left).last
     have here : Fits _ _ := fits
     have ok : Fits _ _ := first (start.clock clk) ((here.clock clk).starts _) x
-    exact last (mid.clock clk') ((ok.clock clk').starts _) y
+    exact then_last (last (mid.clock clk') ((ok.clock clk').starts _) y)
   | @skip _ _ _ _ _ ex _ clk _ first =>
     rw [scan] at pass ⊢
     have here : Fits _ _ := fits
     have seen := first (start.clock clk) ((here.clock clk).starts _) (separated pass).1
-    cases ex <;> exact seen
+    exact then_first seen
   | left cond clk _ first =>
     rw [scan] at pass ⊢
     have here : Fits _ _ := fits
@@ -63,7 +63,7 @@ theorem visit (next : Route.Children ps d sub) (offer : Offers table ps d sub)
 theorem trace (next : Route.Children ps d sub) (offer : Offers table ps d sub)
     (start : Tracked a f) (actual : Drive.Trace tick popCond (step ps d) c f g xs out)
     (fits : Starts s f c) (pass : Good table name (scan table limit s c)) :
-    Arrives table name limit (scan table limit s c).post g out := by
+    Arrives table name limit (scan table limit s c) g out := by
   obtain ⟨_,clk,body⟩ := actual
   exact visit next offer (start.clock clk) body (fits.clock clk) pass
 
