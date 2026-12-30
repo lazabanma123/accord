@@ -13,4 +13,15 @@ def width (b : Option Nat) (len : Nat) : Nat :=
 def tagRegion (b : Option Nat) (xs : List α) : List α :=
   xs.drop (width (some (b.getD 0)) xs.length)
 
+/-- 判别未激活列的两种证据。标记记录分支值，隔开则利用现有的
+    普通字段证明只弹出资源的操作无法到达它之前的空列。 -/
+inductive Rule where
+  | marker (value : Int)
+  | barrier
+  deriving BEq, ReflBEq, LawfulBEq, Repr
+
+def Rule.tag : Rule → Option Int
+  | .marker n => some n
+  | .barrier => none
+
 end Accord.Run.StoredShape

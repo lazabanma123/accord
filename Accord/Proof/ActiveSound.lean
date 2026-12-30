@@ -19,8 +19,8 @@ private theorem children (eq : n + (d+1) = 129) :
   exact bound
 
 private theorem send_back (pass : Valid table code.items) (proof : Access.Verified code n d p f)
-    (out : (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g table.tag ∧ Evidence (report table p) g) :
-    (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g table.tag ∧ Reply table p g :=
+    (out : (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g table.rule ∧ Evidence (report table p) g) :
+    (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g table.rule ∧ Reply table p g :=
   ⟨⟨out.1.1,accounted pass proof.member out.1.2⟩,out.2.1,reply pass proof.member out.2.2⟩
 
 private theorem guard_at (v : Access.Verified code (n+1) d p f) (depth : d ≤ 128)
@@ -43,7 +43,7 @@ private theorem guard_at (v : Access.Verified code (n+1) d p f) (depth : d ≤ 1
 theorem delivered (pass : Valid table code.items) (eq : budget+d = 129)
     (checked : Access.Verified code n d p f) (inputs : Bound table (table.start p.name) f)
     (empty : f.stack = []) (ok : executeCode code.items d p.code f = .ok g) (depth : d ≤ 128) :
-    (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g table.tag ∧ Evidence (report table p) g := by
+    (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g table.rule ∧ Evidence (report table p) g := by
   induction budget generalizing n d p f g with
   | zero => omega
   | succ budget ih =>

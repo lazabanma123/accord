@@ -211,6 +211,10 @@ open Accord
 #print axioms Active.move_out
 #print axioms Active.free_out
 #print axioms Active.delivered
+#print axioms Run.StoredShape.Barrier.pop
+#print axioms Run.StoredShape.Tags.sealed
+#print axioms Run.StoredShape.Tags.opened
+#print axioms Run.StoredShape.Tags.elements
 #print axioms Run.StoredShape.Trees.sealed
 #print axioms Run.StoredShape.Trees.opened
 #print axioms Run.StoredShape.Trees.elements

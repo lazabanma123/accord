@@ -163,11 +163,11 @@ def generate (ps : Array Procedure) (table : Table) : Table :=
   ps.foldl (fun acc p =>
     let r := report table p
     { bound := table.bound
-      tag := table.tag
+      rule := table.rule
       writebacks := (r.exits.eraseDups.filter (· ≤ p.modes.length)).map (p.name,·) ++ acc.writebacks
       replies := (((r.replies.map (summarize p)).eraseDups.filter fun c => !c.holes.isEmpty).map (p.name,·)) ++ acc.replies
       entries := r.calls.eraseDups ++ acc.entries,
-      rows := (r.results.eraseDups.map (p.name,·)) ++ acc.rows }) {bound := table.bound, tag := table.tag}
+      rows := (r.results.eraseDups.map (p.name,·)) ++ acc.rows }) {bound := table.bound, rule := table.rule}
 
 def propose (ps : Array Procedure) (s : Table) : Nat → Table
   | 0 => s
@@ -177,9 +177,9 @@ def propose (ps : Array Procedure) (s : Table) : Nat → Table
 
 -- 一轮先传入实参，下一轮才可能回传结果。预算只限制候选搜索，
 -- 到达上限仍要复核全表，绝不把超时当成证明。
-def inferWith (ps : Array Procedure) (bound : Option Nat) (tag : Option Int := none) :=
+def inferWith (ps : Array Procedure) (bound : Option Nat) (rule : Option Run.StoredShape.Rule := none) :=
   let steps := ps.foldl (fun n p => n + 1 + p.modes.countP Passing.heap) 1
-  propose ps {bound,tag} (2*steps)
+  propose ps {bound,rule} (2*steps)
 
 private def cuts : Op → List Nat
   | .openCell _ fields _ => fields.zipIdx.filterMap fun ((_,t),i) =>
@@ -203,6 +203,11 @@ private def uniform (ps : Array Procedure) : Table := Id.run do
   let ns := (ps.toList.flatMap fun p => collect cuts p.code).eraseDups.mergeSort (· ≤ ·)
   let base := shape ps ns
   if ps.all (fun p => (report base p).unresolved.isEmpty) then return base
+  if base.bound == some 0 && ps.any (fun p => !(p.code.allOps fun
+      | .elements (.take _ _ ty _) _ => !ty.resource
+      | _ => true)) then
+    let closed := inferWith ps (some 0) (some .barrier)
+    if ps.all (fun p => validate closed p && (report closed p).unresolved.isEmpty) then return closed
   let tags := base.rows.filterMap fun (_,r) => do
     let cells ← r
     if !cells.any Prod.snd then none else (← cells.head?).1
@@ -210,7 +215,7 @@ private def uniform (ps : Array Procedure) : Table := Id.run do
   let bounds := (base.bound :: some 0 :: ns.map (fun n => some (n+2))).eraseDups
   for n in (tags ++ constants).eraseDups.take 8 do
     for b in bounds.take 8 do
-      let candidate := inferWith ps b (some n)
+      let candidate := inferWith ps b (some (.marker n))
       if ps.all (fun p => validate candidate p && (report candidate p).unresolved.isEmpty) then
         return candidate
   return base
@@ -271,7 +276,7 @@ def infer (ps : Array Procedure) : Table := Id.run do
   let mut combined : Table := {}
   for group in groups do
     let t := uniform group
-    if combined.profiles.isEmpty then combined := {bound := t.bound,tag := t.tag}
+    if combined.profiles.isEmpty then combined := {bound := t.bound,rule := t.rule}
     combined := merge combined group t
   return combined
 

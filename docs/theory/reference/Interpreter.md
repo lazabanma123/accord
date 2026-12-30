@@ -277,6 +277,10 @@
 
 [装箱标签](../../../Accord/Proof/StoredTag.lean)提供一条可选约束。直接含有空列的记录，在可空区域的首列必须存有同一已知整数。整行保护或未保护时取记录首列。这个条件递归施加到子记录。装箱时前面的字段不改变标量，开箱时还须排除后面的字段覆盖标签。向缓冲区追加占位、改写元素或交换位置时不能采用该约束。候选取自实际返回行、整数指令和开箱字段，最多尝试八个不同整数和八个位置边界的组合。每组都要通过整表复核，超出预算的输入可能被保守拒绝。
 
+[记录尾部](../../../Accord/Proof/AggregateSafetyShape.lean)给出另一种证据。若装箱可能引入空列，记录必须以普通值结束。在它之后可以追加活的资源对象，再按相反顺序弹出。[Barrier.pop](../../../Accord/Proof/AggregateSafetyShape.lean)证明成功弹出的资源一定不是空列，剩下的记录仍满足同一条件。普通值取自原有布局，解释器不插入额外字段。为使用这条规则，整组过程都不得弹出普通值、覆写或交换元素，也不能直接追加空列。检查器无法证实时仍保留原来的空列上界。
+
+[嵌套枚举](../../../Tests/Checks/CheckVecRecords.lean)把 `Tree(Pools)` 和 `Empty` 存入同一向量。弹出的 `Empty` 外层对象有效，内部两个缓冲区位置仍是空列。[反例](../../../Tests/Checks/CheckPresence.lean)先弹走末尾的普通值、把空列交换到末尾，或在末尾追加空列。三者在原始执行中都会读到未激活的资源，整表复核均报告 `RESOURCE_INACTIVE`。
+
 [链表对照](../../../Tests/Checks/CheckPresence.lean)保留 `None` 的空载荷，把标签改成 `Some`，投影仍能闭合，递归开箱前的检查会报告 `RESOURCE_INACTIVE`。[AtStep.root_live](../../../Accord/Proof/SafetyStep.lean)保证所有实际使用的容器根、启动句柄和无条件等待目标都有活槽。[AtStep.launched](../../../Accord/Proof/SafetyStep.lean)还给出顺序模型中启动一定成功，等待表恰好多一项，未激活的可选输入不会登记借读。
 
 ## 过程怎样到达返回出口

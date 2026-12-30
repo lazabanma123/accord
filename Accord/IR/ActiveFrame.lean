@@ -22,13 +22,13 @@ abbrev Call := String × Case
 /-- 共享同一棵存储树的过程必须对可空列使用相同约定。 -/
 structure Profile where
   bound : Option Nat
-  tag : Option Int
+  rule : Option Run.StoredShape.Rule
   deriving BEq, ReflBEq, LawfulBEq, Repr
 
 structure Table where
   -- 存储列的保护范围见 StoredShape.width。
   bound : Option Nat := some 0
-  tag : Option Int := none
+  rule : Option Run.StoredShape.Rule := none
   -- 空表沿用统一规则。分组后为每个过程登记实际采用的约定。
   profiles : List (String × Profile) := []
   -- 返回时仍可能为空的形参，编号从 1 开始。
@@ -39,7 +39,9 @@ structure Table where
   rows : List (String × Row) := []
   deriving BEq
 
-def Table.profile (t : Table) : Profile := ⟨t.bound,t.tag⟩
+def Table.tag (t : Table) := t.rule.bind Run.StoredShape.Rule.tag
+
+def Table.profile (t : Table) : Profile := ⟨t.bound,t.rule⟩
 
 def Table.atName (t : Table) (name : String) : Profile :=
   (t.profiles.lookup name).getD t.profile
@@ -49,7 +51,7 @@ def Table.accepts (t : Table) (name : String) := t.atName name == t.profile
 def Table.focus (t : Table) (name : String) : Table :=
   if t.accepts name then t else
     let r := t.atName name
-    {t with bound := r.bound, tag := r.tag}
+    {t with bound := r.bound, rule := r.rule}
 
 def Table.initial (table : Table) (name : String) : List Case :=
   {} :: table.entries.filterMap fun (t,c) => if name == t then some c else none
@@ -238,18 +240,25 @@ def tagInput (b : Option Nat) (n : Int) (s : State) (fs : Fields) :=
       | (x,t)::_ => !t.resource && (s.facts ++ c.facts).contains (x,n)
       | _ => false
 
-def tagSafe (b : Option Nat) (n : Int) (s : State) : Op → Bool
-  | .seal _ fs => tagInput b n s fs
+def endSafe (s : State) (fs : Fields) : Bool :=
+  !(ResultPorts.owners fs).any s.possible.contains ||
+    fs.getLast?.any (fun (_,t) => !t.resource)
+
+def tagSafe (b : Option Nat) (r : Run.StoredShape.Rule) (s : State) : Op → Bool
+  | .seal _ fs => match r with
+    | .marker n => tagInput b n s fs
+    | .barrier => endSafe s fs
+  | .elements (.take _ _ t _) _ => r != .barrier || t.resource
   | .elements (.append _ x t) _ => !t.resource || !s.possible.contains x
   | .elements (.swapLast ..) _ | .elements (.set ..) _ => false
   | _ => true
 
 def packs (table : Table) (s : State) (op : Op) :=
-  packWidth table s op && table.tag.all (fun n => tagSafe table.bound n s op)
+  packWidth table s op && table.rule.all (fun r => tagSafe table.bound r s op)
 
 def extracted (table : Table) : Op → List Nat
   | .openCell _ xs _ => ResultPorts.owners (xs.drop (Run.StoredShape.width table.bound xs.length))
-  | .elements (.take _ x t _) _ => if table.bound.isSome && t.resource then [x] else []
+  | .elements (.take _ x t _) _ => if (table.bound.isSome && t.resource) && table.rule != some .barrier then [x] else []
   | _ => []
 
 -- 循环入口可以把结果名列为可能空置。新列在交接之前还没有绑定。

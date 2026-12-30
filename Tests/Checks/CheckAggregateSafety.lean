@@ -10,7 +10,7 @@ open Accord Accord.Run StoredShape
 private def layout : CellLayout := {size := 8,alignment := 8}
 
 -- 只有每一处空列都与同一标签配对时，开箱后才可以按标签筛选。
-private def tagged : Active.Table := {tag := some 1}
+private def tagged : Active.Table := {rule := some (.marker 1)}
 private def pending : Active.State := {holes := [2],facts := [(1,1)]}
 private def resultFields : Active.Fields := [(1,.i32),(2,.cell .i32)]
 #guard Active.packs tagged pending (.seal 3 resultFields)
@@ -129,7 +129,12 @@ private def boxed : IO Unit := do
     let p ← IO.ofExcept (checkProgram src (grants := ["Thread","IO"]))
     let ps := p.code.items
     let t := Active.infer ps
-    unless t.tag == some 1 && !(ps.all (Active.validate {t with tag := some 0})) do
+    -- 主规则和记录这条规则的分组条目一起改，只改表头会被 focus 还原。
+    let wrong : Active.Table := {t with
+      rule := some (.marker 0)
+      profiles := t.profiles.map fun (name,r) =>
+        (name,if r.rule == some (.marker 1) then {r with rule := some (.marker 0)} else r)}
+    unless t.tag == some 1 && !(ps.all (Active.validate wrong)) do
       throw (IO.userError s!"{name} 未核对装箱标签")
     if name == "typed-task-result" then
       let out ← IO.ofExcept (p.run true 1000000)

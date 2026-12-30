@@ -28,7 +28,7 @@ def Offered (table : Table) (name : String) (f : Frame) :=
 def Offers (table : Table) (ps : Array Procedure) (d : Nat) (sub : ChildProof) :=
   ∀ ⦃p f g⦄, sub p f → Bound table (table.start p.name) f → f.stack = [] →
     executeCode ps (d+1) p.code f = .ok g →
-      (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g table.tag ∧
+      (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g table.rule ∧
         Reply table p g
 
 variable {table : Table} {s : State} {f g root : Frame} {op : Op} {ps : Array Procedure}
@@ -71,7 +71,7 @@ private theorem sent {j m x holes} (hit : args[j]? = some (m,x))
       rw [show j+1+base = j+(base+1) by omega,sends]
       split <;> simp [past]
 
-theorem allowed (h : Fits s f) (trees : StoredShape.Trees table.bound f table.tag)
+theorem allowed (h : Fits s f) (trees : StoredShape.Trees table.bound f table.rule)
     (stored : packs table s op) (pass : calls s op ⊆ table.entries) : Allowed table f op := by
   cases op <;> try trivial
   case invoke t args _ _ _ =>

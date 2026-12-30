@@ -5,7 +5,7 @@ import Accord.Proof.AggregateSafetyShape
 namespace Accord.Run.StoredShape
 open Physical Acceptance
 
-variable {tag : Option Int} {b : Option Nat} {f g : Frame} {ps : Array Procedure} {op : Op}
+variable {tag : Option Rule} {b : Option Nat} {f g : Frame} {ps : Array Procedure} {op : Op}
     {d : Nat} {sub : ChildProof}
 
 def notCell : Op → Bool

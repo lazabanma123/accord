@@ -23,8 +23,8 @@ def Evidence (r : Report) (f : Frame) := ∃ c ∈ r.replies, Represents f c
 def Arrives (table : Table) (name : String)
     (r : Report) (f : Frame) : Option Exit → Prop
   | none => Bound table r.post f
-  | some .returned => (Offered table name f ∧ f.vacant ⊆ r.exits) ∧ StoredShape.Trees table.bound f table.tag ∧ Evidence r f
-  | some _ => StoredShape.Trees table.bound f table.tag
+  | some .returned => (Offered table name f ∧ f.vacant ⊆ r.exits) ∧ StoredShape.Trees table.bound f table.rule ∧ Evidence r f
+  | some _ => StoredShape.Trees table.bound f table.rule
 
 variable {table : Table} {s u : State} {a f g : Frame} {test ops : List Op}
     {ps : Array Procedure} {d : Nat} {sub : ChildProof} {name : String}

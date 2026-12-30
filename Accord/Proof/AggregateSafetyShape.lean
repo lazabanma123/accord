@@ -16,15 +16,48 @@ inductive Family (b : Option Nat) : List Stored → Prop where
   | object (children : Family b kids) (tail : Family b xs) :
       Family b (.owned n kids :: xs)
 
-/-- 出现空列时，当前记录的标签区域首列必须给出约定的标量。
-    约束递归施加到子记录，不把尾部当作一条新记录。 -/
-inductive Tagged (b : Option Nat) (n : Int) : List Stored → Prop where
-  | mk (head : Stored.vacant ∈ xs → (tagRegion b xs).head? = some (.value (.scalar n)))
+/-- 若记录中有空列，最后的空列之后还存在至少一列普通值。
+    只弹出所有权对象时不可能越过这列。 -/
+inductive Barrier : List Stored → Prop where
+  | nil : Barrier []
+  | value (xs : List Stored) (v : Value) : Barrier (xs ++ [.value v])
+  | object (ok : Barrier xs) (j kids) : Barrier (xs ++ [.owned j kids])
+
+theorem Barrier.pop {xs : List Stored} {part : Stored} (h : Barrier (xs ++ [part])) (own : ∀ val, part ≠ .value val) :
+    part ≠ .vacant ∧ Barrier xs := by
+  generalize e : xs ++ [part] = zs at h
+  cases h with
+  | nil => simp at e
+  | value pre v =>
+    have eq := congrArg List.reverse e
+    simp at eq
+    exact False.elim (own v eq.1)
+  | object ok j kids =>
+    have eq := congrArg List.reverse e
+    simp at eq
+    rw [eq.1,eq.2]
+    exact ⟨by simp,ok⟩
+
+theorem Barrier.snoc {xs : List Stored} {v : Stored} (h : Barrier xs) (ne : v ≠ .vacant) :
+    Barrier (xs ++ [v]) := by
+  cases v with
+  | value v => exact .value _ _
+  | vacant => contradiction
+  | owned j kids => exact .object h j kids
+
+def Rule.valid (b : Option Nat) (xs : List Stored) : Rule → Prop
+  | .marker n => (tagRegion b xs).head? = some (.value (.scalar n))
+  | .barrier => Barrier xs
+
+/-- 只在出现空列时要求记录满足所选规则。递归施加到子记录，
+    不把尾部当作一条新记录。 -/
+inductive Tagged (b : Option Nat) (n : Rule) : List Stored → Prop where
+  | mk (head : Stored.vacant ∈ xs → Rule.valid b xs n)
       (sub : ∀ j ys, Stored.owned j ys ∈ xs → Tagged b n ys) : Tagged b n xs
 
 theorem Tagged.empty {b n} : Tagged b n [] := ⟨by simp,by simp⟩
 
-def Shape (b : Option Nat) (xs : List Stored) : Option Int → Prop
+def Shape (b : Option Nat) (xs : List Stored) : Option Rule → Prop
   | none => Family b xs
   | some n => Family b xs ∧ Tagged b n xs
 
@@ -33,7 +66,7 @@ theorem Shape.empty {b tag} : Shape b [] tag := by
   · exact Family.nil
   exact ⟨Family.nil,Tagged.empty⟩
 
-def Trees (b : Option Nat) (f : Frame) (tag : Option Int := none) :=
+def Trees (b : Option Nat) (f : Frame) (tag : Option Rule := none) :=
   ∀ s, Shape b (content f s) tag
 
 def Inputs (b : Option Nat) (f : Frame) (fields : List (Nat × Ty)) :=
@@ -42,7 +75,7 @@ def Inputs (b : Option Nat) (f : Frame) (fields : List (Nat × Ty)) :=
 def Outputs (b : Option Nat) (f g : Frame) (fields : List (Nat × Ty)) :=
   g.vacant ⊆ f.vacant ++ ResultPorts.owners (fields.drop (width b fields.length))
 
-variable {tag : Option Int} {b : Option Nat} {f g : Frame}
+variable {tag : Option Rule} {b : Option Nat} {f g : Frame}
 
 theorem Trees.of_eq (old : Trees b f tag) (eq : g.trees = f.trees) : Trees b g tag := by
   intro s

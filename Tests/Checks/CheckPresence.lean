@@ -58,6 +58,30 @@ private def vacantParent (op : Op) := heap ++ [.vacant 1 1,op] ++ finish
 #guard [Op.seal 1 [],.openCell 1 [] [],.launch 1 none].all fun op =>
   rejected (vacantParent op) "RESOURCE_INACTIVE: main" "TASK: 任务或输入未绑定"
 
+-- 同一棵树有空列和普通值。只弹出追加的资源不会越过普通值。
+-- 若先弹走普通值、交换尾部和空列，或直接追加空列，再读出的就会是占位。
+private def envelope (pre : List Op) : List Op :=
+  parent ++ [.vacant 2 2, .push 1,.set 5, .seal 1 [(2,.cell .i32),(5,.i32)]] ++ pre ++
+    [.push 256,.elements (.take 1 4 (.cell .i32) 2) layout,.drop,
+     .mem (.read 4) "value",.drop,.mem (.free 4) "value"] ++ finish
+
+private def attach : List Op := [.push 7,.fresh 3 2 "value",.push 256,
+  .elements (.append 1 3 (.cell .i32)) layout,.drop]
+private def eraseEnd : List Op := [.push 256,.elements (.take 1 6 .i32 0) layout,.drop]
+private def reorderEnd : List Op := [.push 0,.set 8,.push 256,.elements (.swapLast 1 8) layout,.drop]
+private def appendGap : List Op := [.vacant 3 2,.push 256,.elements (.append 1 3 (.cell .i32)) layout,.drop]
+
+private def nested := mainIR (envelope attach)
+#guard (checkProcedures nested).isOk && (ExitPorts.main nested).isOk
+#guard (Active.infer nested).rule == some .barrier
+#guard (ResourceCheck.certify nested).isOk
+#guard match interpret nested false 1000 (some 2) with
+  | .ok out => out.value == 42
+  | _ => false
+
+#guard [eraseEnd,reorderEnd,appendGap].all fun ops =>
+  rejected (envelope ops) "RESOURCE_INACTIVE: main" "RESOURCE: 无法执行"
+
 -- 分组只能提出候选。直接调用双方必须使用相同规则，动态入口不能
 -- 私换存储规则，孤立过程也仍然复核自身。
 private def tk : Token := {text := "other",line := 1,col := 1}
@@ -99,7 +123,7 @@ def main : IO Unit := do
   let ps := p.code.items
   let t := Active.infer ps
   unless t.bound == some 3 && t.tag == some 1 &&
-      !(ps.all (Active.validate {t with tag := some 0})) do
+      !(ps.all (Active.validate {t with rule := some (.marker 0)})) do
     throw (IO.userError "未验证内嵌标签")
   let out ← IO.ofExcept (p.run true 1000)
   unless out.value == 42 do throw (IO.userError "递归链表结果错误")
@@ -113,4 +137,4 @@ def main : IO Unit := do
   let roots ← IO.ofExcept (checkProgram (← SourceText.load "examples/multi-root.ac"))
   let result ← IO.ofExcept (roots.run true 1000000)
   unless result.value == 42 do throw (IO.userError "循环回边未能保留有效的根")
-  IO.println "presence: physical roots, packed scalars, vacant input, recursive tag, task, loop back edge OK"
+  IO.println "presence: physical roots, packed scalars, vacant input, recursive tag, protected tail, call groups, task, loop back edge OK"

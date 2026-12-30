@@ -11,7 +11,7 @@ variable {table : Table} {s : State} {f g root : Frame} {op : Op}
     {ps : Array Procedure} {d : Nat} {sub : ChildProof}
 
 def Bound (table : Table) (s : State) (f : Frame) :=
-  Fits s f ∧ Trees table.bound f table.tag
+  Fits s f ∧ Trees table.bound f table.rule
 
 theorem Bound.clock (h : Bound table s f) (clk : tick f = .ok g) : Bound table s g :=
   ⟨h.1.clock clk,h.2.clock clk⟩
@@ -26,12 +26,16 @@ private theorem append_safe {e label}
     simp [packWidth,protects,heap,fit.possible gap] at safe
   all_goals simpa [packWidth,ElementInputs] using safe
 
-private theorem expose {e label} (out : ElementOutputs table.bound f g e) :
+private theorem expose {e label} (out : ElementOutputs table.bound f g e)
+    (safe : table.rule = some .barrier → g.vacant ⊆ f.vacant) :
     g.vacant ⊆ f.vacant ++ extracted table (.elements e label) := by
-  cases e <;> simp only [ElementOutputs,extracted,List.append_nil] at out ⊢ <;> try exact out
+  by_cases b : table.rule = some .barrier
+  · exact fun _ m => List.mem_append_left _ (safe b m)
+  cases e <;> simp only [ElementOutputs,extracted,b,ne_eq,List.append_nil, bne_iff_ne,not_false_eq_true,
+    Bool.and_eq_true,and_true] at out ⊢ <;> try exact out
   split at out
   · rename_i h
-    simp only [h,↓reduceIte]
+    simp only [h]
     intro i m
     simpa [or_comm] using (out m)
   · rename_i h
@@ -53,20 +57,37 @@ private theorem sealTag {b n fields} (fit : Fits s f) (ok : tagInput b n s field
     refine ⟨_,_,_,rfl,yes.1,?_⟩
     exact yes.2.elim (fun v => fit.certain v) (fun v => known v)
 
+private theorem sealRule {b n fields x} (fit : Fits s f) (ok : tagSafe b n s (.seal x fields)) :
+    SealInput b f fields n := by
+  cases n with
+  | marker k => exact sealTag fit ok
+  | barrier =>
+    rintro ⟨i,name,gap⟩
+    have someGap : (ResultPorts.owners fields).any s.possible.contains :=
+      List.any_eq_true.mpr ⟨i,name,List.contains_iff_mem.mpr (fit.possible gap)⟩
+    simp only [tagSafe,endSafe,someGap,Bool.not_true,Bool.false_or,Option.any_eq_true] at ok
+    obtain ⟨⟨id,ty⟩,last,plain⟩ := ok
+    obtain ⟨pre,eq⟩ := List.getLast?_eq_some_iff.mp last
+    exact ⟨pre,id,ty,eq,by simpa using plain⟩
+
 private theorem elementTag {b n e label} (fit : Fits s f) (ok : tagSafe b n s (.elements e label)) :
-    TagElements f e := by
+    TagElements n f e := by
   cases e <;> first | trivial | contradiction | skip
-  intro owned gap
-  simp [tagSafe,owned,fit.possible gap] at ok
+  case append =>
+    intro owned gap
+    simp [tagSafe,owned,fit.possible gap] at ok
+  case take =>
+    rintro rfl
+    simpa [tagSafe] using ok
 
 def StoredStep (table : Table) (f g : Frame) : Op → Prop
   | .invoke .. => True
   | op@(.openCell _ fs _) =>
-    Trees table.bound g table.tag ∧ g.vacant ⊆ f.vacant ++ extracted table op ∧
+    Trees table.bound g table.rule ∧ g.vacant ⊆ f.vacant ++ extracted table op ∧
       ∀ n, table.tag = some n → TagOutput table.bound n f g fs
   | op@(.elements ..) =>
-    Trees table.bound g table.tag ∧ g.vacant ⊆ f.vacant ++ extracted table op
-  | _ => Trees table.bound g table.tag
+    Trees table.bound g table.rule ∧ g.vacant ⊆ f.vacant ++ extracted table op
+  | _ => Trees table.bound g table.rule
 
 theorem stored_step (h : Bound table s f) (safe : packs table s op)
     (bound : Tracked root f) (route : Route ps d sub f op)
@@ -81,36 +102,43 @@ theorem stored_step (h : Bound table s f) (safe : packs table s op)
       intro i m gap
       simp [packWidth] at widthOk
       exact widthOk i m (h.1.possible gap)) tr
-    change Trees table.bound g table.tag
-    cases tag : table.tag
+    change Trees table.bound g table.rule
+    cases tag : table.rule
     · exact out
     have before := h.2
     rw [tag] at before tagOk
-    exact out.withTags (before.tags.sealed (sealTag h.1 tagOk) tr)
+    exact out.withTags (before.tags.sealed (sealRule (x := box) h.1 tagOk) tr)
   case openCell box fields slots =>
     simp only [step,executeOp,bind_pure] at ok
     have tr := AggregateSafety.opened bound ok
     obtain ⟨out,gaps⟩ := h.2.base.opened tr
     refine ⟨?_,gaps,?_⟩
-    · cases tag : table.tag
+    · cases tag : table.rule
       · exact out
       have before := h.2
       rw [tag] at before
       exact out.withTags (before.tags.opened tr).1
     · intro n tag
+      have marker : table.rule = some (.marker n) := by
+        cases eq : table.rule with
+        | none => simp [Table.tag,eq] at tag
+        | some r =>
+          cases r <;> simp [Table.tag,eq,Rule.tag] at tag
+          rw [tag]
       have before := h.2
-      rw [tag] at before
-      exact (before.tags.opened tr).2
+      rw [marker] at before
+      exact (before.tags.opened tr).2 n rfl
   case elements =>
+    simp only [StoredStep]
     simp only [step,executeOp,bind_pure] at ok
     have tr := BufferProof.effect bound ok
     obtain ⟨out,v⟩ := h.2.base.elements (append_safe h.1 widthOk) tr
-    refine ⟨?_,expose (table := table) v⟩
-    cases tag : table.tag
-    · exact out
+    cases tag : table.rule
+    · exact ⟨out,expose (table := table) v (by simp [tag])⟩
     have before := h.2
     rw [tag] at before tagOk
-    exact out.withTags (before.tags.elements (append_safe h.1 widthOk) (elementTag h.1 tagOk) tr)
+    obtain ⟨tags,live⟩ := before.tags.elements (append_safe h.1 widthOk) (elementTag h.1 tagOk) tr
+    exact ⟨out.withTags tags,expose (table := table) v fun eq => live (Option.some.inj (tag.symm.trans eq))⟩
   case apply =>
     unfold step at ok
     cases route with
