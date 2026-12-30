@@ -82,5 +82,15 @@ open Accord
 #print axioms ReturnCheck.linked
 #print axioms Run.Entry.payload
 #print axioms Run.Entry.status
+#print axioms ExitPorts.checked_path
+#print axioms ExitPorts.exact_exit
+#print axioms Run.Entry.ready_exit
+#print axioms Run.Entry.service
+#print axioms Run.Entry.Transfer.assign
+#print axioms Run.Entry.Transfer.deliver
+#print axioms Run.Entry.dispute
+#print axioms Run.Entry.resume_iff
+#print axioms Run.Entry.progress
+#print axioms Run.Entry.transfer
 #print axioms Run.Entry.locate
 #print axioms Run.Entry.runSource_located

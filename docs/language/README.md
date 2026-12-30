@@ -1012,7 +1012,7 @@ lake env lean --run Main.lean --api-diff before.json after.json
 
 [整槽单步证明](../../Accord/Interpreter/Memory.lean)覆盖读取、写入、移交和释放。目标对象被任务借读时不能写、移交或释放。写入与释放还要求该对象本身没有未履行的等待义务。无关任务可以继续。未激活位置可以移交或清理，读写会被拒绝。活跃位置和未激活位置可能有相同的资源投影，证明可读还需核对变体标签。单帧对应关系要求不同绑定独占各自的槽。
 
-[共享形参证明](../../Accord/IR/SharedCall.lean)单独记录从子帧形参到暂停帧实参的链接。两个活跃堆实参同槽时，仅两个共享参数可以同时进入。对 `sum(a, a)`，两次读取都能映回调用者的同一名字，堆数据和世代保持不变。`enter_shared_many` 覆盖任意个已绑定且活跃的纯共享堆实参，允许重复。`SharedInputs.compose` 把嵌套转借接回外层，`read_shared_at` 在调用者满足 `Matches` 时按位置核对单次读取。[混合入口](../../Accord/Proof/MixedEntry.lean)覆盖任意长度的实参列表。两个参数位置取得同一物理槽时，两者都必须是共享读。[调用前的证明](../theory/reference/Interpreter.md#直接调用能否进入)把别名、默认堆、普通写回变量和值栈所需的检查接到实际执行路径。深度允许时，直接调用一定能完成装入。子过程执行成功后，[返回布局和普通值](../theory/reference/Interpreter.md#子过程交回哪些值)都有保证。资源归还和最终清理仍有单独的检查。
+[共享形参证明](../../Accord/IR/SharedCall.lean)单独记录从子帧形参到暂停帧实参的链接。两个活跃堆实参同槽时，仅两个共享参数可以同时进入。对 `sum(a, a)`，两次读取都能映回调用者的同一名字，堆数据和世代保持不变。`enter_shared_many` 覆盖任意个已绑定且活跃的纯共享堆实参，允许重复。`SharedInputs.compose` 把嵌套转借接回外层，`read_shared_at` 在调用者满足 `Matches` 时按位置核对单次读取。[混合入口](../../Accord/Proof/MixedEntry.lean)覆盖任意长度的实参列表。两个参数位置取得同一物理槽时，两者都必须是共享读。[调用前的证明](../theory/reference/Interpreter.md#直接调用能否进入)把别名、默认堆、普通写回变量和值栈所需的检查接到实际执行路径。深度允许时，直接调用一定能完成装入。子过程执行成功后，[返回布局和普通值](../theory/reference/Interpreter.md#子过程交回哪些值)都有保证。[归还资源时](../theory/reference/Interpreter.md#子过程归还哪些资源)，只读和独占写回形参、单个结果和复合资源列必须各自有唯一的交接位置。物理槽核对和最终清理仍有单独的检查。
 
 [跨层转借示例](../../Tests/fixtures/reborrow.ac)将同一个 `x` 借给两个 `ref` 形参，同时通过 `mut` 写入另一个对象。返回后可继续写入 `x`。[实际调用证明](../theory/reference/Interpreter.md#共享读怎样保持对象身份)覆盖这种重复转借和复合结果写回。对活跃的 `ref` 实参，成功返回时名字、槽号、世代、载荷和内部对象树保持不变。
 

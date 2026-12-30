@@ -1,6 +1,6 @@
 import Accord.Interpreter
 
-/-! 调用入口的正反例。保持同一指令顺序，只变更形参权限、实参或过程表。 -/
+/-! 直接调用和归还的正反例。保持同一指令顺序，只变更形参权限、实参或过程表。 -/
 namespace Accord.Tests.CallEntry
 open Run
 
@@ -28,7 +28,7 @@ private def earlier (ps : Array Procedure) :=
     PortScan.audit ps
 
 private def run (ps : Array Procedure) : Check Value := do
-  let f : Frame := {exec := {fuel := 256,events := none}}
+  let f : Frame := {exec := {fuel := 256,events := none,grants := some []}}
   let done ← executeCode ps 1 ps[0]!.code f
   finish done
 
@@ -149,5 +149,80 @@ private def mixedLayout : Code :=
   .seq (.block [.push 0]) (.branch full (.block [.push 1,.set 2,.gather [(2,.bool)]]))
 
 #guard resultRejected (invocation mixedLayout .i32)
+
+-- port 与 mem 的资源投影相同，后者实际释放对象。
+private def damaged : Array Procedure :=
+  let body : List Op := [.port (.create 0 0 0),.port (.create 1 1 0),.port (.create 2 2 0),
+    .push 42,.ret,.port (.free 2),.mem (.free 1) "x",.port (.free 0)]
+  #[caller .owned .shared 2,
+    {(callee .owned .shared) with code := .seq (.block body) (.exit .returned)}]
+
+private def delivered (body : List Op) (many : Bool) (direct : Bool := false) : Array Procedure :=
+  let targets := if many then [(3,Ty.ownedI32),(4,Ty.ownedI32)] else [(3,Ty.ownedI32)]
+  let fields := if direct then none else some targets
+  let slots := if many then [1,2] else [1]
+  let target := if direct then some 3 else none
+  let clear := if many then [Op.mem (.free 4) "other"] else []
+  let main : Procedure := {(default : Procedure) with
+    name := "main"
+    code := .seq (.block ([.push 0,.mem (.create 0 0 0) "heap",.invoke token [] target fields slots,
+      .push 42,.ret] ++ clear ++ [.mem (.free 3) "out",.mem (.free 0) "heap"])) (.exit .returned)}
+  let child : Procedure := {bundle with
+    output := if direct then some 1 else none
+    code := .seq (.block ([.port (.create 0 0 0)] ++ body ++ [.push 0,.ret,.port (.free 0)])) (.exit .returned)}
+  #[main,child]
+
+private def alloc : List Op := [.push 5,.fresh 1 1 "r"]
+private def sendOne : List Op := [.gather [(1,.ownedI32)],.port (.free 1)]
+private def twice : List Op := [.gather [(1,.ownedI32),(1,.ownedI32)],.port (.free 1)]
+
+-- 此前的过程、调用及布局检查都接受这些过程。只检查最后一项会掩盖回归。
+private def exitRejected (ps : Array Procedure) (why : String) : Bool :=
+  let views := ps.map ReturnCheck.view
+  earlier ps && ps.all (fun p => p.code.allOps (CallCheck.check ps) && FrameInputs.check ps p &&
+    CallStack.check p && p.code.allOps (ReturnCheck.check views)) &&
+    match checkProcedures ps, run ps with
+    | .error check, .error physical =>
+      check.startsWith "CALL_PORT:" && physical.contains why
+    | _, _ => false
+
+#guard exitRejected damaged "形参未归还"
+#guard exitRejected (delivered [] false true) "缺少结果对象"
+#guard exitRejected (delivered [.gather [(1,.ownedI32)]] false) "返回字段缺少所有者"
+#guard exitRejected (delivered (alloc ++ twice) true) "重复归还同一对象"
+#guard exitRejected (delivered (alloc ++ [.port (.free 1),.gather [(2,.ownedI32)]]) false)
+  "返回字段缺少所有者"
+#guard accepted (delivered (alloc ++ sendOne) false)
+#guard accepted (delivered (alloc ++ [.port (.free 1)]) false true)
+#guard accepted (delivered ([.vacant 1 1] ++ sendOne) false)
+#guard accepted (delivered (alloc ++ [.vacant 2 2,.gather [(1,.ownedI32),(2,.ownedI32)],
+  .port (.free 2),.port (.free 1)]) true)
+
+-- 未绑定外部函数在第一个 host 停住。可执行的模型和可能跳过的清理仍核对出口。
+private def hostFirst (model : String) (live : Option Nat) : Array Procedure :=
+  let ps := delivered [] false true
+  let child := ps[1]!
+  let host := Op.host {(default : External) with symbol := "test",model} live
+  #[ps[0]!,{child with code := .seq (.block [host]) child.code}]
+
+#guard (checkProcedures (hostFirst "" none)).toOption.isSome
+#guard (match run (hostFirst "" none) with
+  | .error msg => msg.startsWith "UNBOUND_FFI:"
+  | _ => false)
+#guard exitRejected (hostFirst "const" none) "缺少结果对象"
+#guard !(checkProcedures (hostFirst "" (some 1))).toOption.isSome
+
+-- 同一槽释放后再创建，名字和物理编号看起来都没变，所有权历史却已破坏。
+private def replaceService (ops : List Op) :=
+  invocation (.seq (.block (.mem (.free 0) "root" :: ops)) full) .i32
+
+#guard exitRejected (replaceService [.push 0,.mem (.create 0 0 0) "replacement"])
+  "调用改动了未移交的对象"
+#guard exitRejected (replaceService [.vacant 0 0]) "被调者遗留非活跃位置"
+
+-- 占位只表示这一列没有活载荷。单个结果必须是对象，原始解释器在交接后拒绝。
+#guard (match run (delivered [.vacant 1 1,.port (.free 1)] false true) with
+  | .error msg => msg.contains "被调者遗留非活跃位置"
+  | _ => false)
 
 end Accord.Tests.CallEntry

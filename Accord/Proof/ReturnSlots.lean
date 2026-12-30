@@ -85,7 +85,7 @@ structure Safe (a b f : Frame) (ps hs : List Nat) (i : Nat) : Prop where
     a.heap.data i = b.heap.data i ∧ i ∉ b.released
   live : ∀ s, f.env i = some s → (b.heap.data s).isSome
 
-private theorem one (ok : returnName a b f ps hs i seen = .ok next) :
+theorem returnName_ok (ok : returnName a b f ps hs i seen = .ok next) :
     Safe a b f ps hs i ∧
     (∀ s, s ∈ next ↔ s ∈ seen ∨ (f.env i = some s ∧ MustReturn a hs s)) ∧
     (∀ s, f.env i = some s → MustReturn a hs s → s ∉ seen) := by
@@ -157,7 +157,7 @@ private theorem scan {xs last : List Nat}
     | ok next =>
       rw [hit] at ok
       have tail := ih (seen := next) ok
-      obtain ⟨safe,more,fresh⟩ := one hit
+      obtain ⟨safe,more,fresh⟩ := returnName_ok hit
       refine ⟨?_,?_,?_,?_⟩
       · simpa using And.intro safe tail.safe
       · intro s

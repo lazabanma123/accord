@@ -1,4 +1,4 @@
-import Accord.Proof.ReturnStatus
+import Accord.Proof.ReturnProgress
 
 /-! 对真实中断逐层追踪直接调用。失败可能来自深度预算、子过程或写回。
     这里保留子帧的证明，不靠错误文本猜测出错层级。 -/
@@ -22,6 +22,9 @@ def Cause (code : CheckedProcedures) (n d : Nat) (childFault : ChildProof)
       ((executeCode code.items (d+1) q.code start = .error err ∧ childFault q start) ∨
         ∃ done, executeCode code.items (d+1) q.code start = .ok done ∧
           Status caller done args q.output target fields ∧
+          ExitPorts.Exact args q.output (Cross q args fields) done ∧
+          (Cross q args fields → done.env 0 = some 0) ∧
+          Obstacle caller done q.output err ∧
           back q caller args target fields done = .error err))
   | _ => True
 
@@ -60,7 +63,14 @@ private theorem describe {op ys}
     refine .inr ⟨depth,q,caller,child,pick,entry,route,proof,during,?_⟩
     rcases when with sub|⟨done,ok,bad⟩
     · exact .inl ⟨sub,ih proof sub⟩
-    exact .inr ⟨done,ok,status h next ran.walk pick entry proof ok,bad⟩
+    have facts := status h next ran.walk pick entry proof ok
+    obtain ⟨⟨_,found,fit⟩,_⟩ := prepare h next ran.walk
+    rw [pick] at found
+    cases found
+    have modes := Route.modes_eq (Bool.and_eq_true_iff.mp fit).1
+    have heap := service h next pick modes entry proof ok
+    obtain ⟨names,stage⟩ := transfer modes entry proof ok facts heap bad
+    exact .inr ⟨done,ok,facts,names,heap,stage,bad⟩
 
 /-- 不假设实参存在、无别名、堆有效或预算充足。沿真实的直接调用链递归，
     在每一层排除进入前的资源或实参错误，并给出归还时的载荷和只读绑定。 -/
