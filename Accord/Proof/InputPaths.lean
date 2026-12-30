@@ -15,8 +15,20 @@ private theorem Ext.refl (s : State) : Ext s s := ⟨id,fun _ h => h⟩
 private theorem Ext.trans (h : Ext s t) (j : Ext t u) : Ext s u :=
   ⟨fun a => j.heap (h.heap a),fun _ a => j.vars (h.vars a)⟩
 
+private theorem Ext.pack (h : Ext s t) {fields} (ok : packable s fields) :
+    packable t fields := by
+  apply List.all_eq_true.mpr
+  rintro ⟨i,ty⟩ member
+  have val := List.all_eq_true.mp ok _ member
+  dsimp only at val ⊢
+  split at val <;> rename_i which <;> simp [which] at val ⊢
+  · exact h.heap val
+  exact h.vars val
+
 private theorem Ext.check (h : Ext s t) (ok : require s x) : require t x := by
   cases x <;> try rfl
+  case «seal» => exact h.pack ok
+  case elements op _ => cases op <;> first | rfl | exact h.pack ok
   case gather =>
     simp only [require,List.all_eq_true] at ok ⊢
     exact fun i m => Std.HashSet.contains_iff_mem.mpr (h.vars (Std.HashSet.contains_iff_mem.mp (ok i m)))

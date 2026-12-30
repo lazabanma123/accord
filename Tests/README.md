@@ -45,7 +45,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 降级与缓存 | `lake build` 运行[解释器回归](Interpreter.lean)，区分 `type_of(make(1))` 与实际调用工厂的堆根和清理事件。`lake env lean --run Tests/Checks/CheckLowerCache.lean` 比较普通编译和缓存编译的结果、诊断及复用数 |
 | 直接调用的目标、签名、借读与独占、默认堆、写回变量、值栈、复合返回、出口交接名、单个结果的输入依赖、主帧资源交付限制以及循环和提前返回的栈检查 | `lake build Tests.CallEntry` 验证[手工过程](CallEntry.lean)在检查期被拒绝的原因，并直接执行同一份过程核对解释器的行为 |
 | 嵌套调用、同槽别名、端口、占位、返回列和清理预算 | `lake build` 包含[跨帧回归](FrameSound.lean)（含调用、默认堆和本地读写的端口反例，移动源与目标、槽提示与名字的对照，嵌套捕获和部分应用反例，以及保持槽号与世代却改变缓冲区元素的手工指令）和[容器移交与反例](ElementSound.lean)。`lake env lean docs/theory/reference/Interpreter.lean` 打印[解释器定理](../docs/theory/reference/Interpreter.md)的公理依赖 |
-| 容器与任务的实际名字 | `lake env lean --run Tests/Checks/CheckPresence.lean` 对照合法空箱、未绑定的箱子或缓冲区、缺少任务句柄或输入、父容器与字段重合。仅投影可闭合。缺失或重合的名字报 `RESOURCE_PRESENCE`，递归链表的 `None` 标签改为 `Some` 则报 `RESOURCE_INACTIVE`。正常链表和多根回收循环均返回 42 |
+| 容器与任务的实际名字 | `lake env lean --run Tests/Checks/CheckPresence.lean` 对照合法空箱、未绑定的箱子或缓冲区、缺少任务句柄或输入、父容器与字段重合。仅投影可闭合。缺失或重合的名字报 `RESOURCE_PRESENCE`，递归链表的 `None` 标签改为 `Some` 则报 `RESOURCE_INACTIVE`。装箱和追加缺少普通字段时报 `CALL_INPUT`，补上赋值后与正常链表、多根回收循环均返回 42 |
 | 分配额度 | `lake env lean --run Tests/Checks/CheckQuota.lean` 对照正常拆箱、预算恰好用满和差一份时的 OOM。手写 IR 把普通对象交给 0 号名字，绕开复核后漏退一份额度，复核时报 `RESOURCE_ROOT` |
 | 聚合交接 | `lake env lean --run Tests/Checks/CheckAggregateSafety.lean` 验证同槽借读、字段权限、嵌套对象、装箱标签和不同分配额度 |
 | 底层存储 | `lake env lean --run Tests/Checks/CheckStorageSafety.lean` 核对对齐、游标、配额、数组边界和有符号字段打包 |

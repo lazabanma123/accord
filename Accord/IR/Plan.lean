@@ -42,7 +42,7 @@ def checkProcedures (ps : Array Procedure) : Check CheckedProcedures := do
   let ⟨closures⟩ ← certify ps (fun p => p.code.allOps (CallCheck.closure ps))
     (fun n => s!"CALL_CLOSURE: {n} 的函数值缺少目标或需要跨帧交接资源")
   let ⟨inputs⟩ ← certify ps (FrameInputs.check ps)
-    (fun n => s!"CALL_INPUT: {n} 的默认堆、写回变量或普通返回列未就绪")
+    (fun n => s!"CALL_INPUT: {n} 的默认堆、写回变量、返回列或装入字段未就绪")
   let ⟨stack⟩ ← certify ps CallStack.check
     (fun n => s!"CALL_STACK: {n} 的调用缺少函数值、捕获值或普通值实参")
   let views := ps.map ReturnCheck.view

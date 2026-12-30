@@ -1,8 +1,8 @@
 import Accord.Proof.CallInputs
 import Accord.Proof.InputPaths
 
-/-! 由静态方案、真实执行前缀和已经完成的子调用，推出直接调用
-    所需的物理默认堆与普通写回值。条件、时钟不改变这两类信息。 -/
+/-! 由静态方案、真实执行前缀和已经完成的子调用，推出调用和装入
+    所需的物理默认堆与普通值。条件、时钟不改变这两类信息。 -/
 namespace Accord.Run.Entry
 open FrameInputs Physical
 
@@ -44,6 +44,25 @@ private theorem walk (w : Walk code.items d (Access.Verified code n (d+1)) a f p
     split at ok
     · exact ih (((completed bound r hit).ifPost child_returns).holds before) ok
     contradiction
+
+/-- 装箱或追加前，普通列已经有值，资源列的默认堆仍在。
+    即使指令本身没有成功，结论也来自被检查的前缀。 -/
+theorem pack_inputs {fields : List (Nat × Ty)}
+    (h : Access.Verified code (n+1) d p a)
+    (next : ExecutionPrefix p.code (pre ++ [op]))
+    (before : Walk code.items d (Access.Verified code n (d+1)) a a pre f)
+    (kind : ∀ s, FrameInputs.require s op = packable s fields) :
+    ∀ z ∈ fields, if z.2.resource then f.env 0 = some 0 else (f.vars[z.1]?).isSome := by
+  obtain ⟨u,pass,ready⟩ := FrameInputs.before (code.inputs _ h.member) next
+  have state := walk before h.entry.1.initial pass
+  rw [kind] at ready
+  rintro ⟨i,ty⟩ member
+  have val := List.all_eq_true.mp ready _ member
+  dsimp only at val ⊢
+  split at val <;> rename_i which
+  · rw [ite_eq_left which]; exact state.heap val
+  rw [ite_eq_right which]
+  exact Std.HashMap.mem_iff_isSome_getElem?.mp (state.vars (Std.HashSet.contains_iff_mem.mp val))
 
 def SharesHeap (args : List Input.Arg) (target : Option Nat) (fields : Option (List (Nat × Ty))) :=
   fields.isSome || target.isSome || args.any (·.1.heap)

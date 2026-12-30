@@ -1,6 +1,5 @@
-import Accord.Proof.SafetyEntry
+import Accord.Proof.SafetyPacking
 import Accord.Proof.StorageSafety
-import Accord.Proof.AggregateSafetyReady
 
 /-! 实际到达的指令。整槽操作不再要求外部提供活跃性、栈顶形状、
     空闲性或固定槽可用的假设。分配与子对象清理仍受执行额度约束。 -/
@@ -165,6 +164,7 @@ structure AtStep (code : CheckedProcedures) (d : Nat) (p : Procedure)
   permission : Lower.respects p.modes [] op
   exactPorts : op.exactHandoff
   present : Present f op
+  packing : Packing f op
   pre : Preconditions code.items f op
   replay : ∃ prefixOps a b us vs, Replayed root d p code prefixOps op f a b us vs
   whole : Memory.Whole op →
@@ -179,8 +179,10 @@ theorem Entered.at_step (entered : Entered program trace fuel limit d p root)
     AtStep program.code d p root op f := by
   have h := entered.checked
   obtain ⟨_,next,walk,_,permit,_⟩ := Before.verified_site h.verified here
+  have names := entered.present here
+  have pre := entered.preconditions here
   exact ⟨Before.arguments h.verified here,permit,Before.handoff h.verified h.depth here,
-    entered.present here,entered.preconditions here,
+    names,entered.packing here names.separate pre.tasks,pre,
     entered.replay here,fun kind => ⟨entered.whole_progress here kind,entered.whole_failure here kind⟩,
     fun kind => ⟨AggregateSafety.physical_inputs h.verified next walk kind,
       AggregateSafety.ready_iff h.verified next walk kind,
@@ -199,6 +201,41 @@ theorem AtStep.root_live (h : AtStep code d p root op f) {i}
   cases op <;> try exact used
   case launch => exact List.mem_cons.mpr (.inl (List.mem_singleton.mp used))
   case host input key => cases key <;> first | exact used | contradiction
+
+/-- 装入普通字段、移交唯一对象和跳过占位都已就绪。此时装箱
+    成功的充要条件仅是目标尚未被初始化。 -/
+theorem AtStep.seal_iff {box fields}
+    (h : AtStep code d p root (.seal box fields) f) :
+    ∃ s, liveSlot f box = .ok s ∧
+      ((∃ g, step code.items d f (.seal box fields) = .ok g) ↔ s ∉ f.trees) := by
+  obtain ⟨_,s,slot⟩ := h.root_live (i := box) (.head _)
+  have env := (Physical.live_ok slot).1
+  refine ⟨s,slot,(h.aggregate trivial).2.1.trans ?_⟩
+  constructor
+  · rintro ⟨j,atBox,unused,_⟩
+    exact Option.some.inj (atBox.symm.trans env) ▸ unused
+  exact fun gap => ⟨s,env,gap,h.packing s env⟩
+
+/-- 追加只剩布局标量和容量条件。没有对被追加值或其所有权的额外假设。 -/
+theorem AtStep.append_iff {box x ty l}
+    (h : AtStep code d p root (.elements (.append box x ty) l) f) :
+    ∃ s, liveSlot f box = .ok s ∧
+      ((∃ g, step code.items d f (.elements (.append box x ty) l) = .ok g) ↔
+        ∃ raw : Int, f.stack[0]? = some (.scalar raw) ∧
+          let n := (f.trees[s]?.getD #[]).size
+          let size := raw.toNat / 64
+          raw.toNat < 2^70 ∧ l.alignment ≤ 2^(raw.toNat % 64) ∧
+          Buffer.fits size l.size n ∧ Buffer.fits size l.size (n+1)) := by
+  obtain ⟨_,s,slot⟩ := h.root_live (i := box) (.head _)
+  have env := (Physical.live_ok slot).1
+  refine ⟨s,slot,(h.aggregate trivial).2.1.trans ?_⟩
+  constructor
+  · rintro ⟨raw,top,j,atBox,a,b,c,room,_⟩
+    have eq : j = s := Option.some.inj (atBox.symm.trans env)
+    subst j
+    exact ⟨raw,top,a,b,c,room⟩
+  rintro ⟨raw,top,a,b,c,room⟩
+  exact ⟨raw,top,s,env,a,b,c,room,h.packing s env⟩
 
 /-- 启动必定成功，恰好增加该句柄与实际输入槽之间的一条等待义务。
     未激活的可选输入不借读任何物理槽。 -/

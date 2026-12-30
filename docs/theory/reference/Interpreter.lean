@@ -33,6 +33,9 @@ open Accord
 #print axioms Run.Safety.Entered.chain
 #print axioms Run.Safety.AtStep.root_live
 #print axioms Run.Safety.AtStep.launched
+#print axioms Run.Safety.Entered.packing
+#print axioms Run.Safety.AtStep.seal_iff
+#print axioms Run.Safety.AtStep.append_iff
 #print axioms Active.Fits.reenter
 #print axioms Active.test_round
 #print axioms Active.iteration
@@ -133,6 +136,7 @@ open Accord
 #print axioms Run.Entry.completed
 #print axioms Run.Entry.block_size
 #print axioms Run.Entry.inputs
+#print axioms Run.Entry.pack_inputs
 #print axioms ReturnCheck.provided_of_covers
 #print axioms ReturnCheck.linked
 #print axioms Run.Entry.payload

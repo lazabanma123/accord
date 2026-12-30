@@ -263,6 +263,10 @@
 
 ### 装入后再取出的列
 
+[装入检查](../../../Accord/IR/FrameInputs.lean)与调用准备共用同一份普通变量和默认堆信息。装箱和追加所需的普通字段必须在所有到达路径上已经赋值，移交资源时必须能定位默认堆。[Entered.packing](../../../Accord/Proof/SafetyPacking.lean)用可写名唯一性、保留名字和任务空闲性，排除把自身、默认堆或任务仍占用的对象移入容器。允许合法的未激活列。
+
+[AtStep.seal_iff 和 append_iff](../../../Accord/Proof/SafetyStep.lean)进一步给出实际执行前的充要条件。装箱只需目标槽还没有存储树。追加只需合法的布局标量、对齐与容量。普通字段是否有值和资源移交是否合法都已由检查保证。
+
 [StoredShape.width](../../../Accord/IR/StoredShape.lean) 约定每条记录中必须活跃的前缀长度。整份程序共用一个边界，可以保护所有列、放开末尾若干列，或放弃对存储内容的假设。例如放开末尾两列时，四列记录只保护前两列，六列记录保护前四列。候选来自开箱指令，仍要逐个核对实际装箱点。可能重排元素的操作只能使用对任意位置都成立的约束。
 
 [嵌套存储不变量](../../../Accord/Proof/AggregateSafetyShape.lean)递归检查每个对象的内部记录。[装入与取出](../../../Accord/Proof/AggregateSafetyTransfer.lean)保持该不变量。[跨调用传递](../../../Accord/Proof/StoredStable.lean)按实际使用的存储树衔接父帧与子帧。[stored_step](../../../Accord/Proof/ActiveStored.lean)由此限制开箱和取元素可能新出现的占位。分析信息只存在于检查阶段。

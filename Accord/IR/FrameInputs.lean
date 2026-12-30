@@ -1,8 +1,8 @@
 import Accord.IR.Access
 import Accord.IR.PortScan
 
-/-! 记录调用和归还前必须确定的两个事实。默认堆确实由调用者传入或已在
-    本帧创建，普通写回实参与普通返回列已经有值。端口指令本身不初始化物理帧。 -/
+/-! 记录调用、归还和装入前必须确定的两个事实。默认堆确实由调用者传入或已在
+    本帧创建，普通写回实参、返回列和装入字段已经有值。端口指令本身不初始化物理帧。 -/
 namespace Accord.FrameInputs
 
 structure State where
@@ -39,10 +39,16 @@ def touched : Op → List Nat
   | op@(.invoke _ args ..) => updates args ++ writes op
   | op => writes op
 
+-- 标量必须可读。资源列即便经端口暂交，也不能占用默认堆槽。
+def packable (s : State) (fields : List (Nat × Ty)) :=
+  fields.all fun (x,t) => if t.resource then s.heap else s.vars.contains x
+
 def require (s : State) : Op → Bool
   | .invoke _ args target fields _ =>
     (!(fields.isSome || target.isSome || args.any (·.1.heap)) || s.heap) &&
       args.all (fun (m,x) => m != .update || s.vars.contains x)
+  | .seal _ fields => packable s fields
+  | .elements (.append _ x t) _ => packable s [(x,t)]
   | .gather xs => (columns xs).all s.vars.contains
   | _ => true
 

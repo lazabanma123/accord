@@ -41,6 +41,18 @@ private def emptyBox := mainIR (parent ++ [.seal 1 [],.openCell 1 [] []] ++ fini
   .elements (.append 1 1 (.cell .i32)) layout,.launch 1 (some 1),.seal 0 [],
   .openCell 1 [(1,.cell .i32)] [1]].all fun op => !Presence.valid op
 
+-- 空投影也可能缺少普通字段。保持控制流和目标不变，单独切换初始化。
+private def scalarInput (op : List Op) : Bool := Id.run do
+  let bad := mainIR (parent ++ op ++ finish)
+  let .error raw := interpret bad false 1000 none | return false
+  let .error msg := checkProcedures bad | return false
+  let good := mainIR (parent ++ [.push 7,.set 9] ++ op ++ finish)
+  let .ok result := interpret good false 1000 none | return false
+  return raw == "RESOURCE: 缺少字段值" && msg.startsWith "CALL_INPUT: main" &&
+    (checkProcedures good).isOk && (ResourceCheck.certify good).isOk && result.value == 42
+
+#guard scalarInput [.seal 1 [(9,.i32)]]
+#guard scalarInput [.push 64,.elements (.append 1 9 .i32) layout,.drop]
 
 private def vacantParent (op : Op) := heap ++ [.vacant 1 1,op] ++ finish
 #guard [Op.seal 1 [],.openCell 1 [] [],.launch 1 none].all fun op =>
@@ -71,4 +83,4 @@ def main : IO Unit := do
   let roots ← IO.ofExcept (checkProgram (← SourceText.load "examples/multi-root.ac"))
   let result ← IO.ofExcept (roots.run true 1000000)
   unless result.value == 42 do throw (IO.userError "循环回边未能保留有效的根")
-  IO.println "presence: physical roots, vacant input, recursive tag, task, loop back edge OK"
+  IO.println "presence: physical roots, packed scalars, vacant input, recursive tag, task, loop back edge OK"
