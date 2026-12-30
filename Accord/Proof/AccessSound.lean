@@ -16,7 +16,7 @@ def Path (code : CheckedProcedures) (d : Nat) (sub : ChildProof) (p : Procedure)
     NameBalance.Ready s {} ops ∧ Origin.Sourced ps last ∧ Keeps p.modes s last ∧
     ((∃ t, executeCode ps d p.code s = .ok t ∧ t = {last with exit := t.exit} ∧
       ExecutionPath p.code ops t.exit) ∨
-     (∃ err, executeCode ps d p.code s = .error err ∧ Stop ps d sub last p.code ops err))
+     (∃ err, executeCode ps d p.code s = .error err ∧ Stop ps d sub s last p.code ops err))
 
 def Verified (code : CheckedProcedures) : Nat → Nat → ChildProof
   | 0, _, _, _ => False

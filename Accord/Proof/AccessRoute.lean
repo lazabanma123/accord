@@ -124,15 +124,15 @@ theorem allowed {p : Procedure} (mem : p ∈ code.items) :
     p.code.allOps (respects p.modes []) :=
   ((Bool.and_eq_true _ _).mp (code.access p mem)).2
 
-theorem stop {p : Procedure} (mem : p ∈ code.items) (ih : Children code.items d sub next)
-    (bound : Tracked root f) (h : Valid p.modes f) (cut : Stop code.items d sub f p.code xs e) :
-    Stop code.items d next f p.code xs e := by
+theorem stop {entry} {p : Procedure} (mem : p ∈ code.items) (ih : Children code.items d sub next)
+    (bound : Tracked root f) (h : Valid p.modes f) (cut : Stop code.items d sub entry f p.code xs e) :
+    Stop code.items d next entry f p.code xs e := by
   cases cut with
   | clock failed => exact .clock failed
   | test failed => exact .test failed
   | limit => exact .limit
-  | op pre size call failed =>
-    exact .op pre size (route ih bound h call (pre.allOps (allowed mem) _ (by simp))).1 failed
+  | op pre size call failed place =>
+    exact .op pre size (route ih bound h call (pre.allOps (allowed mem) _ (by simp))).1 failed place
 
 theorem paired {p : Procedure} {ys} (mem : p ∈ code.items) (ih : Children code.items d sub next)
     (run : Paired code.items d sub f t xs ys) (h : Valid p.modes f)

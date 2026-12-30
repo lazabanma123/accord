@@ -1,0 +1,33 @@
+import std.core.result;
+import std.core.option;
+
+fn pass = x: Owned(i32) -> Owned(i32) { x }
+
+fn lookup = mode: i32 -> Result(Option(Owned(i32)), i32) {
+    if mode == 0 { return Err(9); }
+    if mode == 1 { return Ok(None); }
+    let x = heap.new(42);
+    Ok(Some(x))
+}
+
+fn use = mode: i32 -> i32 {
+    let r = lookup(mode);
+    match r {
+        Err(code) => { return code; }
+        Ok(entry) => {
+            match entry {
+                None => { return 1; }
+                Some(item) => {
+                    let y = pass(item);
+                    return y.read();
+                }
+            }
+        }
+    }
+}
+
+fn main = () -> i32 {
+    if use(1) != 1 { return -1; }
+    if use(0) != 9 { return -2; }
+    use(2)
+}

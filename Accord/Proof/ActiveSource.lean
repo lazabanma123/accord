@@ -67,9 +67,9 @@ private theorem path {c : Code} {out : Option Exit}
 def Missing (p : Procedure) (args : List Input.Arg) (f : Frame) :=
   ∃ j m x, args[j]? = some (m,x) ∧ m.heap ∧ j+1 ∈ demand p ∧ x ∈ f.vacant
 
-private theorem argument {args : List Input.Arg} {cross}
-    (mix : MixedInputs f g args cross) (need : i ∈ demand p) (gap : i ∈ g.vacant) :
-    Missing p args f := by
+theorem input_hole {args : List Input.Arg} {cross}
+    (mix : MixedInputs f g args cross) (gap : i ∈ g.vacant) :
+    ∃ j m x, i = j+1 ∧ args[j]? = some (m,x) ∧ m.heap ∧ x ∈ f.vacant := by
   cases i with
   | zero => exact False.elim (mix.placeholders.1 gap)
   | succ j =>
@@ -84,7 +84,7 @@ private theorem argument {args : List Input.Arg} {cross}
       split at h
       · rename_i heap
         split at h
-        · exact ⟨j,m,x,found,heap,need,List.contains_iff_mem.mp (by assumption)⟩
+        · exact ⟨j,m,x,rfl,found,heap,List.contains_iff_mem.mp (by assumption)⟩
         obtain ⟨_,_,_,act⟩ := h; contradiction
       exact False.elim (h.2.1 gap)
 
@@ -114,7 +114,8 @@ theorem missing {args : List Input.Arg} {caller child : Frame} {cross label err}
         have name : demand p = required := by simp [demand,valid]
         simp [inspect,hit] at valid
         obtain ⟨i,need,old⟩ := start _ valid
-        exact argument (enter_mixed entry).2 (name.symm ▸ need) old
+        obtain ⟨k,m,x,rfl,found,heap,gap⟩ := input_hole (enter_mixed entry).2 old
+        exact ⟨k,m,x,found,heap,name.symm ▸ need,gap⟩
       rw [ran] at fail; contradiction
 
 end Accord.Activation

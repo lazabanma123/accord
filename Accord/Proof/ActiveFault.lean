@@ -1,0 +1,131 @@
+import Accord.Proof.ActiveSound
+import Accord.Proof.CallFault
+
+/-! 从真实中断起逐层穿过直接调用。入口和归还都不再是候选原因。
+    涉及闭包的步骤在这里仍然是另一种操作。 -/
+namespace Accord.Run.Entry
+open Acceptance
+
+section Progress
+
+variable {table : Active.Table} {code : CheckedProcedures}
+    {n d : Nat} {p q : Procedure} {s f : Frame} {err : String}
+    {t : Token} {args : List Input.Arg} {fields : Option ReturnCheck.Fields}
+    {target : Option Nat} {slots : List Nat}
+
+theorem supported (valid : Active.Valid table code.items) (depth : d ≤ 128)
+    (h : Access.Verified code n d p s) (inputs : s.vacant ⊆ table.inputs p.name)
+    (site : Before code.items d p.code s (.invoke t args target fields slots) f)
+    (pick : code.items.find? (·.name == t.text) = some q) :
+    Active.Covers table q.name args f ∧ Activation.checked q ∧ ¬Activation.Missing q args f := by
+  have start : Tracked s s := by
+    have o := h.entry.1
+    cases n <;> rw [Origin.Verified] at o
+    · contradiction
+    exact o.2.1
+  have allowed := Active.before valid depth h.member start inputs site
+  have same := Array.find?_some pick
+  have eq : q.name = t.text := beq_iff_eq.mp same
+  have cover : Active.Covers table q.name args f := by rw [eq]; exact allowed
+  obtain ⟨ok,absent,_⟩ := Active.provisions valid (Array.mem_of_find?_eq_some pick)
+  refine ⟨cover,ok,?_⟩
+  rintro ⟨i,m,x,hit,heap,wanted,gap⟩
+  exact absent (i+1) wanted (cover hit heap gap)
+
+/-- 在已经到达的调用位置，直接从过程表取得单资源结果的实参条件。 -/
+theorem direct_return {pre caller child done}
+    (valid : Active.Valid table code.items) (depth : d ≤ 128)
+    (h : Access.Verified code (n+1) d p s) (inputs : s.vacant ⊆ table.inputs p.name)
+    (site : Before code.items d p.code s (.invoke t args target fields slots) f)
+    (next : ExecutionPrefix p.code (pre ++ [.invoke t args target fields slots]))
+    (walk : Walk code.items d (Access.Verified code n (d+1)) s s pre f)
+    (pick : code.items.find? (·.name == t.text) = some q)
+    (entry : enter f args (Cross q args fields) = .ok (caller,child))
+    (proof : Access.Verified code n (d+1) q (stamp child s!"Call {q.name}"))
+    (ok : executeCode code.items (d+1) q.code (stamp child s!"Call {q.name}") = .ok done) :
+    ∃ g, back q caller args target fields done = .ok g := by
+  obtain ⟨_,pass,live⟩ := supported valid depth h inputs site pick
+  exact back_ready h next walk pick entry proof ok pass live
+
+def direct : Op → Bool
+  | .invoke .. => true
+  | _ => false
+
+end Progress
+
+/-- 终点可以是预算、条件或其他指令。直接调用只有深度限制，
+    或实际进入下一层并原样传回同一个错误。 -/
+inductive Chain (code : CheckedProcedures) (err : String) : Nat → Procedure → Frame → Prop where
+  | test : (err = "内部错误：缺少操作数" ∨ err = "内部错误：需要标量") → Chain code err d p s
+  | limit : err = "LIMIT: 超出解释步数" → Chain code err d p s
+  | localOp {p : Procedure} : ¬direct op → Before code.items d p.code s op f →
+      Access.Verified code (n+1) d p s →
+      Paired code.items d (Access.Verified code n (d+1)) s f pre ys →
+      ExecutionPrefix p.code (pre ++ [op]) → Route code.items d (Access.Verified code n (d+1)) f op →
+      step code.items d f op = .error err → Chain code err d p s
+  | depth {p : Procedure} {t : Token} : 128 ≤ d → err = t.error "LIMIT: 调用过深" →
+      Before code.items d p.code s (.invoke t args target fields slots) f → Chain code err d p s
+  | call {p q : Procedure} : d < 128 → Before code.items d p.code s (.invoke t args target fields slots) f →
+      code.items.find? (·.name == t.text) = some q →
+      enter f args (Cross q args fields) = .ok (caller,child) →
+      Routed code.items d f (.invoke t args target fields slots) q
+        (stamp child s!"Call {q.name}") (back q caller args target fields) →
+      executeCode code.items (d+1) q.code (stamp child s!"Call {q.name}") = .error err →
+      Chain code err (d+1) q (stamp child s!"Call {q.name}") → Chain code err d p s
+
+variable {table : Active.Table} {code : CheckedProcedures}
+    {n d : Nat} {p q : Procedure} {s f : Frame} {err : String}
+    {t : Token} {args : List Input.Arg} {fields : Option ReturnCheck.Fields}
+    {target : Option Nat} {slots : List Nat}
+
+theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
+    (inputs : s.vacant ⊆ table.inputs p.name) (failure : Located code err n d p s) :
+    Chain code err d p s := by
+  induction n generalizing d p s with
+  | zero => rw [Located] at failure; contradiction
+  | succ n ih =>
+    rw [Located] at failure
+    obtain ⟨proof,_,f,pre,ys,_,paired,why⟩ := failure
+    rcases why with clock|test|limit|⟨op,pre,_,r,bad,site,cause⟩
+    · unfold tick at clock
+      split at clock <;> cases clock
+      exact .limit rfl
+    · apply Chain.test
+      cases ss : f.stack with
+      | nil => simp [popCond,popInt,pop,ss] at test; cases test; exact .inl rfl
+      | cons head tail =>
+        cases head <;> simp [popCond,popInt,pop,ss] at test <;> cases test <;> exact .inr rfl
+    · exact .limit limit
+    by_cases full : direct op
+    case neg => exact .localOp full site proof paired pre r bad
+    cases op <;> try contradiction
+    case invoke =>
+      rw [Cause] at cause
+      rcases cause with ⟨deep,eq⟩|⟨room,q,caller,child,pick,entry,route,_,_,stage⟩
+      · exact .depth deep eq site
+      obtain ⟨allow,pass,live⟩ := supported valid depth proof inputs site pick
+      rcases stage with ⟨error,sub⟩|⟨_,_,_,_,_,_,missing,_⟩
+      · exact .call room site pick entry route error
+          (ih (by omega) (allow.start (g := child) (enter_mixed entry).2) sub)
+      exact False.elim (live (missing pass))
+
+/-- 已检查源码的失败分类。只需要在原过程表上额外复核一次入口和返回行。
+    失败的子程序没有清理成功的前提。 -/
+theorem runSource_chain {src : SourceText} {trace fuel limit target limits grants}
+    {program : Executable} (checked : checkProgram src target limits grants = .ok program)
+    (cert : Active.check program.code.items)
+    (failed : runSource src trace fuel limit target limits grants = .error err) :
+    let ps := program.code.items
+    let start := initial trace fuel limit program.grants
+    ∃ main, ps.find? (·.name == "main") = some main ∧
+      ((executeCode ps 1 main.code start = .error err ∧ Chain program.code err 1 main start) ∨
+        ∃ t, executeCode ps 1 main.code start = .ok t ∧ EmptyStore t ∧ FinalFault t limit err) := by
+  obtain ⟨_,main,pick,reason⟩ := runSource_located checked failed
+  refine ⟨main,pick,?_⟩
+  rcases reason with stopped|⟨t,ok,_,rest⟩
+  · have cause := chain (Active.from_check cert) (by decide) (List.nil_subset _) stopped
+    rw [Located] at stopped
+    exact .inl ⟨stopped.2.1,cause⟩
+  exact .inr ⟨t,ok,rest⟩
+
+end Accord.Run.Entry

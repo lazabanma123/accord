@@ -85,7 +85,7 @@ theorem Prepared.normal (pre : Prepared p s) (done : Normal ps d sub p s t) :
 
 theorem Prepared.aborted {err} (pre : Prepared p s) (failed : Aborted ps d sub p s err) :
     ∃ last ops ys, ExecutionPrefix p.code ops ∧ Paired ps d sub s last ops ys ∧
-      Stop ps d sub last p.code ops err ∧ NameBalance.Ready s {} ops := by
+      Stop ps d sub s last p.code ops err ∧ NameBalance.Ready s {} ops := by
   obtain ⟨last,ops,_,ys,_,path,_,_,paired,stop⟩ := failed
   exact ⟨last,ops,ys,path,paired,stop,pre path⟩
 
@@ -127,7 +127,7 @@ theorem runSource_failed_names {src : SourceText} {trace fuel limit target limit
     ∃ p last ops ys,
       ps.find? (·.name == "main") = some p ∧
       ExecutionPrefix p.code ops ∧ Paired ps 1 sub s last ops ys ∧ NameBalance.Ready s {} ops ∧
-      ((executeCode ps 1 p.code s = .error err ∧ Stop ps 1 sub last p.code ops err) ∨
+      ((executeCode ps 1 p.code s = .error err ∧ Stop ps 1 sub s last p.code ops err) ∨
         ∃ t, executeCode ps 1 p.code s = .ok t ∧ t = {last with exit := t.exit} ∧
           ExecutionPath p.code ops t.exit) := by
   rcases runSource_failure failed with bad | ⟨_,same,_,stopped⟩

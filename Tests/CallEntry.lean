@@ -1,5 +1,5 @@
 import Accord.Interpreter
-import Accord.IR.Activation
+import Accord.IR.ActiveCalls
 
 /-! 直接调用和归还的正反例。保持同一指令顺序，只变更形参权限、实参或过程表。 -/
 namespace Accord.Tests.CallEntry
@@ -314,6 +314,9 @@ private def exchange (xEmpty yEmpty : Bool) : Array Procedure :=
 
 #guard Activation.inspect (exchange false true)[1]! == some [1]
 #guard accepted (exchange false true)
+#guard Active.check (exchange false true)
+#guard !(Active.check (exchange true false))
+#guard !(Active.check (delivered [.vacant 1 1,.port (.free 1)] false true))
 #guard (match checkProcedures (exchange true false),run (exchange true false) with
   | .ok _,.error msg => msg.contains "被调者遗留非活跃位置"
   | _,_ => false)

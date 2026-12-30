@@ -1,4 +1,4 @@
-import Accord.Proof.CallFault
+import Accord.Proof.ActiveFault
 import Accord.Proof.ElementMatch
 
 open Accord
@@ -122,5 +122,16 @@ open Accord
 #print axioms Activation.missing
 #print axioms Run.Entry.handover
 #print axioms Run.Entry.back_ready
+#print axioms Run.Entry.leave_effects
+#print axioms Active.Fits.choose
+#print axioms Active.received
+#print axioms Active.transition
+#print axioms Active.visit
+#print axioms Active.allowed_before
+#print axioms Active.delivered
+#print axioms Active.before
+#print axioms Run.Entry.direct_return
+#print axioms Run.Entry.chain
+#print axioms Run.Entry.runSource_chain
 #print axioms Run.Entry.locate
 #print axioms Run.Entry.runSource_located

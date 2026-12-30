@@ -14,27 +14,48 @@ inductive Walk (ps : Array Procedure) (d : Nat) (sub : ChildProof) (root : Frame
   | one : Tracked root f → Route ps d sub f op → step ps d f op = .ok g →
       Walk ps d sub root g xs t → Walk ps d sub root f (op :: xs) t
 
+/-- 步骤前的实际控制路径。单看扁平前缀无法分辨条件取值，
+    例如空的左臂和空的右臂都不产生任何资源事件。 -/
+inductive Before (ps : Array Procedure) (d : Nat) : Code → Frame → Op → Frame → Prop where
+  | clock : tick f = .ok g → Before ps d c g op m → Before ps d c f op m
+  | block : ops = xs ++ op :: tail → Drive.runOps tick (step ps d) xs f = .ok g →
+      tick g = .ok m → Before ps d (.block ops) f op m
+  | first : Before ps d a f op m → Before ps d (.seq a b) f op m
+  | next : Drive.Trace tick popCond (step ps d) a f g xs none →
+      Before ps d b g op m → Before ps d (.seq a b) f op m
+  | branch : popCond f = .ok (c,g) → Before ps d (if c then a else b) g op m →
+      Before ps d (.branch a b) f op m
+  | test : tick f = .ok g → Before ps d (.block ops) g op m →
+      Before ps d (.loop ops b) f op m
+  | body : Drive.testCond tick popCond (step ps d) ops f = .ok (true,g) →
+      Before ps d b g op m → Before ps d (.loop ops b) f op m
+  | again : Drive.testCond tick popCond (step ps d) ops f = .ok (true,g) →
+      Drive.Trace tick popCond (step ps d) b g h xs out → (out = none ∨ out = some .again) →
+      Before ps d (.loop ops b) h op m → Before ps d (.loop ops b) f op m
+
 /-- 失败的指令不计入已完成序列，但必须真的能紧跟该前缀。
     子帧可能在这条调用中已经执行，所以还要取得这条指令的静态检查。 -/
-inductive Stop (ps : Array Procedure) (d : Nat) (sub : ChildProof) (f : Frame)
+inductive Stop (ps : Array Procedure) (d : Nat) (sub : ChildProof) (entry f : Frame)
     (code : Code) (xs : List Op) : String → Prop where
-  | clock : tick f = .error e → Stop ps d sub f code xs e
-  | test : popCond f = .error e → Stop ps d sub f code xs e
-  | limit : Stop ps d sub f code xs "LIMIT: 超出解释步数"
+  | clock : tick f = .error e → Stop ps d sub entry f code xs e
+  | test : popCond f = .error e → Stop ps d sub entry f code xs e
+  | limit : Stop ps d sub entry f code xs "LIMIT: 超出解释步数"
   | op : ExecutionPrefix code (xs ++ [op]) → CallStack.need op ≤ f.stack.length →
-      Route ps d sub f op → step ps d f op = .error e → Stop ps d sub f code xs e
+      Route ps d sub f op → step ps d f op = .error e →
+      Before ps d code entry op f → Stop ps d sub entry f code xs e
 
 variable {ps : Array Procedure} {d : Nat} {sub : ChildProof} {root f g m : Frame}
   {ops xs ys : List Op} {code : Code} {exit : Option Exit} {e : String}
 
-theorem Stop.place {outer ys} (stop : Stop ps d sub f code xs e)
-    (put : ∀ op, ExecutionPrefix code (xs ++ [op]) → ExecutionPrefix outer (ys ++ [op])) :
-    Stop ps d sub f outer ys e := by
+theorem Stop.place {outer ys entry start} (stop : Stop ps d sub entry f code xs e)
+    (put : ∀ op, ExecutionPrefix code (xs ++ [op]) → ExecutionPrefix outer (ys ++ [op]))
+    (lift : ∀ op, Before ps d code entry op f → Before ps d outer start op f) :
+    Stop ps d sub start f outer ys e := by
   cases stop with
   | clock err => exact .clock err
   | test err => exact .test err
   | limit => exact .limit
-  | op pre size call err => exact .op (put _ pre) size call err
+  | op pre size call err atOp => exact .op (put _ pre) size call err (lift _ atOp)
 
 namespace Walk
 theorem first (w : Walk ps d sub root f ops g) : Tracked root f := by cases w <;> assumption
@@ -157,9 +178,8 @@ private theorem visit_size {n k} (next : Route.Children ps d sub) (h : Tracked r
 
 private theorem cut {n k} (next : Route.Children ps d sub) (h : Tracked root f)
     (fail : Drive.BlockFailure tick (step ps d) ops f xs e)
-    (level : n ≤ f.stack.length) (pass : CallStack.block n ops = some k)
-    (place : ∀ op, (xs ++ [op]) <+: ops → ExecutionPrefix code (xs ++ [op])) :
-    ∃ last, Walk ps d sub root f xs last ∧ Stop ps d sub last code xs e := by
+    (level : n ≤ f.stack.length) (pass : CallStack.block n ops = some k) :
+    ∃ last, Walk ps d sub root f xs last ∧ Stop ps d sub f last (.block ops) xs e := by
   obtain ⟨op,tail,m,eq,ok,bad⟩ := fail
   have w := block next h ok
   cases clk : tick m with
@@ -176,52 +196,57 @@ private theorem cut {n k} (next : Route.Children ps d sub) (h : Tracked root f)
     split at last
     · have size : CallStack.need op ≤ g.stack.length :=
         by rw [Entry.tick_size clk]; exact Nat.le_trans (by assumption) enough
-      refine ⟨g,?_,.op (place op ⟨tail,by simp [eq]⟩) size (inspect_step op track next).1 bad⟩
+      refine ⟨g,?_,.op (.block ⟨tail,by simp [eq]⟩) size (inspect_step op track next).1 bad
+        (.block eq ok clk)⟩
       simpa using w.append (.clock w.last clk (.nil track))
     contradiction
 
 theorem failure {start n level endLevel} (next : Route.Children ps d sub) (h : Tracked root f)
     (fail : Drive.Failure tick popCond (step ps d) start n code f xs e)
     (size : level ≤ f.stack.length) (pass : CallStack.scan level code = some endLevel) :
-    ∃ last, Walk ps d sub root f xs last ∧ Stop ps d sub last code xs e := by
+    ∃ last, Walk ps d sub root f xs last ∧ Stop ps d sub f last code xs e := by
   induction fail generalizing level endLevel with
   | tickFail err | testTick err => exact ⟨_,.nil h,.clock err⟩
   | limit => exact ⟨_,.nil h,.limit⟩
   | enter t _ ih =>
     obtain ⟨_,w,stop⟩ := ih (h.clock t) (by rw [Entry.tick_size t]; exact size) pass
-    exact ⟨_,.clock h t w,stop⟩
-  | block err => exact cut next h err size pass (fun _ pre => .block pre)
+    exact ⟨_,.clock h t w,stop.place (fun _ p => p) (fun _ e => .clock t e)⟩
+  | block err => exact cut next h err size pass
   | first _ ih =>
     obtain ⟨_,left,_⟩ := Entry.seq_sizes pass
     obtain ⟨_,w,stop⟩ := ih h size left
-    exact ⟨_,w,stop.place (fun _ pre => .first pre)⟩
+    exact ⟨_,w,stop.place (fun _ pre => .first pre) (fun _ e => .first e)⟩
   | next _ hit _ ih =>
     have w := trace next h hit
+    have visit := hit
     obtain ⟨_,a,b⟩ := Entry.seq_sizes pass
     obtain ⟨_,t,path⟩ := hit
     have mid := visit_size next (h.clock t) path (by rw [Entry.tick_size t]; exact size) a rfl
     obtain ⟨_,v,stop⟩ := ih w.last mid b
-    exact ⟨_,w.append v,stop.place (fun _ pre => by rw [List.append_assoc]; exact .next path.path pre)⟩
+    exact ⟨_,w.append v,stop.place (fun _ pre => by rw [List.append_assoc]; exact .next path.path pre)
+      (fun _ e => .next visit e)⟩
   | pop err => exact ⟨_,.nil h,.test err⟩
   | branch c _ ih =>
     obtain ⟨_,_,a,b,_⟩ := Entry.branch_sizes pass
     have side := Entry.pop_size c size
-    split at ih
+    split at ih <;> rename_i sideTaken
     · obtain ⟨_,w,stop⟩ := ih (h.test c) side a
-      exact ⟨_,.test h c w,stop.place (fun _ pre => .left pre)⟩
+      exact ⟨_,.test h c w,stop.place (fun _ pre => .left pre) (fun _ e => .branch c (by simpa [sideTaken] using e))⟩
     · obtain ⟨_,w,stop⟩ := ih (h.test c) side b
-      exact ⟨_,.test h c w,stop.place (fun _ pre => .right pre)⟩
+      exact ⟨_,.test h c w,stop.place (fun _ pre => .right pre) (fun _ e => .branch c (by simpa [sideTaken] using e))⟩
   | testOps t err =>
     obtain ⟨_,_,test,_,_⟩ := Entry.loop_sizes pass
-    obtain ⟨_,w,stop⟩ := cut next (h.clock t) err (Nat.zero_le _) test (fun _ pre => .test pre)
-    exact ⟨_,.clock h t w,stop⟩
+    obtain ⟨_,w,stop⟩ := cut next (h.clock t) err (Nat.zero_le _) test
+    exact ⟨_,.clock h t w,stop.place (fun _ pre => by cases pre; exact .test (by assumption))
+      (fun _ e => .test t e)⟩
   | testPop t hit err =>
     exact ⟨_,.clock h t (block next (h.clock t) hit),.test err⟩
   | body c _ ih =>
     have w := condition next h c
     obtain ⟨_,_,test,body,_⟩ := Entry.loop_sizes pass
     obtain ⟨_,v,stop⟩ := ih w.last (Entry.condition_size next h c test) body
-    exact ⟨_,w.append v,stop.place (fun _ pre => by rw [List.append_assoc]; exact .body pre)⟩
+    exact ⟨_,w.append v,stop.place (fun _ pre => by rw [List.append_assoc]; exact .body pre)
+      (fun _ e => .body c e)⟩
   | again c _ body back _ ih =>
     have w := condition next h c
     have b := w.append (trace next w.last body)
@@ -230,8 +255,10 @@ theorem failure {start n level endLevel} (next : Route.Children ps d sub) (h : T
       rw [CallStack.scan]
       simp only [bind,Option.bind_eq_some_iff]
       exact ⟨_,a,_,r,rfl⟩ : CallStack.scan 0 _ = some 0)
+    have visit := body
     obtain ⟨_,_,path⟩ := body
-    exact ⟨_,b.append v,stop.place (fun _ pre => by rw [List.append_assoc]; exact .again back path.path pre)⟩
+    exact ⟨_,b.append v,stop.place (fun _ pre => by rw [List.append_assoc]; exact .again back path.path pre)
+      (fun _ e => .again c visit back e)⟩
 
 end Walk
 end Accord.Run

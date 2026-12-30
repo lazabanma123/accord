@@ -46,6 +46,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 直接调用的目标、签名、借读与独占、默认堆、写回变量、值栈、复合返回、出口交接名、单个结果的输入依赖、主帧资源交付限制以及循环和提前返回的栈检查 | `lake build Tests.CallEntry` 验证[手工过程](CallEntry.lean)在检查期被拒绝的原因，并直接执行同一份过程核对解释器的行为 |
 | 嵌套调用、同槽别名、端口、占位、返回列和清理预算 | `lake build` 包含[跨帧回归](FrameSound.lean)（含通过旧检查、仅因端口条件被拒绝的三组指令，嵌套捕获和部分应用反例，以及保持槽号与世代却改变缓冲区元素的手工指令）和[容器移交与反例](ElementSound.lean)。`lake env lean docs/theory/reference/Interpreter.lean` 打印[解释器定理](../docs/theory/reference/Interpreter.md)的公理依赖 |
 | 共享形参与写回 | `lake env lean --run Tests/Checks/CheckFrames.lean` 用 Clang 对照[二次转借](fixtures/reborrow.ac)，返回 42，分配和释放各两次。`lake build` 另测子帧除零和独占重叠拒绝 |
+| 复合结果和直接调用 | `lake env lean --run Tests/Checks/CheckProjection.lean` 对所有正例另行复核实参和返回行。[嵌套结果](fixtures/active-nested.ac)和[自定义枚举](fixtures/active-reversed.ac)各返回 42，均只交出一次有效资源。改写内层标签的手写 IR 在旧检查下运行报错，额外复核拒绝它 |
 | 最终过程与资源投影 | `lake env lean --run Tests/Checks/CheckProjection.lean` 核对指令映射、共享形参和结果权限以及[端口前提](../docs/theory/reference/Interpreter.md#怎样核对端口前提)，对普通形参和空帧分别检查。[解释器回归](Interpreter.lean)另检查 `Vec(Owned(i32))` 的实际交接、缺失和多余的槽号、跨两层重复转借 |
 | 解释结果、Clang 输出与资源清理 | `lake env lean --run Tests/Checks/CheckC11.lean` |
 | 外部调用和适配器记录 | `lake env lean --run Tests/Checks/CheckHost.lean` |

@@ -101,14 +101,14 @@ theorem walk (audit : PortScan.audit ps) (ih : Children ps d sub next)
       (fun op m => used op (List.mem_cons_of_mem _ m))
     exact ⟨.one tracked proof ok steps,endAt⟩
 
-theorem stop {p} (mem : p ∈ ps) (audit : PortScan.audit ps) (ih : Children ps d sub next)
-    (cut : Stop ps d sub f p.code xs e) (h : Sourced ps f) : Stop ps d next f p.code xs e := by
+theorem stop {entry} {p} (mem : p ∈ ps) (audit : PortScan.audit ps) (ih : Children ps d sub next)
+    (cut : Stop ps d sub entry f p.code xs e) (h : Sourced ps f) : Stop ps d next entry f p.code xs e := by
   cases cut with
   | clock failed => exact .clock failed
   | test failed => exact .test failed
   | limit => exact .limit
-  | op pre size call failed =>
-    exact .op pre size (route audit ih h call (covered mem pre _ (by simp))).1 failed
+  | op pre size call failed place =>
+    exact .op pre size (route audit ih h call (covered mem pre _ (by simp))).1 failed place
 
 theorem paired {ys} (audit : PortScan.audit ps) (ih : Children ps d sub next)
     (run : Paired ps d sub f t xs ys) (h : Sourced ps f) (used : ∀ op ∈ xs, Covered ps op) :

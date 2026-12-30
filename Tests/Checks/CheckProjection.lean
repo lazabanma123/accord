@@ -1,6 +1,6 @@
 import Accord.Interpreter
 import Accord.Source
-import Accord.IR.Activation
+import Accord.IR.ActiveCalls
 import Accord.Proof.PortEntry
 import Tests.RuntimeChecks
 
@@ -73,7 +73,9 @@ private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO
     let problem := (ps.find? fun p => !PortScan.checkOne ps p).map (·.name)
     throw (IO.userError s!"{file}/{problem.getD "?"}: call port mismatch")
   let views := ps.map ReturnCheck.view
+  let candidates := Active.infer ps
   for p in ps do
+    unless Active.validate candidates p do throw (IO.userError s!"{file}/{p.name}: unresolved return inputs")
     unless p.accessOK do throw (IO.userError s!"{file}/{p.name}: resource access mismatch")
     unless p.code.allOps (CallCheck.check ps) do throw (IO.userError s!"{file}/{p.name}: call mismatch")
     unless FrameInputs.check ps p do throw (IO.userError s!"{file}/{p.name}: missing call inputs")
@@ -200,7 +202,37 @@ private def runtimeSample (src : SourceText) (name : String) : IO Unit := do
       throw (IO.userError s!"{name}: unexpected release counts {counts}")
     IO.println s!"{name}: payload releases {counts}"
 
+-- 在读出标签前改写普通值。原来由返回行保证的条件此时已经失效。
+private def overwrite : Code → Code
+  | .block ops => .block (ops.flatMap fun op => match op with
+    | .invoke _ _ _ (some (_::(x,t)::_)) _ => if t.resource then [op] else [op,.push 0,.set x]
+    | _ => [op])
+  | .branch a b => .branch (overwrite a) (overwrite b)
+  | .seq a b => .seq (overwrite a) (overwrite b)
+  | .loop test b => .loop test (overwrite b)
+  | .exit x => .exit x
+
+private def spoiled (ps : Array Procedure) :=
+  ps.map fun p => if p.name == "use" then {p with code := overwrite p.code} else p
+
+private def activeSamples : IO Unit := do
+  for file in ["active-nested","active-reversed"] do
+    let src ← SourceText.load s!"Tests/fixtures/{file}.ac"
+    let ps ← IO.ofExcept (checkSource src)
+    let out ← IO.ofExcept (interpret ps true 1000000 none [])
+    unless Active.check ps && out.value == 42 && out.events.count "Call pass" == 1 do
+      throw (IO.userError s!"{file}: missing active payload")
+    if file == "active-nested" then
+      let bad := spoiled ps
+      unless (checkProcedures bad).toOption.isSome && !Active.check bad do
+        throw (IO.userError "nested: overwritten tag was trusted or earlier checks changed")
+      let .error err := interpret bad true 1000000 none []
+        | throw (IO.userError "nested: missing inactive owner error")
+      unless err.contains "被调者遗留非活跃位置" do throw (IO.userError err)
+  IO.println "Active: nested and reversed variants returned 42, stale tag rejected"
+
 def main : IO Unit := do
+  activeSamples
   let floats := "Tests/fixtures/f64-cell.ac"
   let fp ← IO.ofExcept (checkSource (← IO.FS.readFile floats) (grants := ["Thread"]))
   let mut tally ← classify floats fp {}

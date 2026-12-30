@@ -1,0 +1,71 @@
+import Accord.Proof.ActiveStack
+
+/-! 从解释器原有的操作结论取得写集和可能新增的空列。
+    普通指令不能凭空改变既有的返回行。 -/
+namespace Accord.Active
+open Run Run.Physical Run.Entry FrameInputs Acceptance Activation
+
+variable {s : State} {root f g : Frame} {op : Op} {ps : Array Procedure}
+    {d : Nat} {sub : ChildProof} {xs ys : List Nat}
+
+private theorem inherit_mono (x y : Nat) (sub : xs ⊆ ys) :
+    inheritFrom xs x y ⊆ inheritFrom ys x y := by
+  simp only [inheritFrom,List.contains_iff_mem]
+  split
+  · rename_i h
+    simp [sub h]
+  simp
+
+theorem added_mono (op : Op) (inc : xs ⊆ ys) :
+    added xs op ⊆ added ys op := by
+  cases op
+  case' mem i _ => cases i
+  case' elements e _ => cases e
+  all_goals first | exact List.Subset.refl _ | exact inherit_mono _ _ inc
+
+private theorem fresh_row (h : Fits s f) {fields : Fields}
+    (ok : step ps d f (.gather fields) = .ok g) :
+    Encodes g (rowAfter s (.gather fields)) := by
+  simp only [step,executeOp] at ok
+  cases ok
+  simp only [rowAfter,Encodes,Option.getD_some]
+  exact (encode h fields).restrict (fun _ => rfl) (List.Subset.refl _)
+
+theorem advance_row (h : Fits s f) (bound : Tracked root f)
+    (ok : step ps d f op = .ok g) : Encodes g (rowAfter s op) := by
+  by_cases field : ∃ fields, op = .gather fields
+  · obtain ⟨_,rfl⟩ := field; exact fresh_row h ok
+  have eq : rowAfter s op =
+      if retain op && (writes op).isEmpty && (added s.possible op).isEmpty then s.row else none := by
+    cases op <;> first | rfl | simp at field
+  rw [eq]
+  split
+  · rename_i valid
+    simp only [Bool.and_eq_true,List.isEmpty_iff] at valid
+    obtain ⟨⟨plain,untouched⟩,clean⟩ := valid
+    have basicOp : ordinary op := by cases op <;> first | rfl | contradiction
+    have same : bundleAfter f op = f.bundle := by cases op <;> first | rfl | contradiction
+    have state := basic bound basicOp ok
+    have change := state.effect
+    rw [untouched] at change
+    refine Encodes.restrict h.exportRow (fun k => change.stable (by simp)) ?_ (state.bundle.trans same)
+    intro x mem
+    exact (change.vacant mem).resolve_right (fun bad =>
+      List.not_mem_nil (clean ▸ added_mono op h.possible bad))
+  trivial
+
+theorem regular_step (h : Fits s f) (bound : Tracked root f)
+    (route : Route ps d sub f op) (ok : step ps d f op = .ok g)
+    (same : touched op = writes op) : Fits (regular s op) g := by
+  obtain ⟨c,hit,known,sub⟩ := h.cases
+  have effect := (completed bound route ok).changes
+  rw [same] at effect
+  refine ⟨advance_facts h ok effect,?_,advance_mark h.stack ok,advance_row h bound ok⟩
+  refine ⟨{c with facts := keep (writes op) c.facts},List.mem_map.mpr ⟨c,hit,rfl⟩,known.keep effect,?_⟩
+  change g.vacant ⊆ (added s.possible op ++ s.holes) ++ c.holes
+  rw [List.append_assoc]
+  intro i m
+  exact List.mem_append.mpr ((effect.vacant m).symm.imp (fun v => added_mono op h.possible v)
+    (fun v => sub v))
+
+end Accord.Active

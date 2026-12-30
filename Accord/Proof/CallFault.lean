@@ -38,7 +38,8 @@ def Located (code : CheckedProcedures) (err : String) : Nat → Nat → ChildPro
       (tick f = .error err ∨ popCond f = .error err ∨ err = "LIMIT: 超出解释步数" ∨
        ∃ op, ExecutionPrefix p.code (pre ++ [op]) ∧ CallStack.need op ≤ f.stack.length ∧
          Route code.items d (Access.Verified code n (d+1)) f op ∧
-         step code.items d f op = .error err ∧ Cause code n d (Located code err n (d+1)) f err op)
+         step code.items d f op = .error err ∧ Before code.items d p.code s op f ∧
+         Cause code n d (Located code err n (d+1)) f err op)
 
 section Handover
 
@@ -136,8 +137,8 @@ theorem locate (h : Access.Verified code n d p s)
     | clock t => exact .inl t
     | test t => exact .inr (.inl t)
     | limit => exact .inr (.inr (.inl rfl))
-    | op next size r fail =>
-      exact .inr (.inr (.inr ⟨_,next,size,r,fail,
+    | op next size r fail place =>
+      exact .inr (.inr (.inr ⟨_,next,size,r,fail,place,
         describe h ran next size r fail (fun _ _ v e => ih v e)⟩))
 
 /-- 源码已通过实际检查时，区分主过程内中断与主体完成后的错误。
