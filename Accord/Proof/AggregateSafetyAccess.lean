@@ -101,27 +101,22 @@ theorem Certificate.handoff (h : Certificate p root pre op f g a b) (kind : Rele
   obtain ⟨one,s,t⟩ := crossed kind h.exactPorts eq used
   exact ⟨one,left.trans s,right.trans t,l,r⟩
 
-def roots : Op → List Nat
-  | .seal x _ | .openCell x _ _ => [x]
-  | .elements (.relocate x y) _ => [x,y]
-  | .elements (.append x ..) _ | .elements (.take x ..) _ | .elements (.get x ..) _
-  | .elements (.set x ..) _ | .elements (.swapLast x ..) _ => [x]
-  | _ => []
+abbrev roots := Presence.containers
 
 private theorem liveBoth (tr : Transfer f g a b op) (member : i ∈ roots op) :
     ∃ s, liveSlot f i = .ok s ∧ liveSlot g i = .ok s := by
   cases op <;> try contradiction
   case «seal» =>
     obtain ⟨s,_,_,x,y,_⟩ := tr
-    simp only [roots,List.mem_singleton] at member
+    simp only [roots,Presence.containers,List.mem_singleton] at member
     subst i; exact ⟨s,x,y⟩
   case openCell =>
     obtain ⟨s,_,x,y,_⟩ := tr
-    simp only [roots,List.mem_singleton] at member
+    simp only [roots,Presence.containers,List.mem_singleton] at member
     subst i; exact ⟨s,x,y⟩
   case elements k _ =>
     obtain ⟨effect,_⟩ := tr
-    cases k <;> simp only [roots,List.mem_cons,List.not_mem_nil,or_false] at member
+    cases k <;> simp only [roots,Presence.containers,List.mem_cons,List.not_mem_nil,or_false] at member
     case relocate =>
       obtain ⟨s,t,x,y,_,_,_,_,_,env,_,heap,_⟩ := effect
       have keep : liveSlot g i = liveSlot f i := by simp [liveSlot,env,heap]

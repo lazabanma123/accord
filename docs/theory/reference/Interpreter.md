@@ -69,6 +69,8 @@
 
 ### 怎样核对端口前提
 
+[NameScan.at_use](../../../Accord/Proof/PortScan.lean) 用同一套分支、循环和提前出口规则检查两种计数。一种检查投影端口与实际名字的差额，另一种将容器和任务所需名字的物理责任数与 1 比较。后者只累计真实增减，跳过 `port`。[Entered.present](../../../Accord/Proof/SafetyStep.lean) 从真实入口推出指令使用前恰有一个活绑定或一个占位。空字段的 `seal` 也要有箱子，字段不能再把箱子本身移进去。任务的条件清理和可选输入允许占位。[手写 IR 对照](../../../Tests/Checks/CheckPresence.lean)检查 `RESOURCE_PRESENCE` 的拒绝边界。
+
 [PortScan.ready](../../../Accord/Proof/PortScan.lean) 把任意长的执行前缀归结到有限的指令树。在每个实际有整槽投影的操作前，核对它用到的名字。`Move` 同时核对源和目标，创建时用的槽号提示不当作名字。纯 `port` 可以暂时产生差额。分支只合并能继续执行的出口。循环测试须保留差额，回边和跳出循环也须与循环入口对齐。提前返回的路径不必加入后续语句。这给出充分条件，未通过核对时仍需分析具体路径。
 
 [PortScan.audit](../../../Accord/IR/PortScan.lean) 按形参权限和返回布局确定直接调用是否接收默认堆。`crosses_eq` 从实际调用与被调方的布局相容性证明入口一致，零号名字同样参加核对。`input_counts` 从 `enter` 的实参装入结果推出这份初值，包含占位只出现一次的证明。`main` 以及 `function`、`worker` 指令显式提到的目标还按空帧核对。`prepare_invoke` 和 `prepare_apply` 将核对结果交给子过程证明。闭包情形所需的目标来源由下述证明给出。

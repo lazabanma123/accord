@@ -124,12 +124,47 @@ theorem Entered.replay (entered : Entered program trace fuel limit d p root)
   have nop : ports op = [] := by cases op <;> first | rfl | simp [PortScan.mentioned] at used
   exact post.image (by simpa [offset,nop] using PortScan.aligned check (fun _ => rfl) next used)
 
+/-- 端口可以先于真实交接，物理名字仍有且仅有一项责任。
+    输入或条件清理可以是占位，访问实物时名字一定能定位到活槽。 -/
+structure Present (f : Frame) (op : Op) : Prop where
+  separate : Presence.valid op
+  counted : ∀ i ∈ Presence.needed op, count f i = 1
+  slot : ∀ i ∈ Presence.needed op, i ∉ f.vacant → ∃ s, liveSlot f i = .ok s
+
+theorem Entered.present (entered : Entered program trace fuel limit d p root)
+    (here : Before program.code.items d p.code root op f) :
+    Present f op := by
+  have h := entered.checked
+  obtain ⟨pre,a,b,us,vs,z⟩ := entered.replay here
+  have mem := h.verified.member
+  have hand := CheckedProcedures.handoff_prefix mem z.path
+  have steps := NameBalance.balance z.walk
+    (fun x m => hand x (List.mem_append_left _ m)) z.start
+    ((h.verified.entry.1.prepared.ready z.path).front rfl)
+  have uses := program.safety.present p mem
+  simp only [Presence.checkOne,Bool.and_eq_true] at uses
+  have one : ∀ i ∈ Presence.needed op, count f i = 1 := by
+    intro i read
+    have eq : 1 - count root i = net i (pre.flatMap resident) :=
+      NameScan.at_use (rule := Presence.rule) (entry := fun j => 1 - count root j)
+        h.names z.path read
+    rw [steps,← eq]
+    omega
+  refine ⟨z.path.allOps uses.1.1 _ (by simp),one,?_⟩
+  intro i read active
+  rcases count_one (one i read) with ⟨has,_⟩|⟨_,gap⟩
+  · obtain ⟨s,env⟩ := Option.isSome_iff_exists.mp has
+    exact ⟨s,by simp [liveSlot,env,z.before.valid.live env]; rfl⟩
+  rw [List.count_eq_zero_of_not_mem active] at gap
+  contradiction
+
 /-- 到达指令即可取得的资源结论，既不要求当前指令成功，也不要求整个过程完成。 -/
 structure AtStep (code : CheckedProcedures) (d : Nat) (p : Procedure)
     (root : Frame) (op : Op) (f : Frame) : Prop where
   arguments : Origin.Sourced code.items f ∧ CallStack.need op ≤ f.stack.length
   permission : Lower.respects p.modes [] op
   exactPorts : op.exactHandoff
+  present : Present f op
   pre : Preconditions code.items f op
   replay : ∃ prefixOps a b us vs, Replayed root d p code prefixOps op f a b us vs
   whole : Memory.Whole op →
@@ -144,7 +179,8 @@ theorem Entered.at_step (entered : Entered program trace fuel limit d p root)
     AtStep program.code d p root op f := by
   have h := entered.checked
   obtain ⟨_,next,walk,_,permit,_⟩ := Before.verified_site h.verified here
-  exact ⟨Before.arguments h.verified here,permit,Before.handoff h.verified h.depth here,entered.preconditions here,
+  exact ⟨Before.arguments h.verified here,permit,Before.handoff h.verified h.depth here,
+    entered.present here,entered.preconditions here,
     entered.replay here,fun kind => ⟨entered.whole_progress here kind,entered.whole_failure here kind⟩,
     fun kind => ⟨AggregateSafety.physical_inputs h.verified next walk kind,
       AggregateSafety.ready_iff h.verified next walk kind,

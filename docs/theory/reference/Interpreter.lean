@@ -24,6 +24,8 @@ open Accord
 #print axioms Run.Safety.Entered.calls
 #print axioms Run.Safety.Entered.checked
 #print axioms Run.Safety.Entered.preconditions
+#print axioms Run.Safety.Entered.present
+#print axioms NameScan.at_use
 #print axioms Run.Safety.Entered.at_step
 #print axioms Run.Safety.Entered.replay
 #print axioms Run.Safety.Entered.whole_progress

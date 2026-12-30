@@ -49,11 +49,6 @@ theorem elements {op l root} (h : Tracked root f) (ok : Run.elements f op l = .o
     obtain ⟨_,_,_,held,same,_⟩ := eff
     exact .same held.1.symm same.symm
 
-/-- 端口只交接 E 的名字责任。物理帧由 enter 和 leave 初始化及接回。 -/
-def resident : Op → List Owner.Instr
-  | .port _ => []
-  | op => op.effects
-
 def Local (f g : Frame) (op : Op) := op.exactHandoff → Steps f g (resident op)
 
 end Accord.NameBalance

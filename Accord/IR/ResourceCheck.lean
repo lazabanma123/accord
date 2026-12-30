@@ -20,6 +20,7 @@ structure Certified (ps : Array Procedure) : Prop where
   operands : OperandSafety.Calls.check ps
   tasks : TaskSafety.check ps
   roots : ∀ p ∈ ps, p.code.allOps reserved
+  present : ∀ p ∈ ps, Presence.checkOne ps p
 
 private def failed (ps : Array Procedure) (accept : Procedure → Bool) :=
   ((ps.find? fun p => !accept p).map (·.name)).getD "?"
@@ -45,6 +46,8 @@ def certify (ps : Array Procedure) : Check (PLift (Certified ps)) := do
   let keeps := fun (p : Procedure) => p.code.allOps reserved
   let ⟨r⟩ ← confirm (ps.all keeps) fun _ =>
     s!"RESOURCE_ROOT: {failed ps keeps} 不能用默认堆的 0 号名字移交对象"
+  let ⟨m⟩ ← confirm (ps.all (Presence.checkOne ps)) fun _ =>
+    s!"RESOURCE_PRESENCE: {failed ps (Presence.checkOne ps)} 的容器或任务缺少有效名字，或与移交对象重叠"
   let table := Active.infer ps
   let ⟨a⟩ ← confirm (ps.all (Active.validate table)) fun _ =>
     s!"RESOURCE_RETURN: {failed ps (Active.validate table)} 未能保证资源实参、写回或返回列始终有效"
@@ -56,6 +59,6 @@ def certify (ps : Array Procedure) : Check (PLift (Certified ps)) := do
   let ⟨c⟩ ← confirm (ps.all (TaskSafety.validate jobs)) fun _ =>
     s!"RESOURCE_TASK: {failed ps (TaskSafety.validate jobs)} 未能保证任务等待和输入的借读期限"
   return ⟨⟨a,fun p mem => List.isEmpty_iff.mp (Array.all_eq_true_iff_forall_mem.mp u p mem),
-    b,c,Array.all_eq_true_iff_forall_mem.mp r⟩⟩
+    b,c,Array.all_eq_true_iff_forall_mem.mp r,Array.all_eq_true_iff_forall_mem.mp m⟩⟩
 
 end Accord.ResourceCheck
