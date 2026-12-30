@@ -116,7 +116,7 @@ theorem runSource_names {src : SourceText} {trace fuel limit target limits grant
   obtain ⟨last,ops,ys,path⟩ := Prepared.normal (main_entry program.code.ports pick) normal
   exact ⟨p,t,last,ops,ys,pick,hit,done,clean,path⟩
 
-/-- 静态检查通过后仍可能报错。缺入口时没有路径；执行中断只取最后一个
+/-- 静态检查通过后仍可能报错。执行中断只取最后一个
     成功步骤为止。若错误来自出口复核，则保留走完的过程及其实际出口。 -/
 theorem runSource_failed_names {src : SourceText} {trace fuel limit target limits grants err}
     {program : Executable} (checked : checkProgram src target limits grants = .ok program)
@@ -124,7 +124,6 @@ theorem runSource_failed_names {src : SourceText} {trace fuel limit target limit
     let ps := program.code.items
     let s := initial trace fuel limit program.grants
     let sub := Sound program.code 127 2
-    (ps.find? (·.name == "main") = none ∧ err = "缺少 main") ∨
     ∃ p last ops ys,
       ps.find? (·.name == "main") = some p ∧
       ExecutionPrefix p.code ops ∧ Paired ps 1 sub s last ops ys ∧ NameBalance.Ready s {} ops ∧
@@ -135,12 +134,11 @@ theorem runSource_failed_names {src : SourceText} {trace fuel limit target limit
   · rw [checked] at bad; contradiction
   rw [checked] at same
   cases same
-  rcases stopped with missing | ⟨p,pick,_,failure⟩
-  · exact .inl missing
+  obtain ⟨p,pick,_,failure⟩ := stopped
   rcases failure with ⟨ran,abort⟩ | ⟨t,ran,normal⟩
   · obtain ⟨last,ops,ys,path,pair,stop,safe⟩ := Prepared.aborted (main_entry program.code.ports pick) abort
-    exact .inr ⟨p,last,ops,ys,pick,path,pair,safe,.inl ⟨ran,stop⟩⟩
+    exact ⟨p,last,ops,ys,pick,path,pair,safe,.inl ⟨ran,stop⟩⟩
   · obtain ⟨last,ops,ys,out,path,pair,safe⟩ := Prepared.normal (main_entry program.code.ports pick) normal
-    exact .inr ⟨p,last,ops,ys,pick,path.asPrefix,pair,safe,.inr ⟨t,ran,out,path⟩⟩
+    exact ⟨p,last,ops,ys,pick,path.asPrefix,pair,safe,.inr ⟨t,ran,out,path⟩⟩
 
 end Accord.PortScan

@@ -321,13 +321,11 @@ theorem executeCode_error_safe {code : CheckedProcedures} {p depth s err}
     obtain ⟨d,ys,replay,same,safe,allSafe⟩ := cut.path.safe (code.projected p member)
     exact ⟨ops,d,ys,cut,fun _ other => other.unique cut,cut.path,replay,same,safe,allSafe⟩
 
-/-- 入口可能在找到 main 前失败，或在执行结束后才发现返回值、池或配额不合要求。
-    只有第二个分支的执行失败会给出中断前缀。 -/
+/-- 封装时已核对主入口。区分主体中断与主体完成后的最终检查。 -/
 def FailedEntry (program : Executable) (traceEvents : Bool) (fuel : Nat)
     (heapLimit : Option Nat) (err : String) : Prop :=
   let ps := program.code.items
   let s := initial traceEvents fuel heapLimit program.grants
-  (ps.find? (·.name == "main") = none ∧ err = "缺少 main") ∨
   ∃ p, ps.find? (·.name == "main") = some p ∧
     ((Run.executeCode ps 1 p.code s = .error err ∧ Interrupted ps 1 p s err) ∨
       ∃ f, Run.executeCode ps 1 p.code s = .ok f ∧ Certified ps 1 p s f)
@@ -338,21 +336,19 @@ theorem run_error_safe {program : Executable} {traceEvents fuel heapLimit err}
   unfold Executable.run interpret at failed
   rw [program.authorized] at failed
   dsimp only [FailedEntry]
-  cases found : program.code.items.find? (·.name == "main") with
-  | none => rw [found] at failed; cases failed; exact .inl ⟨rfl,rfl⟩
-  | some p =>
-    rw [found] at failed
-    have member := Array.mem_of_find?_eq_some found
-    refine .inr ⟨p,rfl,?_⟩
-    cases ran : Run.executeCode program.code.items 1 p.code
-        (initial traceEvents fuel heapLimit program.grants) with
-    | ok f => exact .inr ⟨f,rfl,executeCode_safe (code := program.code) member ran⟩
-    | error e =>
-      dsimp only at failed
-      unfold initial at ran
-      rw [ran] at failed
-      cases failed
-      exact .inl ⟨rfl,executeCode_error_safe (code := program.code) member (by decide) ran⟩
+  obtain ⟨p,found,_⟩ := program.entry
+  rw [found] at failed
+  have member := Array.mem_of_find?_eq_some found
+  refine ⟨p,found,?_⟩
+  cases ran : Run.executeCode program.code.items 1 p.code
+      (initial traceEvents fuel heapLimit program.grants) with
+  | ok f => exact .inr ⟨f,rfl,executeCode_safe (code := program.code) member ran⟩
+  | error e =>
+    dsimp only at failed
+    unfold initial at ran
+    rw [ran] at failed
+    cases failed
+    exact .inl ⟨rfl,executeCode_error_safe (code := program.code) member (by decide) ran⟩
 
 /-- 静态拒绝不产生执行证书。若已检查成功，使用同一份可执行程序和授权。 -/
 theorem runSource_error_safe {src traceEvents fuel heapLimit target limits grants err}

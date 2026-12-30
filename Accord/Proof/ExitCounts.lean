@@ -120,14 +120,14 @@ structure Exact (args : List Input.Arg) (output : Option Nat) (cross : Bool) (g 
   counts : ∀ i, count g i = root cross i + ((claims args output g).count i : Int)
   distinct : (claims args output g).Nodup
 
-/-- 返回前的实帧与投影共享同一条执行路径，无须假设父过程已经成功接收。 -/
-theorem exact_exit {caller : Frame} {label : String}
-    (checked : check p)
-    (modes : args.map Prod.fst = p.modes)
-    (enterOk : enter f args cross = .ok (caller,b))
-    (child : Access.Verified code n d p (stamp b label))
-    (ran : executeCode code.items d p.code (stamp b label) = .ok g) :
-    Exact args p.output cross g := by
+/-- 从同一条执行路径同时读取静态出口、实际资源列与名字差额。
+    端口可以临时改变差额，只在完整路径的出口核对净值。 -/
+theorem completed_path (checked : check p)
+    (child : Access.Verified code n d p f)
+    (ran : executeCode code.items d p.code f = .ok g) :
+    ∃ xs, ExecutionPrefix p.code xs ∧ Closed (expected p) (xs.foldl advance (start p)) ∧
+      (f.bundle = none → (xs.foldl advance (start p)).fields = ResultPorts.owners (g.bundle.getD [])) ∧
+      ∀ j, count g j = count f j - PortScan.bump j xs := by
   cases n with
   | zero => rw [Access.Verified] at child; contradiction
   | succ n =>
@@ -144,20 +144,61 @@ theorem exact_exit {caller : Frame} {label : String}
     have final := checked_path unblocked path
     obtain ⟨cur,zs,replay,empty⟩ := replay_empty (code.projected _ child.member) path
     have occ := occupancy walk.walk (CheckedProcedures.handoff_prefix child.member pre) replay ready
-    have field := columns (s := start p) walk.walk (by
-      change [] = ResultPorts.owners (b.bundle.getD [])
-      rw [(Access.enter_shape enterOk).2]; rfl)
-    have all : claims args p.output g = expected p ++ (ops.foldl advance (start p)).fields := by
-      rw [claims,expected,modes,field,eq]
-    refine ⟨?_,by rw [all]; exact final.distinct⟩
+    refine ⟨ops,pre,final,?_,?_⟩
+    · intro init
+      rw [eq]
+      apply columns walk.walk
+      rw [init]
+      rfl
     intro j
-    rw [all,←final.counts,block_credit]
-    have named := entry (enter_mixed enterOk).2 modes j
     specialize occ j
     rw [empty] at occ
-    change count last j = 0 + (count b j - 0 - PortScan.bump j ops) at occ
+    change count last j = 0 + (count f j - 0 - PortScan.bump j ops) at occ
     rw [eq]
     change count last j = _
     omega
+
+/-- 返回前的实帧与投影共享同一条执行路径，无须假设父过程已经成功接收。 -/
+theorem exact_exit {caller : Frame} {label : String}
+    (checked : check p)
+    (modes : args.map Prod.fst = p.modes)
+    (enterOk : enter f args cross = .ok (caller,b))
+    (child : Access.Verified code n d p (stamp b label))
+    (ran : executeCode code.items d p.code (stamp b label) = .ok g) :
+    Exact args p.output cross g := by
+  obtain ⟨xs,_,final,cols,occ⟩ := completed_path checked child ran
+  have field := cols (Access.enter_shape enterOk).2
+  have all : claims args p.output g = expected p ++ (xs.foldl advance (start p)).fields := by
+    rw [claims,expected,modes,field]
+  refine ⟨?_,by rw [all]; exact final.distinct⟩
+  intro j
+  rw [all,←final.counts,block_credit,occ]
+  change count b j - PortScan.bump j xs = _
+  rw [entry (enter_mixed enterOk).2 modes j]
+  omega
+
+private theorem no_fields {s : State} (init : s.fields = []) (plain : ∀ op ∈ xs, ordinary op) :
+    (xs.foldl advance s).fields = [] := by
+  induction xs generalizing s with
+  | nil => exact init
+  | cons op xs ih =>
+    apply ih _ (fun x m => plain x (.tail _ m))
+    have yes := plain op (.head _)
+    cases op <;> try exact init
+    case port op => cases op <;> exact init
+    case gather => exact List.isEmpty_iff.mp yes
+
+theorem standalone_counts (plain : standalone p) (startEmpty : ∀ j, count f j = 0)
+    (verified : Access.Verified code n d p f)
+    (ran : executeCode code.items d p.code f = .ok g) : ∀ j, count g j = 0 := by
+  obtain ⟨xs,pre,final,_,occ⟩ := completed_path (code.exits _ verified.member) verified ran
+  simp only [standalone,Bool.and_eq_true,List.isEmpty_iff] at plain
+  have fields := no_fields (s := start p) rfl (pre.allOps plain.2)
+  intro j
+  have bill := final.counts j
+  rw [block_credit,fields,plain.1.2,credit,plain.1.1] at bill
+  change (0 : Int) - 0 - PortScan.bump j xs = 0 at bill
+  rw [occ,startEmpty]
+  omega
 
 end Accord.ExitPorts

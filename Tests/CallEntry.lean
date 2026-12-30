@@ -253,4 +253,25 @@ private def reuse : Array Procedure :=
 #guard accepted swapped
 #guard accepted reuse
 
+-- E 已经闭合，但 main 没有可以接走返回槽的外层调用者。
+private def orphanMain (out : Bool) : Array Procedure :=
+  let items : List Op := if out then [] else [.gather [(1,.ownedI32)]]
+  let p := {(default : Procedure) with
+    name := "main"
+    output := if out then some 1 else none
+    code := .seq (.block ([.port (.create 0 0 0)] ++ alloc ++ items ++
+      [.port (.free 1),.port (.free 0),.push 42,.ret])) (.exit .returned)}
+  #[p]
+
+private def refusedAtMain (ps : Array Procedure) : Bool :=
+  (checkProcedures ps).toOption.isSome &&
+    match ExitPorts.main ps, run ps with
+    | .error check, .error err => check.startsWith "MAIN_PORT:" && err.startsWith "LEAK:"
+    | _,_ => false
+
+#guard refusedAtMain (orphanMain true)
+#guard refusedAtMain (orphanMain false)
+#guard (ExitPorts.main swapped).toOption.isSome
+#guard (ExitPorts.main #[]).toOption.isNone
+
 end Accord.Tests.CallEntry

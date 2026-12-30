@@ -83,4 +83,23 @@ def protects (p : Procedure) := !crosses p || p.code.allOps (Lower.respects [] [
 
 def check (p : Procedure) := protects p && (stops p.code || balanced p)
 
+-- 独立入口可以在内部使用端口，但没有接收资源的外层调用者。
+def ordinary : Op → Bool
+  | .gather xs => (ResultPorts.owners xs).isEmpty
+  | _ => true
+
+def standalone (p : Procedure) :=
+  (start p).plus.isEmpty && (expected p).isEmpty && p.code.allOps ordinary
+
+def Main (ps : Array Procedure) : Prop :=
+  ∃ p, ps.find? (·.name == "main") = some p ∧ standalone p
+
+/-- 只在构造可执行程序时要求主入口。库和独立片段不受影响。 -/
+def main (ps : Array Procedure) : Check (PLift (Main ps)) := do
+  match found : ps.find? (·.name == "main") with
+  | none => throw "缺少 main"
+  | some p =>
+    if valid : standalone p then return ⟨p,found,valid⟩
+    else throw "MAIN_PORT: 独立入口不能接收或交出堆资源"
+
 end Accord.ExitPorts

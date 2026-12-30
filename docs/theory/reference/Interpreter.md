@@ -5,7 +5,7 @@
 | 实际结果 | 可以推出 |
 | --- | --- |
 | `runSource ... = .ok out` | `Acceptance.runSource_sound` 给出已授权程序、执行过的主过程及其子调用、结果整数和事件。堆配额恢复，主帧所有编号的名字与物理槽为空，容器表、等待义务、未激活列和值栈均已清空。 |
-| `runSource ... = .error err` | `Acceptance.runSource_failure` 区分检查拒绝、缺少入口、执行中断和主过程结束后的出口拒绝。已经进入执行的路径仍有证明。 |
+| `runSource ... = .error err` | `Acceptance.runSource_failure` 区分检查拒绝、执行中断和主过程结束后的出口拒绝。已经进入执行的路径仍有证明。 |
 
 ## 沿一次执行读证明
 
@@ -45,7 +45,7 @@
 
 [PortScan.audit](../../../Accord/IR/PortScan.lean) 按形参权限检查每个过程，分别考虑有无默认堆端口。`input_counts` 从 `enter` 的实参装入结果推出这份初值，包含占位只出现一次的证明。`main` 以及 `function`、`worker` 指令显式提到的目标还按空帧核对。`prepare_invoke` 和 `prepare_apply` 将核对结果交给子过程证明。闭包情形所需的目标来源由下述证明给出。
 
-[checkProcedures](../../../Accord/IR/Plan.lean) 在整组过程重排后核对端口，普通降级和增量复用共用此入口。成功返回的 `CheckedProcedures.ports` 保存证明，运行时擦除。[runSource_names 与 runSource_failed_names](../../../Accord/Proof/PortEntry.lean) 直接从 `checkProgram` 的成功结果取得主过程在成功路径和已执行失败前缀上的 `Ready`，无需调用者另交核对证明。缺入口时没有执行路径。
+[checkProcedures](../../../Accord/IR/Plan.lean) 在整组过程重排后核对端口，普通降级和增量复用共用此入口。成功返回的 `CheckedProcedures.ports` 保存证明，运行时擦除。[runSource_names 与 runSource_failed_names](../../../Accord/Proof/PortEntry.lean) 直接从 `checkProgram` 的成功结果取得主过程在成功路径和已执行失败前缀上的 `Ready`，无需调用者另交核对证明。缺少主入口时不能构造可执行程序。
 
 [人工指令反例](../../../Tests/FrameSound.lean)在投影中登记列 6、借读、再注销，E 可以闭合。第六个形参带来该列时端口核对通过。改为空入口，实际帧中从未出现过列 6，就会被端口核对拒绝。回归先确认投影和交接槽号两项检查都通过，再核对 `checkProcedures` 对主入口、闭包和工作函数给出的具体拒绝原因。这个反例没有假设前端会生成这段指令。
 
@@ -92,7 +92,7 @@
 4. [值栈下界](../../../Accord/IR/CallStack.lean)按传值实参个数检查剩余栈长。顺序块传递下界，分支先扣掉条件再取较小下界。循环测试从零开始，循环外也不依赖某轮留下的值。这项检查只保证直接调用够用，不判断每条标量指令的操作数类型。手写最终过程若依赖跨循环保留的栈值，可能被保守拒绝。
 5. [Entry.enter_ready](../../../Accord/Proof/EnterReady.lean)对实际装入循环归纳。`Entry.dispatch` 需要值栈下界和深度预算。[Stop.op](../../../Accord/Proof/FrameWalk.lean) 在失败现场给出下界，包含隐式弹出条件的影响。只凭一串资源指令推不出这个事实。
 
-[Entry.runSource_located](../../../Accord/Proof/CallFault.lean)从同一程序的检查成功和执行失败出发。若主过程中断，`Located` 沿直接调用逐层给出中断位置。深度达到 128 时调用被预算挡住。深度允许时，真实的 `enter` 一定成功，要么子过程报错，可以继续追踪，要么子过程成功而归还失败。此结论不排除归还阶段的资源错误，也不保证间接调用、宿主操作或主过程最后的清理一定成功。
+[Entry.runSource_located](../../../Accord/Proof/CallFault.lean)从同一程序的检查成功和执行失败出发。若主过程中断，`Located` 沿直接调用逐层给出中断位置。深度达到 128 时调用被预算挡住。深度允许时，真实的 `enter` 一定成功，要么子过程报错，可以继续追踪，要么子过程成功而归还失败。归还异常受下文所列条件限制。间接调用和宿主操作另行处理。
 
 [入口反例](../../../Tests/CallEntry.lean)直接构造最终过程，分别比较静态检查与绕过检查后的原始解释器。源码已有独立的借用检查。
 
@@ -136,7 +136,15 @@
 * 调用者没有移交的活槽允许在子帧中没有名字。子过程必须保留它们的载荷和世代。[coverage](../../../Accord/Proof/SlotWalk.lean)证明出口没有名字的活槽，在入口也已经没有名字。这条性质包含嵌套调用。
 * 移交的槽和入口为空的槽，只要返回时仍存活，就必须有名字。[Places](../../../Accord/Proof/ReturnPosition.lean)沿真实的交接顺序跟踪这些槽，证明出口名字与已写回的位置一一对应。两个独占形参可以交换槽，调用者也可以把移交出去的名字再次用作结果名。
 
-[settle](../../../Accord/Proof/ReturnGuard.lean)用这两项事实排除核账失败。[transfer](../../../Accord/Proof/ReturnProgress.lean)直接用于失败路径，无须假设 `leave` 成功。仍需排除单结果占位、过程出口状态或结果值缺失、独立帧清理中的剩余失败。手写 IR 可以把未激活列作为单个结果交出。普通复合返回中允许这种列，不能在所有返回上统一禁止占位。
+[settle](../../../Accord/Proof/ReturnGuard.lean)用这两项事实排除核账失败。[transfer](../../../Accord/Proof/ReturnProgress.lean)直接用于失败路径，无须假设 `leave` 成功。此时仍可能发生单结果占位、控制出口、值栈或结果值错误。手写 IR 可以把未激活列作为单个结果交出。普通复合返回中允许这种列，不能在所有返回上统一禁止占位。
+
+## 主帧和独立帧如何清空
+
+[Executable](../../../Accord/Interpreter.lean)保存一份擦除的入口证明。构造可执行程序时，[main](../../../Accord/IR/ExitPorts.lean)要求实际查到的主过程不接收堆形参，不向外移交单个资源或资源列。库仍可单独检查，普通函数照常通过端口传递对象。即使是主过程，局部也允许使用端口。[completed_path](../../../Accord/Proof/ExitCounts.lean)取整条路径的端口净变化，覆盖分支、循环和提前返回。
+
+[独立帧](../../../Accord/Proof/ExitLocal.lean)从空堆执行，出口不交付资源。每个名字的重数为零，所以没有活绑定或占位。无名活槽必须来自入口，入口没有这样的槽，所以所有物理槽为空。树表只附着在活槽上。[等待表](../../../Accord/Proof/TaskSlots.lean)中的任务及其借用的输入也必须存活，这条性质穿过封装、解包、嵌套调用和等待。因此两个表也为空。
+
+[main_empty](../../../Accord/Proof/MainExit.lean)只要求主过程主体已经执行到出口，不假设最终检查成功。如果解释器在这之后拒绝，[after_main](../../../Accord/Proof/MainExit.lean)将原因限制为返回控制、缺少结果、栈未清空、入口结果不是整数或分配预算未恢复。堆已清空与预算计数恢复需要分开证明。
 
 ## 追踪一个容器元素
 

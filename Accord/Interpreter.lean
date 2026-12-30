@@ -11,12 +11,15 @@ structure Executable where
   code : CheckedProcedures
   grants : List String
   authorized : Boundary.authorize code.items grants = .ok ()
+  entry : ExitPorts.Main code.items
 
 private def authorizeProgram (m : Module) (code : CheckedProcedures) (grants : List String) :
     Check {p : Executable // p.grants = grants} := do
   match ok : Boundary.authorize code.items grants with
   | .error msg => throw msg
-  | .ok () => return ⟨⟨m,code,grants,ok⟩,rfl⟩
+  | .ok () =>
+    let ⟨entry⟩ ← ExitPorts.main code.items
+    return ⟨⟨m,code,grants,ok,entry⟩,rfl⟩
 
 def checkProgram (src : SourceText) (target : IntTarget := {}) (limits : Stage.Limits := {})
     (grants : List String := []) : Check Executable := do

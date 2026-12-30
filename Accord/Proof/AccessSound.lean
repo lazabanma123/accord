@@ -104,14 +104,12 @@ theorem runSource_failure {target limits err}
     checkProgram src target limits grants = .error err ∨
     ∃ program, checkProgram src target limits grants = .ok program ∧
       program.run trace fuel limit = .error err ∧
-      ((program.code.items.find? (·.name == "main") = none ∧ err = "缺少 main") ∨
-        ∃ p, program.code.items.find? (·.name == "main") = some p ∧
-          Verified program.code 128 1 p (initial trace fuel limit program.grants)) := by
+      ∃ p, program.code.items.find? (·.name == "main") = some p ∧
+        Verified program.code 128 1 p (initial trace fuel limit program.grants) := by
   rcases Origin.runSource_failure failed with bad | ⟨program,ok,ran,body⟩
   · exact .inl bad
   refine .inr ⟨program,ok,ran,?_⟩
-  rcases body with missing | ⟨p,hit,_⟩
-  · exact .inl missing
-  · exact .inr ⟨p,hit,main_verified hit⟩
+  obtain ⟨p,hit,_⟩ := body
+  exact ⟨p,hit,main_verified hit⟩
 
 end Accord.Run.Access

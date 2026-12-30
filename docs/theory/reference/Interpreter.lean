@@ -101,5 +101,16 @@ open Accord
 #print axioms Run.Entry.Transfer.settle
 #print axioms Run.Entry.progress
 #print axioms Run.Entry.transfer
+#print axioms Run.Physical.Tasks.clear
+#print axioms Run.Physical.Tasks.start
+#print axioms Run.Physical.Tasks.join
+#print axioms ExitPorts.completed_path
+#print axioms ExitPorts.standalone_counts
+#print axioms Run.Entry.empty_store
+#print axioms Run.Entry.isolated
+#print axioms Run.Entry.finish_empty
+#print axioms Run.Entry.finish_fault
+#print axioms Run.Entry.main_empty
+#print axioms Run.Entry.after_main
 #print axioms Run.Entry.locate
 #print axioms Run.Entry.runSource_located

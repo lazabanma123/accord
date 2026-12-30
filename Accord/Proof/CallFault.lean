@@ -1,4 +1,5 @@
 import Accord.Proof.ReturnProgress
+import Accord.Proof.MainExit
 
 /-! 对真实中断逐层追踪直接调用。失败可能来自深度预算、子过程或写回。
     这里保留子帧的证明，不靠错误文本猜测出错层级。 -/
@@ -98,27 +99,29 @@ theorem locate (h : Access.Verified code n d p s)
     | op next size r fail =>
       exact .inr (.inr (.inr ⟨_,next,size,r,fail,
         describe h ran next size r fail (fun _ _ v e => ih v e)⟩))
-/-- 源码已通过实际检查时，区分无入口、主过程内中断以及主过程完成后的
-    最终检查。最后一类仍可能在 finish、结果类型或预算恢复时失败。 -/
+
+/-- 源码已通过实际检查时，区分主过程内中断与主体完成后的错误。
+    后一情形无需预设 finish 成功，也已排除主帧中的资源残留。 -/
 theorem runSource_located {src : SourceText} {trace fuel limit target limits grants}
     {program : Executable} (checked : checkProgram src target limits grants = .ok program)
     (failed : runSource src trace fuel limit target limits grants = .error err) :
     let ps := program.code.items
     let start := initial trace fuel limit program.grants
     program.run trace fuel limit = .error err ∧
-    ((ps.find? (·.name == "main") = none ∧ err = "缺少 main") ∨
-     ∃ main, ps.find? (·.name == "main") = some main ∧
+    ∃ main, ps.find? (·.name == "main") = some main ∧
        (Located program.code err 128 1 main start ∨
         ∃ t, executeCode ps 1 main.code start = .ok t ∧
-          Normal ps 1 (Sound program.code 127 2) main start t)) := by
+          Normal ps 1 (Sound program.code 127 2) main start t ∧
+          EmptyStore t ∧ FinalFault t limit err) := by
   rcases Acceptance.runSource_failure failed with bad | ⟨_,same,ran,body⟩
   · rw [checked] at bad; contradiction
   rw [checked] at same
   cases same
   refine ⟨ran,?_⟩
-  rcases body with missing | ⟨main,hit,_,stop⟩
-  · exact .inl missing
-  refine .inr ⟨main,hit,?_⟩
-  exact stop.imp_left (fun h => locate (Access.main_verified hit) h.1)
+  obtain ⟨main,hit,_,stop⟩ := body
+  refine ⟨main,hit,?_⟩
+  rcases stop with interrupted|⟨t,ok,normal⟩
+  · exact .inl (locate (Access.main_verified hit) interrupted.1)
+  exact .inr ⟨t,ok,normal,after_main hit ok ran⟩
 
 end Accord.Run.Entry

@@ -41,6 +41,7 @@ theorem invoke_covers {u v : Replay.Cursor} {ys}
     (aligned : Aligned f u (Op.invoke t args target fields slots).effects)
     (replayed : Replay.run u (Op.invoke t args target fields slots).effects = some (v,ys))
     (entered : enter f args (Cross p args fields) = .ok (a,child))
+    (tasks : Tasks child → Tasks b)
     (send : p.output.all (Lower.canExport (args.map Prod.fst)))
     (done : Valid (args.map Prod.fst) b)
     (pass : leave a b args p.output target fields = .ok g)
@@ -54,7 +55,7 @@ theorem invoke_covers {u v : Replay.Cursor} {ys}
   by_cases yes : Cross p args fields
   case neg =>
     have localFrame := (back.isolated yes).1
-    exact .same localFrame.env (by rw [localFrame.heap]) (by rw [localFrame.heap])
+    exact .same localFrame.env (by rw [localFrame.heap]) (by rw [localFrame.heap]) localFrame.tasks
   have hand := back.shared yes
   have bound : Within {f with stack := a.stack} := ⟨inside.names,inside.data,inside.epochs⟩
   have names := (writeback bound send done pass).1
@@ -69,6 +70,10 @@ theorem invoke_covers {u v : Replay.Cursor} {ys}
     intro i atI
     have unchanged := names.binding (retained (x := i) need old atI)
     exact invisible.2 i (unchanged.trans atI)
+  · intro before
+    have input := (enter_mixed entered).2
+    have start : Tasks child := before.same (by simp [input.heap,yes]) (by simp [input.pending,yes])
+    exact (tasks start).same (by rw [hand.heap]) hand.tasks
   intro _ live
   have old := safeRoot permit valid (Access.root_present entered yes)
   exact ⟨(hand.kept 0 live old).1.symm,hand.stable 0 live old⟩
@@ -83,8 +88,13 @@ private theorem guarded {op} (valid : Valid ms f)
       intro name
       exact ok.2 (valid.unique Access.zero base name).symm
 
+def ChildTasks (code : CheckedProcedures) (n d : Nat) : Prop :=
+  ∀ ⦃p a b⦄, Access.Verified code n d p a → executeCode code.items d p.code a = .ok b →
+    Tasks a → Tasks b
+
 theorem route_covers {code : CheckedProcedures} {n d op start}
-    {u v : Replay.Cursor} {ys} (bound : Tracked start f) (valid : Valid ms f)
+    {u v : Replay.Cursor} {ys} (children : ChildTasks code n (d+1))
+    (bound : Tracked start f) (valid : Valid ms f)
     (allowed : Lower.respects ms [] op) (fit : op.exactHandoff)
     (r : Route code.items d (Access.Verified code n (d+1)) f op)
     (ok : step code.items d f op = .ok g)
@@ -103,20 +113,21 @@ theorem route_covers {code : CheckedProcedures} {n d op start}
     obtain ⟨_,_,_,split,one,_⟩ := popped
     rw [popArgs_shape split] at one
     rw [pop_shape one]
-    exact .same rfl rfl rfl
+    exact .same rfl rfl rfl rfl
   | apply pick room read plain called proof handoff =>
     rw [called] at ok
     obtain ⟨done,ran,res⟩ := bind_ok ok
     have saved := (handoff done g ran res).2
-    exact .same saved.env (by rw [saved.heap]) (by rw [saved.heap])
+    exact .same saved.env (by rw [saved.heap]) (by rw [saved.heap]) saved.tasks
   | invoke pick room modes entry mix called proof handoff =>
     rw [called] at ok
     obtain ⟨done,ran,ret⟩ := bind_ok ok
     obtain ⟨_,pass,rfl,out⟩ := handoff done g ran ret
     obtain ⟨send,hv⟩ := child_returns proof ran
     rw [←modes] at send hv
+    have preserve := children proof ran
     have h := invoke_covers bound.toWithin valid (permit allowed) fit (align _ _ _ _ _ rfl)
-      replay entry send hv pass out
-    exact ⟨h.hidden,fun _ => h.root trivial⟩
+      replay entry preserve send hv pass out
+    exact ⟨h.hidden,h.jobs,fun _ => h.root trivial⟩
 
 end Accord.Run.Entry

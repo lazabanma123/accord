@@ -41,7 +41,7 @@ theorem service {caller child done : Frame} {q : Procedure} {pre t dst slots}
   have uses := requires modes (ReturnCheck.linked seen pick).2 cross
   have protect := (Bool.and_eq_true_iff.mp (code.exits _ proof.member)).1
   rw [protects,uses,Bool.not_true,Bool.false_or] at protect
-  obtain ⟨tracked,_,stable⟩ := coverage proof ran
+  obtain ⟨tracked,_,_,stable⟩ := coverage proof ran
   obtain ⟨name,data,epoch⟩ := stable base protect
   obtain ⟨rest,mix⟩ := enter_mixed entry
   refine ⟨name,?_,(tracked.kept 0).mpr epoch⟩

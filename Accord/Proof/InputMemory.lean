@@ -33,8 +33,8 @@ theorem Change.simple (noRoot : root false op = false) (noNames : writes op = []
 theorem LocalChange.simple (noRoot : root false op = false) (noNames : writes op = [])
     (env : g.env = f.env) (vars : g.vars = f.vars) (bundle : g.bundle = resultAfter f op)
     (data : g.heap.data = f.heap.data) (epochs : g.heap.epoch = f.heap.epoch)
-    (stack : g.stack.length = CallStack.height f.stack.length op) : LocalChange f g op :=
-  ⟨Change.simple noRoot noNames env vars bundle stack,.same env data epochs⟩
+    (jobs : g.pending = f.pending) (stack : g.stack.length = CallStack.height f.stack.length op) : LocalChange f g op :=
+  ⟨Change.simple noRoot noNames env vars bundle stack,.same env data epochs jobs⟩
 
 theorem Cells.change (noRoot : root false op = false)
     (size : CallStack.height f.stack.length op = f.stack.length)
@@ -96,7 +96,7 @@ theorem duplicate {src id label hint fromLabel} (bound : Tracked a f)
     LocalChange f g (.duplicate src id hint label fromLabel) := by
   unfold Run.duplicate at ok
   split at ok
-  · cases ok; exact .simple rfl rfl rfl rfl rfl rfl rfl rfl
+  · cases ok; exact .simple rfl rfl rfl rfl rfl rfl rfl rfl rfl
   obtain ⟨r,read,made⟩ := bind_ok ok
   obtain ⟨start,_,_,h⟩ := bound.memory_shape read trivial
   obtain ⟨_,_,_,k⟩ := start.memory_shape made trivial
@@ -119,7 +119,7 @@ theorem released {id} (bound : Tracked a f)
   rw [eq] at first
   split at first
   · cases first
-    exact ⟨⟨fun _ m => h.vars m,h.heap,h.stack,h.bundle⟩,⟨h.store.hidden,h.store.root⟩⟩
+    exact ⟨⟨fun _ m => h.vars m,h.heap,h.stack,h.bundle⟩,⟨h.store.hidden,h.store.jobs,h.store.root⟩⟩
   contradiction
 
 end Accord.Run.Entry

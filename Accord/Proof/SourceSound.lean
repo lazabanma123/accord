@@ -56,7 +56,6 @@ def StoppedEntry (program : Executable) (traceEvents : Bool) (fuel : Nat)
     (heapLimit : Option Nat) (err : String) : Prop :=
   let ps := program.code.items
   let s := initial traceEvents fuel heapLimit program.grants
-  (ps.find? (·.name == "main") = none ∧ err = "缺少 main") ∨
   ∃ p, ps.find? (·.name == "main") = some p ∧ p ∈ ps ∧
     ((executeCode ps 1 p.code s = .error err ∧ Aborted ps 1 (Sound program.code 127 2) p s err) ∨
       ∃ t, executeCode ps 1 p.code s = .ok t ∧ Normal ps 1 (Sound program.code 127 2) p s t)
@@ -70,12 +69,11 @@ theorem runSource_failure {target limits}
   rcases runSource_error_safe failed with rejected | ⟨program,checked,hit,entry⟩
   · exact .inl rejected
   refine .inr ⟨program,checked,hit,?_⟩
-  rcases entry with missing | ⟨p,pick,rest⟩
-  · exact .inl missing
+  obtain ⟨p,pick,rest⟩ := entry
   have member := Array.mem_of_find?_eq_some pick
   have tree := (procedure_sound (code := program.code) (depth := 1)
     (s := initial traceEvents fuel heapLimit program.grants) member initial_tracked (by decide)).1
-  refine .inr ⟨p,pick,member,?_⟩
+  refine ⟨p,pick,member,?_⟩
   rcases rest with ⟨ran,_⟩ | ⟨t,ran,_⟩
   · exact .inl ⟨ran,tree.error ran (by decide)⟩
   · exact .inr ⟨t,ran,tree.ok ran (by decide)⟩

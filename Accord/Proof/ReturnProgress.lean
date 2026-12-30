@@ -1,5 +1,5 @@
 import Accord.Proof.ReturnStages
-import Accord.Proof.ReturnRoot
+import Accord.Proof.ExitLocal
 import Accord.Proof.ReturnGuard
 
 /-! 在真正的 leave 上证明两个交接循环都能通过。保留后续中断的
@@ -14,7 +14,7 @@ variable {a b : Frame} {args : List Input.Arg} {output target : Option Nat}
 inductive Obstacle (b : Frame) (output : Option Nat) : String → Prop
   | inactive (i : Nat) (present : i ∈ b.vacant) (whereAt : output = some i) :
       Obstacle b output "MATCH: 被调者遗留非活跃位置"
-  | localExit {e} (failed : finish b = .error e) : Obstacle b output e
+  | localExit {e} (control : ControlFault b e) : Obstacle b output e
   | boundary (bad : ¬ (b.exit == some .returned && b.stack.isEmpty) = true) :
       Obstacle b output "RESOURCE: 调用出口未清理"
   | value (bad : b.result = none) : Obstacle b output "内部错误：缺少函数结果"
@@ -40,6 +40,7 @@ theorem progress (ok : Status a b args output target layout)
     (base : (layout.isSome || output.isSome || args.any (·.1.heap)) = true → b.env 0 = some 0)
     (keep : (layout.isSome || output.isSome || args.any (·.1.heap)) = true →
       Intact a b args ∧ Accounted a b args)
+    (plain : (layout.isSome || output.isSome || args.any (·.1.heap)) = false → EmptyStore b)
     (zero : 0 ∉ b.vacant)
     (init : Pending b (Waiting args 0 b output) [0] b.vacant)
     (bad : leave a b args output target layout = .error err) :
@@ -144,8 +145,12 @@ theorem progress (ok : Status a b args output target layout)
       exact .inactive _ mem.1 (by simpa using (mem.2.resolve_left nz))
   rename_i empty
   split at back
-  · cases e : finish b with
-    | error other => rw [e] at back; cases back; exact .localExit e
+  · rename_i alone
+    cases e : finish b with
+    | error other =>
+      rw [e] at back
+      cases back
+      exact .localExit (finish_fault (plain (by simpa using alone)) e)
     | ok x => rw [e] at back; contradiction
   rename_i shared
   have crosses : (layout.isSome || output.isSome || args.any (·.1.heap)) = true := by
@@ -222,7 +227,7 @@ theorem transfer {code : CheckedProcedures} {n d : Nat} {q : Procedure} {f child
   have cert := basis parent permit recv ok final start base names noZero
   refine ⟨names,progress ok cert base (fun yes => ⟨intact modes entered yes proof ran (service yes),
     accounted entered yes proof ran ok.original⟩)
-    (root_present names noZero base) wait ?_⟩
+    (isolated entered proof ran ok.types names) (root_present names noZero base) wait ?_⟩
   unfold back at bad
   cases e : leave a b args q.output target layout <;> rw [e] at bad
   · cases bad; rfl
