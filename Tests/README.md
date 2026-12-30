@@ -18,6 +18,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 要验证的行为 | 命令 |
 | --- | --- |
 | L2 六种反射视图、局部别名、嵌套遮蔽、预算及 L1 擦除 | `lake env lean --run Tests/Checks/CheckViewLoops.lean` |
+| 未激活的资源列经 mut 写回 | `lake exe accord --heap-limit 1 Tests/fixtures/return-activation.ac` 返回 42。`CheckC11` 对照分配和释放各一次 |
 | 字段写回与提前返回 | `lake exe accord --trace examples/update.ac` 返回 9，两个对象各释放一次。`CheckC11` 另核对成功路径和失败前写入 |
 | 实参顺序、部分应用、匿名函数与方法链 | `lake exe accord examples/calls.ac` 返回 42。[连续移交](fixtures/calls-owned.ac)由 `CheckC11` 对照返回值和清理次数 |
 | 匿名函数的提前返回、自然结束与捕获归还 | `lake exe accord --heap-limit 2 examples/lambda.ac` 返回 42。用 `lake exe accord --trace examples/lambda.ac` 检查两次 `F term` 和一次 `F total` |

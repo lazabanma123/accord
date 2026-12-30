@@ -607,7 +607,8 @@ def leave (caller child : Frame) (args : List (Passing × Nat))
         let some slot := child.env id | throw "BALANCE: 形参未归还"
         if mode == .shared && some slot != old then throw "RESOURCE: 共享实参被替换"
         ports := id :: ports
-        out := {out with env := SHITalgebra.put out.env x (some slot)}
+        -- 原先未激活的列可以在扫描范围外。写回实际槽时，resume 必须看见这个名字。
+        out := {out with env := SHITalgebra.put out.env x (some slot), width := max out.width (x+1)}
   for (src,ty) in child.bundle.getD [], (dst,_) in outputs.getD [] do
     if ty.resource then
       if inactive.contains src then

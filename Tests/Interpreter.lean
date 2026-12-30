@@ -1000,6 +1000,16 @@ def writeBack : Frame := {withNew with
   out.env 5 == some 2 && out.heap.data 1 == none && out.heap.epoch 1 == 1 &&
     out.heap.data 2 == some 21 && out.env 6 == some 3 && out.released.contains 1
 
+-- 远处的未激活列不会扩宽帧。若被调者写入对象，归还前必须覆盖新名字。
+private def activate (id : Nat) :=
+  leave {parent with vacant := [id]} {withNew with env := writeBack.env}
+    [(.owned,id)] none none none
+#guard [7,8,32].all fun i => (activate i).toOption.any fun out =>
+  out.env i == some 2 && out.width == i+1 && out.vacant.isEmpty &&
+  out.heap.data 2 == some 21 && out.env 5 == some 1
+#guard fails (leave {parent with vacant := [32]} {withNew with env := writeBack.env}
+  [(.shared,32)] none none none) "RESOURCE: 共享实参被替换"
+
 def field (b : Frame) := leave parent {b with bundle := some [(1,.ownedI32)]}
   [] none none (some [(8,.ownedI32)])
 #guard (field {withNew with env := writeBack.env}).toOption.any fun out =>
@@ -1218,6 +1228,11 @@ def runs (s : String) (limit : Nat) (value : Int) (frees : Nat) : Bool :=
   | .error _ => false
   | .ok r => r.value == value &&
       (r.events.filter (fun e => e.startsWith "F " && e != "F heap")).size == frees
+
+private def activated := include_str "fixtures/return-activation.ac"
+#guard runs activated 1 42 1
+#guard runs (activated.replace "let p7 = 7;" "") 1 42 1
+#guard runs (activated.replace "let p7 = 7;" "let p7 = 7; let p8 = 8;") 1 42 1
 
 -- 同一操作分别隐式写回和显式交付。Err 带走旧对象，另一个位置接管新对象。
 private def autoReturn := include_str "../examples/mut-result.ac"

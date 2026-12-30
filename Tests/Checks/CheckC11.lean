@@ -182,6 +182,7 @@ def main (args : List String) : IO Unit := do
   compare "Tests/fixtures/ecs-rollback.ac" (.ok (43,4))
   failedRequests tool "Tests/fixtures/ecs-rollback.ac" ["-1","-1","-1","42"]
   compare "Tests/fixtures/match-binding.ac" (.ok (42,0))
+  compare "Tests/fixtures/return-activation.ac" (.ok (42,1))
   vectorReads tool
   -- 只读字面量不产生资源，动态串扩容失败则撤销半个 UTF-8 字符。
   compare "Tests/fixtures/literals83.ac" (.ok (42,0))

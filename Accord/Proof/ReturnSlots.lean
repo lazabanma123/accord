@@ -268,12 +268,23 @@ theorem Records.resume_keeps {root out : Frame} (outer : Records root a) (inner 
 
 variable {x y t : Nat} {v : Value}
 
+-- 已激活的名字本来就在扫描范围内，写回同名实参不改变宽度。
+private theorem existing_name (h : Within a) (src : a.env x = some s) :
+    max a.width (x+1) = a.width := by
+  apply Nat.max_eq_left
+  apply Nat.lt_of_not_ge
+  intro ge
+  rw [h.names x ge] at src
+  contradiction
+
 theorem leave_shared (src : a.env x = some s) (dst : a.env y = some t)
     (vx : x ∉ a.vacant) (vy : y ∉ a.vacant) (args : b.env 1 = some s) (args' : b.env 2 = some t)
     (noneLeft : b.vacant = []) (plain : b.bundle = none) (root : b.env 0 = some 0)
     (exit : b.exit = some .returned) (stack : b.stack = []) (val : b.result = some v) :
     leave a b [(.shared,x),(.shared,y)] none none none =
-      resume a b {a with exec := b.exec, stack := v :: a.stack} [2,1,0] [] := by
+      resume a b {a with
+        exec := b.exec, stack := v :: a.stack,
+        width := max (max a.width (x+1)) (y+1)} [2,1,0] [] := by
   have first : Std.Stream.next? (Std.toStream [:2]) = some (0,Std.toStream [1:2]) := rfl
   have last : Std.Stream.next? (Std.toStream [1:2]) = some (1,Std.toStream [2:2]) := rfl
   have putBack (i z) (hit : a.env i = some z) : put a.env i (some z) = a.env := by
@@ -314,7 +325,8 @@ theorem shared_kept {out : Frame} (ha : Within a) (hb : Within b)
           · simp [a2]
           · simp [a2] at ok; contradiction
       · simp [a1] at ok; contradiction
-  rw [leave_shared src dst vx vy both.1 both.2 noneLeft plain root exit stack val] at ok
+  rw [leave_shared src dst vx vy both.1 both.2 noneLeft plain root exit stack val,
+    existing_name ha src,existing_name ha dst] at ok
   have names : ∀ i, max a.width b.width ≤ i → a.env i = none :=
     fun i hi => ha.names i (Nat.le_trans (Nat.le_max_left _ _) hi)
   obtain ⟨heap,env,_,_,stk,_⟩ := resume_state (f := {a with exec := b.exec, stack := v :: a.stack}) hb names ok
@@ -334,7 +346,9 @@ theorem leave_owned (src : a.env x = some s) (vx : x ∉ a.vacant)
     (root : b.env 0 = some 0) (exit : b.exit = some .returned) (stack : b.stack = [])
     (val : b.result = some v) :
     leave a b [(.owned,x)] none none none =
-      resume a b {a with exec := b.exec, env := put a.env x (some t), stack := v :: a.stack}
+      resume a b {a with
+        exec := b.exec, env := put a.env x (some t), stack := v :: a.stack,
+        width := max a.width (x+1)}
         [1,0] [s] := by
   have first : Std.Stream.next? (Std.toStream [:1]) = some (0,Std.toStream [1:1]) := rfl
   simp [leave,ResultPorts.compatible,plain,src,bound,noneLeft,root,exit,stack,val,first,Passing.heap,
@@ -351,7 +365,8 @@ theorem leave_owned_pair {u w : Nat}
     (exit : b.exit = some .returned) (stack : b.stack = []) (val : b.result = some v) :
     leave a b [(.owned,x),(.owned,y)] none none none =
       resume a b {a with
-        exec := b.exec, env := put (put a.env x (some u)) y (some w), stack := v :: a.stack}
+        exec := b.exec, env := put (put a.env x (some u)) y (some w), stack := v :: a.stack,
+        width := max (max a.width (x+1)) (y+1)}
         [2,1,0] [t,s] := by
   have first : Std.Stream.next? (Std.toStream [:2]) = some (0,Std.toStream [1:2]) := rfl
   have last : Std.Stream.next? (Std.toStream [1:2]) = some (1,Std.toStream [2:2]) := rfl
@@ -369,7 +384,8 @@ theorem swap_owned {out : Frame} (ha : Within a) (hb : Within b)
     (exit : b.exit = some .returned) (stack : b.stack = []) (val : b.result = some v)
     (ok : leave a b [(.owned,x),(.owned,y)] none none none = .ok out) :
     out.env = Owner.transfer a.env x y ∧ out.heap = b.heap ∧ out.stack = v :: a.stack := by
-  rw [leave_owned_pair src dst vx vy left right noneLeft plain root exit stack val] at ok
+  rw [leave_owned_pair src dst vx vy left right noneLeft plain root exit stack val,
+    existing_name ha src,existing_name ha dst] at ok
   have names : ∀ i, max a.width b.width ≤ i → put (put a.env x (some t)) y (some s) i = none := by
     intro i hi
     have absent := ha.names i (Nat.le_trans (Nat.le_max_left _ _) hi)
@@ -470,7 +486,6 @@ variable {args : List (Passing × Nat)} {output target : Option Nat}
 
 -- 这里直接分解执行器，保留缺失参数、布局不符和失效共享等失败分支。
 private theorem prepare (ha : Within a)
-    (width : ∀ m x, (m,x) ∈ args → m.heap → x < a.width)
     (cross : (outputs.isSome || output.isSome || args.any (·.1.heap)) = true)
     (ok : leave a b args output target outputs = .ok out) :
     ∃ f ps, ValidInput a f ∧ resume a b f ps (args.foldl (collect a) []) = .ok out := by
@@ -480,7 +495,7 @@ private theorem prepare (ha : Within a)
   obtain ⟨u,one,rest⟩ := bind_ok ok
   obtain ⟨bound,handed⟩ := inputs (a := a) (pos := 0) (stop := args.length)
     one (by simp) rfl ⟨Nat.le_refl _,ha.names⟩ (by
-      rintro ⟨m,x⟩ mem p i tail next hp t hit
+      rintro ⟨m,x⟩ _ p i tail next hp t hit
       dsimp only at hit
       rw [next] at hit
       clear ok one rest
@@ -493,9 +508,10 @@ private theorem prepare (ha : Within a)
           refine ⟨_,rfl,rfl,?_,rfl⟩
           try exact hp
         all_goals
-          refine ⟨hp.1,fun j hj => ?_⟩
-          have ne : j ≠ x := Nat.ne_of_gt (Nat.lt_of_lt_of_le (width _ _ mem rfl) (Nat.le_trans hp.1 hj))
-          simpa [put,ne] using hp.2 j hj)
+          first
+          | exact ⟨Nat.le_trans hp.1 (Nat.le_max_left _ _),fun _ hj => beyond hp.2 hj⟩
+          | refine ⟨hp.1,fun j hj => ?_⟩
+            simp [put,hp.2 j hj])
   obtain ⟨v,two,last⟩ := bind_ok rest
   have final := fields (fun (z : Frame × List Nat × List Nat × List (Nat × Ty)) => ValidInput a z.1) bound two (by
     intro arg p hp t hit
@@ -553,13 +569,12 @@ theorem handoff_owned_iff_taken (pre post : List (Passing × Nat)) (x : Nat) :
     | simpa only [handed_owned_iff_taken] using h.kept
     | simpa only [handed_owned_iff_taken] using h.unique
 
-/-- 任意数量的形参和结果列共用一次归还检查。要求共享堆调用、两帧有界、
-    堆实参名在调用帧范围内（含未激活位置），并且 leave 已成功。 -/
+/-- 共享堆调用的两帧有界且 leave 成功时，所有形参和结果列均受归还检查。
+    未激活名字可以超出调用帧的原宽度，收到活槽时才计入扫描范围。 -/
 theorem leave_handoff (ha : Within a) (hb : Within b)
-    (width : ∀ m x, (m,x) ∈ args → m.heap → x < a.width)
     (cross : (outputs.isSome || output.isSome || args.any (·.1.heap)) = true)
     (ok : leave a b args output target outputs = .ok out) : Handoff a b out args := by
-  obtain ⟨f,ps,⟨wide,names⟩,pass⟩ := prepare ha width cross ok
+  obtain ⟨f,ps,⟨wide,names⟩,pass⟩ := prepare ha cross ok
   obtain ⟨heap,env,_⟩ := resume_state (f := f) hb (fun i h => names i (by omega)) pass
   have bal := resume_balanced pass
   have inside (i s : Nat) (hit : f.env i = some s) : i < max f.width b.width := by

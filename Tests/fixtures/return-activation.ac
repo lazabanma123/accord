@@ -1,0 +1,28 @@
+import std.core.option;
+
+struct Slot { item: Option(Owned(i32)) }
+
+fn fill = (slot: mut Slot, value: Owned(i32)) -> () {
+    slot.item = Some(value);
+    ()
+}
+
+fn main = () -> i32 {
+    let value = heap.new(42);
+    // 让未激活的资源列落在调用帧当前扫描范围之外。
+    let p0 = 0;
+    let p1 = 1;
+    let p2 = 2;
+    let p3 = 3;
+    let p4 = 4;
+    let p5 = 5;
+    let p6 = 6;
+    let p7 = 7;
+    let slot = Slot(None);
+    fill(slot, value);
+    let Slot(item) = slot;
+    match item {
+        Some(x) => { return x.read(); }
+        None => { return -1; }
+    }
+}
