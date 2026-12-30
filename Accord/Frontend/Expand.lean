@@ -369,7 +369,7 @@ private partial def rewrite (m : Module) (ms : Modes) (env : Env) (e : Expr)
       let bufferArg := i == 0 &&
         (t.text == "#slice" || t.text.startsWith "#element_" || t.text == "buffer_size")
       -- heap 是无状态的根分配器值。给泛型 mut 分配器形参一个独立的空绑定。
-      if mode == some .update && (a matches .var ⟨"heap",_,_,_⟩) && m.libraries.contains "memory.alloc" then
+      if mode == some .update && (a matches .var ⟨"heap",_,_,_,_⟩) && m.libraries.contains "memory.alloc" then
         let root ← fresh name "allocator"
         emit (.bind root (some (.named "HeapAlloc")) a)
         cooked := cooked.push (.var root)

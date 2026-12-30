@@ -117,8 +117,8 @@ fn main = () -> i32 {
 - [std.memory.alloc](../../stdlib/memory/alloc.ac) 提供 `Allocator` 和 `HeapAlloc`，并导入 std.core.result。
 - [std.core.release](../../stdlib/core/release.ac) 允许结构体实现[自动清理](#自动清理)。
 - [std.runtime.identity](../../stdlib/runtime/identity.ac) 提供 `runtime_id`。可能互传句柄的池要共用同一个递增编号源。
-- [std.runtime.rc](../../stdlib/runtime/rc.ac) 用普通 Accord 实现[共享句柄](#共享句柄-rc)。用 `rc_share` 增持，离开作用域自动归还，也可用 `rc_return` 提前归还。`rc_read_weak` 只在读取期间持有临时份额。
-- [std.runtime.tracing](../../stdlib/runtime/tracing.ac) 提供图节点和显式收集。多次调用 `gc_root` 建立根链，`gc_collect_many` 接管整条链并返回可选的回收数量。[多根收集示例](../../examples/multi-root.ac)覆盖重复登记、错误的池和已失效的根。
+- [std.runtime.rc](../../stdlib/runtime/rc.ac) 用普通 Accord 实现[共享句柄](#共享句柄-rc)。用 `rc.share` 增持，离开作用域自动归还，也可用 `rc.give_back` 提前归还。`rc.read_weak` 只在读取期间持有临时份额。
+- [std.runtime.gc](../../stdlib/runtime/gc.ac) 提供图节点和显式收集。用 `gc.runtime(serial)` 创建池，`gc.new(pool, n)` 创建节点，`gc.link(pool, a, b, second)` 连接节点，`gc.read(pool, a)` 读取载荷。用 `gc.collect(pool, root)` 从单个可选根收集，或用 `gc.root(h, rest)` 建立根链，交给 `gc.collect_many(pool, roots)`。空根会清空池，错池或已失效的根会使收集返回 `None` 并跳过清扫。原有的 [std.runtime.tracing](../../stdlib/runtime/tracing.ac) 和 `gc_*` 调用仍可用，见[多根收集示例](../../examples/multi-root.ac)。
 - [std.experiments.collections.slotmap](../../stdlib/experiments/collections/slotmap.ac) 和 [std.experiments.collections.graph](../../stdlib/experiments/collections/graph.ac) 提供可重用的槽位和[图与节点 ID](#图与节点-id)。
 - [std.lang.reflect](../../stdlib/lang/reflect.ac) 与 [std.lang.oop](../../stdlib/lang/oop.ac) 提供[编译期反射、派生和方法转发](#l2-声明生成器)。
 - [std.concurrency.task](../../stdlib/concurrency/task.ac) 提供任务句柄、启动和等待。[std.experiments.concurrency.par](../../stdlib/experiments/concurrency/par.ac) 生成两个任务共享输入的普通函数，见[任务与等待](#任务与等待)。
@@ -239,7 +239,7 @@ derive!(Eq, Point);
 
 视图有 `len`，用 `field_at(view, i)` 或 `method_at(view, i)` 访问，下标越界中止展开。模块变换还可遍历下文的声明视图。导入 `std.collections.vec` 后可在生成器中使用 `Vec(Field)`。只读句柄不能手工构造或传给 L1。宏生成的代码不能再次请求展开。
 
-[静态方法复用](../../examples/oop.ac)通过 `import std.lang.oop;` 同时获得反射能力。先提供 `Dog` 的 `base: Animal` 字段，再写 `inherit!(Dog, base, Age);`。已有的接口实现优先，其余方法通过该字段转发。当前仅支持单接收者、非函数返回值的静态转发。[方法调用](#方法调用) `d.greet()` 等价于 `greet(d)`。见[派生示例](../../examples/derive.ac)和[方法转发模板](../../stdlib/lang/oop.ac)。
+[静态方法复用](../../examples/oop.ac)通过 `import std.lang.oop;` 同时获得反射能力。先提供 `Dog` 的 `base: Animal` 字段，再写 `inherit!(Dog, base, Age);`。已有的接口实现优先，其余方法通过该字段转发。当前仅支持单接收者、非函数返回值的静态转发。`greet(d)` 是普通函数调用，函数内的 `x.speak()` 和 `x.age()` 是[接口方法调用](#方法调用)。见[派生示例](../../examples/derive.ac)和[方法转发模板](../../stdlib/lang/oop.ac)。
 
 ### 声明反射与依赖注入
 
@@ -314,19 +314,46 @@ fn main = () -> i32 {
 
 ### 方法调用
 
-点号左边的值充当首个实参，后续调用接收上一步的结果。下面的 `x.plus(1)` 等价于 `plus(x, 1)`，整条链得到 42。
+[计数器示例](../../examples/methods.ac)里，`Counter.new(20)` 创建值，`c.bump(1)` 写回 21，`c.measure()` 借读它并返回 42。
 
 ```accord
-fn plus = x: i32 -> n: i32 -> i32 { x + n }
+struct Counter { value: i32 }
+
 fn twice = x: i32 -> i32 { x * 2 }
+fn Counter.new = n: i32 -> Counter { Counter(n) }
+
+impl Counter {
+    fn bump = (c: mut Counter, delta: i32) -> () {
+        c.value = c.value + delta;
+    }
+}
+
+interface Measure { fn measure: ref Self -> i32; }
+impl Measure for Counter {
+    fn measure = c: ref Counter -> i32 { twice(c.value) }
+}
 
 fn main = () -> i32 {
-    let x = 19;
-    x.plus(1).twice().plus(2)
+    let c = Counter.new(20);
+    c.bump(1);
+    c.measure()
 }
 ```
 
-这种写法不要求导入 `std.lang.oop`。已定义的限定名仍按原名解析，例如 `vec.len(xs)` 直接调用库函数。若方法要通过 `mut` 写回，请用可写的绑定作实参。
+| 声明 | 调用 | 作用 |
+| --- | --- | --- |
+| `fn twice` | `twice(n)` | 模块函数。首参的类型不会使它自动成为方法 |
+| `fn Counter.new` | `Counter.new(n)` | 关联函数。点号左边是类型名，不传入实例 |
+| `impl Counter { … }` | `c.bump(1)` | 固有方法。接收者是第一个运行期参数，可按值移交、用 `ref` 借读或用 `mut` 写回 |
+| `impl Measure for Counter { … }` | `c.measure()` 或 `Measure.measure(c)` | 接口扩展。接口签名中第一个运行期参数须为 `Self` 才能点调用 |
+
+关联函数和固有方法跟随结构体或枚举在同一文件定义。对外调用时公开类型和对应的 `pub fn`。泛型固有方法写在 `impl Box(T)` 内，沿用类型声明的形参。标准库也沿用 `vec.try_new(i32, 4)` 这样的模块限定名。已有的 `vec.len(xs)` 和 `xs.len()` 都能用。
+
+跨模块扩展请定义接口并实现它。普通导入使公开接口在本文件可见。通过模块别名构造的值仍可调用公开固有方法。只通过 `let m = import!(lib);` 绑定模块时，可写 `m.Measure.measure(c)`，不会顺带开放 `c.measure()`。两个可见接口提供同名方法时，显式写接口名选择。导入顺序不决定优先级。
+
+同一个接口对同一类型只能有一个实现。完整泛型模板与它覆盖的具体实现也不能同时存在，不根据 `restrict!` 条件猜测优先级。只有类型所属模块能为它实现内置的 `Copy` 或来自 `std.core.release` 的 `Release`。自定义接口即使也有 `release` 方法，也不会触发自动清理。
+
+迁移旧代码时，把普通函数的 `x.foo(y)` 改成 `foo(x, y)`，或把函数移入对应的 `impl`。后续点调用接收上一步的结果，接收者只求值一次。用 `mut` 写回需要可写的绑定。
 
 [连续移交示例](../../Tests/fixtures/calls-owned.ac)中，`package(start()).bump().bump().take()` 只创建一份堆数据。对于带所有权的复合值，编译器会沿 `let` 绑定、返回值或独立调用语句最左侧的调用链保存中间结果。若把这种链嵌在其他实参或循环条件里，请先用 `let` 绑定中间结果。
 
@@ -473,7 +500,7 @@ fn main = () -> i32 {
 | `vec.get(v, i)` | 返回 `Some(x)` 或 `None`。只支持可复制的元素，下标须小于长度。 |
 | `vec.set(v, i, x)` | 只允许覆写 Copy 元素。下标小于长度时写入并返回 `true`，否则返回 `false`，不增加长度。 |
 | `vec.pop(v)` | 移出最后一个元素并写回长度，空向量返回 `None`。 |
-| `vec.replace(v, i, x)` | 接管新值并用 `Ok` 交回旧值。越界返回 `Err(InvalidLayout)`，封箱失败返回 `Err(OutOfMemory)`，两种失败都保留原向量并清理传入值。 |
+| `v.try_replace(i, x)` 或 `vec.try_replace(v, i, x)`，兼容 `vec.replace(v, i, x)` | 接管新值并用 `Ok` 交回旧值。越界返回 `Err(InvalidLayout)`，封箱失败返回 `Err(OutOfMemory)`，两种失败都保留原向量并清理传入值。 |
 
 [复合所有者](../../Tests/fixtures/vec-document.ac)可以包含多个向量，也可以用枚举包裹。每个这样的 Move 元素用一个独占槽封箱，支持移入、弹出和替换，仍不能用 `get` 或 `set` 复制。带自定义 `Release` 的复合载荷暂不允许封箱。详见[复合元素的存储与清理](../../Tests/Checks/CheckVecRecords.lean)。
 
@@ -505,29 +532,29 @@ import std.runtime.rc;
 
 fn main = () -> i32 {
     let serial = 0;
-    let pool = rc_runtime(serial);
-    let first = rc_new(pool, 42);
+    let pool = rc.runtime(serial);
+    let first = rc.new(pool, 42);
     {
-        let shared = rc_share(pool, first);
+        let shared = rc.share(pool, first);
         match shared {
             None => { return -1; }
             Some(second) => {
                 let moved = second;
-                if rc_count(pool, moved) != 2 { return -2; }
+                if rc.count(pool, moved) != 2 { return -2; }
             }
         }
     }
-    if rc_count(pool, first) != 1 { return -3; }
-    let answer = rc_read(pool, first);
+    if rc.count(pool, first) != 1 { return -3; }
+    let answer = rc.read(pool, first);
     match answer { Some(x) => { return x; } None => { return -4; } }
 }
 ```
 
-`Strong` 按值移交。`rc_share(pool, first)` 返回 `Option(Strong)`，成功时增加一份。退出作用域会调用发行池的归还方法。需要提前归还时调用 `rc_return(pool, first)`，错池会退回 `Some(first)`，这份句柄仍归原池。`rc_weak` 得到可复制的 `Weak`，最后一份强句柄归还后再用 `rc_upgrade` 会得到 `None`。
+`Strong` 按值移交。`rc.share(pool, first)` 返回 `Option(Strong)`，成功时增加一份。退出作用域会调用发行池的归还方法。需要提前归还时调用 `rc.give_back(pool, first)`，错池会退回 `Some(first)`，这份句柄仍归原池。`rc.weak` 得到可复制的 `Weak`，最后一份强句柄归还后再用 `rc.upgrade` 会得到 `None`。
 
 从[函数返回份额](../../examples/rc-return.ac)时，在签名上用 `parent!(pool)` 指定发行者。运行 `lake exe accord --trace examples/rc-return.ac`，原件在函数退出时归还，最后一份在调用者退出时归还。重建链表节点也会产生释放事件，其中 `F value` 对应载荷本身。
 
-从旧版迁移时，将计数池导入改为 `std.runtime.rc`。旧的单独 `Rc` 类型和 `rc.try_new` 接口已移除。请显式建立池，用 `rc_new` 创建、`rc_read` 读取、`rc_share` 增持。当前版本不提供任意标量载荷或可恢复分配失败的构造函数。
+从旧版迁移时，将计数池导入改为 `std.runtime.rc`。旧的单独 `Rc` 类型和 `rc.try_new` 接口已移除。已有的 `rc_*` 函数仍可一次传齐实参调用。新代码将前缀中的下划线换成点，例如 `rc_read_weak` 写成 `rc.read_weak`。提前归还的 `rc_return` 对应 `rc.give_back`。当前版本只支持 `i32` 载荷，不提供可恢复分配失败的构造函数。
 
 ### 嵌套所有权
 
@@ -577,7 +604,7 @@ fn main = () -> i32 {
 
 ### 复合数据和资源闭包
 
-[Pair 示例](../../examples/pair.ac)把两个堆对象移入字段，再把整个值移交给 q。读取可写 `q.left.read()` 或把字段传给共享形参。要取走字段，写 `let Pair(x, _) = q;`，下划线对应的字段由当前作用域清理。原绑定 q 随整体解构失效。允许 `q.left = normalize(q.left);` 在同一条语句内归还字段，禁止先把左边取走、下一条语句才补回。复合形参需整体移交或保持完整，直接调用须传齐参数，含资源的实参通常先绑定到名字。首参是复合接收者时也可使用[方法调用](#方法调用)。
+[Pair 示例](../../examples/pair.ac)把两个堆对象移入字段，再把整个值移交给 q。读取可写 `q.left.read()` 或把字段传给共享形参。要取走字段，写 `let Pair(x, _) = q;`，下划线对应的字段由当前作用域清理。原绑定 q 随整体解构失效。允许 `q.left = normalize(q.left);` 在同一条语句内归还字段，禁止先把左边取走、下一条语句才补回。复合形参需整体移交或保持完整，直接调用须传齐参数，含资源的实参通常先绑定到名字。在 `impl` 内声明后可使用[方法调用](#方法调用)。
 
 ```accord
 enum Outcome { Ok(Owned(i32)), Err(Owned(i32)), Empty }
@@ -700,7 +727,7 @@ fn main = () -> i32 {
 
 - `let y = x;` 对基本值和实现了 `Copy` 的结构体隐式复制，其余结构体和堆对象默认移交。
 - `let y = clone(x);` 对普通值和当前支持的纯值结构保留源值，即使结构体没有声明 Copy。这个操作不产生堆分配，也不会给公开契约增加 Alloc。
-- `let b = clone(a);` 和 `let b = heap.clone(a);` 深拷贝标量或扁平 Copy 载荷的 `Owned(T)`。读出 a 的内容并在默认堆上创建独立对象，两个对象分别清理。结构体和枚举的整体克隆沿字段递归。`Owned` 叶子各自分配。`Strong` 不能用 `clone` 复制，增持时显式调用 `rc_share`。
+- `let b = clone(a);` 和 `let b = heap.clone(a);` 深拷贝标量或扁平 Copy 载荷的 `Owned(T)`。读出 a 的内容并在默认堆上创建独立对象，两个对象分别清理。结构体和枚举的整体克隆沿字段递归。`Owned` 叶子各自分配。`Strong` 不能用 `clone` 复制，增持时显式调用 `rc.share`。
 - 小写 `copy` 可用作普通标识符。浅复制写成 `let b = a;`，明确要保留原值时可用 `let b = clone(a);`。默认堆上的深拷贝写成 `heap.clone(a)`。
 
 ## 分配失败

@@ -1,0 +1,21 @@
+struct Counter { value: i32 }
+
+fn twice = x: i32 -> i32 { x * 2 }
+fn Counter.new = n: i32 -> Counter { Counter(n) }
+
+impl Counter {
+    fn bump = (c: mut Counter, delta: i32) -> () {
+        c.value = c.value + delta;
+    }
+}
+
+interface Measure { fn measure: ref Self -> i32; }
+impl Measure for Counter {
+    fn measure = c: ref Counter -> i32 { twice(c.value) }
+}
+
+fn main = () -> i32 {
+    let c = Counter.new(20);
+    c.bump(1);
+    c.measure()
+}

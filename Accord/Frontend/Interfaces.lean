@@ -25,6 +25,39 @@ def bindings? (m : Module) (pat a : Ty) : Option Bindings := do
   guard (n == k && vs.length == args.length)
   return vs.zip args
 
+-- 只有类型的定义模块能决定隐式复制和作用域清理。普通接口仍可跨模块实现。
+def requireResourceOwner (imp : Implementation) (external : String → Bool) : Except String Unit := do
+  unless ["Copy","Release"].contains imp.name.text do return
+  match imp.receiver with
+  | .named n | .applied n _ =>
+    if external n then
+      throw (imp.name.error s!"PRIVATE: 只能在 {n} 的定义模块内实现 {imp.name.text}")
+  | _ => pure ()
+
+-- 排除写错的形参名和部分模板。否则 Pair(T, i32) 会被误当作永远匹配不到的具体类型。
+private partial def closed (m : Module) : Ty → Bool
+  | .named n => (params? m n).any List.isEmpty
+  | .applied n args =>
+    let arity := if n == Stdlib.cellName then some 1 else (params? m n).map List.length
+    arity == some args.length && args.all (closed m)
+  | .arrow ps r => ps.all (closed m) && closed m r
+  | _ => true
+
+-- 实现头只有完整模板和具体类型两种。只要一边能匹配另一边，就不能并存，
+-- 即便两个实现附加了不同约束，也不按声明次序选择或推测约束互斥。
+def checkHeads (m : Module) : Except String Unit := do
+  let mut seen : Std.HashMap String (List Implementation) := {}
+  for imp in m.implementations do
+    let ty := imp.receiver
+    if let .applied .. := ty then
+      if (variables m ty).isEmpty && !closed m ty then
+        throw (imp.name.error s!"INTERFACE: {ty} 需要具体类型或沿用声明的全部类型形参")
+    let prior := seen[imp.name.text]?.getD []
+    for other in prior do
+      if (bindings? m other.receiver ty).isSome || (bindings? m ty other.receiver).isSome then
+        throw (imp.name.error s!"DUPLICATE: {imp.name.text} 对 {ty} 的实现与 {other.name.location} 的 {other.receiver} 重叠")
+    seen := seen.insert imp.name.text (imp :: prior)
+
 def primitiveCopy (a : Ty) := a matches .integer .. | .str | .f64 | .fixedArray .. | .bool | .unit
 
 partial def satisfies (m : Module) (name : String) (a : Ty)

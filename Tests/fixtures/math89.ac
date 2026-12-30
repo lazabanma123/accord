@@ -20,8 +20,8 @@ fn main = () -> i32 {
     if math.clamp(2.0, 0.0, 1.0) != 1.0 { return 12; }
     if f64_to_bits(math.clamp(0.0, 1.0, 0.0)) != f64_to_bits(nan) { return 13; }
     if f64_to_bits(math.clamp(0.0, nan, 1.0)) != f64_to_bits(nan) { return 14; }
-    if f64_to_bits(math.sin(nz)) != f64_to_bits(nz) { return 15; }
-    if math.cos(nz) != 1.0 { return 16; }
+    if f64_to_bits(sin(nz)) != f64_to_bits(nz) { return 15; }
+    if cos(nz) != 1.0 { return 16; }
     if close(math.sin(0.7853981633974483), 0.7071067811865475) == false { return 17; }
     if close(math.cos(1.5707963267948966), 0.0) == false { return 18; }
     if close(math.cos(3.141592653589793), -1.0) == false { return 19; }

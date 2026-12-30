@@ -3011,7 +3011,7 @@ fn main = () -> i32 {
 }"
 #guard runs reuse 2 42 8
 #guard log reuse 2 == some (lifetime ++ #["Call rc_new","Call rc_settle","F value"])
-#guard result (scopeCase.replace "rc_new(pool, 42)" "rc_new(pool, -42)") == some (-42)
+#guard result (scopeCase.replace "rc.new(pool, 42)" "rc.new(pool, -42)") == some (-42)
 
 end SharedHandles
 
@@ -3153,12 +3153,12 @@ private def nearLimit :=
     let made = slotmap.try_new(2);
     match made {
         Ok(map) => {
-            let a = slotmap.try_insert(map, 1);
-            let b = slotmap.remove(map, NodeId(0, 4294967294));
-            let c = slotmap.try_insert(map, 2);
-            let d = slotmap.remove(map, NodeId(0, 4294967295));
+            let a = map.try_insert(1);
+            let b = map.remove(NodeId(0, 4294967294));
+            let c = map.try_insert(2);
+            let d = map.remove(NodeId(0, 4294967295));
             match d { Some(n) => { if n != 2 {return -2;} } None => {return -3;} }
-            let e = slotmap.try_insert(map, 3);
+            let e = map.try_insert(3);
             match e {
                 Ok(new) => { if new.index == 1 {return 42;} return -4; }
                 Err(_) => {return -5;}
@@ -3264,10 +3264,10 @@ private def query := "import std.lang.reflect;
 private def manual := ((dog.replace "import std.lang.oop;" "").replace
   "inherit!(Dog, base, Speak);" "").replace "inherit!(Dog, base, Age);"
     "impl Age for Dog { fn age = self: ref Dog -> i32 { age(self.base) } }"
-  |>.replace "d.greet()" "greet(d)"
+  |>.replace "add(x.speak(), x.age())" "add(speak(x), age(x))"
 #guard (runSource dog true).toOption == (runSource manual true).toOption
 #guard result removed == some 3
-#guard result (dog.replace "d.greet()" "greet(d)") == some 42
+#guard result (dog.replace "add(x.speak(), x.age())" "add(speak(x), age(x))") == some 42
 #guard rejects (dog.replace "base, Age" "missing, Age") "REFLECT"
 #guard rejects (dog.replace "fn age: ref Self -> i32" "fn age: ref Self -> i32 -> i32"
   |>.replace "age = a: ref Animal -> i32" "age = a: ref Animal -> b: i32 -> i32") "REFLECT"
@@ -3742,16 +3742,17 @@ end BodyViewTests
 
 namespace RuntimeTests
 
--- 从正式库源码复原零导入程序，保留对错误实现的对照。
+-- 仅引入正式 Release 契约。其余声明从库源码复原，保留对错误实现的对照。
 private def standalone (src : String) : String :=
   (((src.replace "import std.runtime.identity;" "").replace "import std.core.option;" "").replace "import std.core.release;" "").replace "pub fn " "fn "
 
 private def runtime :=
+  "import std.core.release;\n" ++
   (include_str "../stdlib/core/option.ac") ++ "\n" ++
   standalone (include_str "../stdlib/runtime/identity.ac") ++ "\n" ++
   standalone (include_str "../stdlib/runtime/tracing.ac") ++ "\n" ++
-  (include_str "../stdlib/core/release.ac") ++ "\n" ++
-  standalone (include_str "../stdlib/runtime/rc.ac")
+  -- 复原的源码不处在标准库命名空间，限定入口在这里也要换成普通标识符。
+  standalone ((include_str "../stdlib/runtime/rc.ac").replace "pub fn rc." "pub fn api_rc_")
 private def counted := include_str "../examples/runtimes/rc.ac"
 private def traced := include_str "../examples/runtimes/gc.ac"
 
@@ -3894,9 +3895,19 @@ private def writeBack := mainFn "let n = 0; {
 #guard result writeBack == some 42
 #guard rejects (writeBack.replace "put(42);" "put(42); return n;") "CAPTURE_BUSY"
 
--- 注入的参数在接收者之前。匿名函数提升也不能让一项 Decl 变成多项。
-#guard result ("import std.lang.di; inject!(dep, i32); fn use = n: i32 -> i32 { dep * 10 + n } " ++
-  mainFn "let x = 2; let dep = 4; (x).use()") == some 42
+-- 只给普通函数调用注入参数。不能把同名点调用改写成 use(dep, x)。
+private def injected := "import std.lang.di; inject!(dep, i32); fn use = n: i32 -> i32 { dep * 10 + n } " ++
+  mainFn "let x = 2; let dep = 4; use(x)"
+#guard result injected == some 42
+#guard rejects (injected.replace "use(x)" "x.use()") "METHOD"
+#guard rejects (injected.replace "use(x)" "(x).use()") "METHOD"
+#guard result ("import std.lang.di;
+  struct Value { n: i32 }
+  impl Value { fn use = v: ref Value -> i32 { v.n } }
+  inject!(dep, i32);
+  fn use = x: i32 -> i32 { dep * 10 + x } " ++
+  mainFn "let dep = 4; let v = Value(2); use((v).use())") == some 42
+-- 匿名函数提升也不能让一项 Decl 变成多项。
 #guard result "fn provide = () -> Decl {
   quote { fn main = () -> i32 { let double = fn x: i32 -> i32 { x * 2 }; double(21) } }
 } provide!();" == some 42
@@ -3929,7 +3940,26 @@ private def update := include_str "../examples/update.ac"
 private def adjust := "fn adjust = x: mut i32 -> y: i32 -> () { x = x + y; () } " ++
   mainFn "let n = 40; { let bump = fn x: i32 -> () { adjust(n, x); () }; bump(2); } n"
 #guard result adjust == some 42
-#guard result (adjust.replace "adjust(n, x)" "n.adjust(x)") == some 42
+#guard rejects (adjust.replace "adjust(n, x)" "n.adjust(x)") "METHOD"
+private def adjustable := "interface Adjust { fn adjust: mut Self -> i32 -> (); }
+  impl Adjust for i32 { fn adjust = x: mut i32 -> y: i32 -> () { x = x + y; () } } "
+#guard result (adjustable ++
+  mainFn "let n = 40; { let bump = fn x: i32 -> () { n.adjust(x); () }; bump(2); } n") == some 42
+-- 特化才确定最内层的写回。外层若先读旧签名，n 将保留 40。
+#guard result (adjustable ++ mainFn "let n = 40; {
+  let outer = fn x: i32 -> () {
+    let bump = fn y: i32 -> () { n.adjust(y); () };
+    bump(x); ()
+  };
+  outer(2);
+} n") == some 42
+-- 方法名与外层 ref 形参同名时，括号不应导致额外捕获。
+private def masked := "interface Scale { fn twice: Self -> Self; }
+  impl Scale for i32 { fn twice = n: i32 -> i32 { n * 2 } }
+  fn calculate = twice: ref i32 -> i32 { let f = fn x: i32 -> i32 { (x).twice() }; f(21) } " ++
+  mainFn "let n = 0; calculate(n)"
+#guard result masked == some 42
+#guard result (masked.replace "(x).twice()" "x.twice()") == some 42
 #guard result (mainFn "let n = 40; let f = fn x: mut i32 -> () { x = x + 2; () }; f(n); n") == some 42
 #guard Aggregates.runs (mainFn "let n = heap.new(42); let f = fn x: ref Owned(i32) -> i32 { x.read() }; f(n)") 1 42 1
 #guard Aggregates.runs (mainFn "let n = heap.new(0); { let f = fn x: i32 -> () { n.write(x); () }; f(42); } n.read()") 1 42 1
@@ -3937,8 +3967,11 @@ private def adjust := "fn adjust = x: mut i32 -> y: i32 -> () { x = x + y; () } 
 -- 复合接收者沿用普通 let 的检查。外层方法接手同一份值。
 #guard result ("import std.core.result;
   fn make = () -> Result(i32, i32) { Ok(41) }
-  fn plus = v: Result(i32, i32) -> Result(i32, i32) {
-    match v { Ok(n) => { return Ok(n+1); } Err(e) => { return Err(e); } }
+  interface Increment { fn plus: Self -> Self; }
+  impl Increment for Result(i32, i32) {
+    fn plus = v: Result(i32, i32) -> Result(i32, i32) {
+      match v { Ok(n) => { return Ok(n+1); } Err(e) => { return Err(e); } }
+    }
   }
   fn f = () -> Result(i32, i32) { let x = make().plus().try!(); Ok(x) } " ++
   mainFn "let r = f(); match r { Ok(n) => { return n; } Err(e) => { return e; } }") == some 42
@@ -3988,5 +4021,91 @@ private def inlineCall := "fn tick = n: mut i32 -> i32 { n = n + 1; n }
 #guard result (mainFn "let n = 0; (fn () -> () { n = 42; })(); n") == some 42
 
 end UnitReturns
+
+namespace MethodCalls
+
+private def counter := include_str "../examples/methods.ac"
+private def alternate := counter.replace "fn main" "interface Alternate { fn measure: ref Self -> i32; }
+  impl Alternate for Counter { fn measure = c: ref Counter -> i32 { c.value } }
+  fn main"
+#guard result counter == some 42
+#guard rejects alternate "AMBIGUOUS:"
+#guard result (alternate.replace "c.measure()" "Measure.measure(c)") == some 42
+#guard result (alternate.replace "c.measure()" "Alternate.measure(c)") == some 21
+#guard rejects (counter.replace "c.measure()" "c.new(1)") "METHOD:"
+#guard rejects "fn twice = x:i32 -> i32 { x*2 } fn main = () -> i32 { let x = 21; x.twice() }" "METHOD:"
+#guard rejects "fn twice = x:i32 -> i32 { x*2 } fn main = () -> i32 { (21).twice() }" "METHOD:"
+#guard rejects "import std.collections.vec; impl Vec(T) { fn test = v:ref Vec(T) -> i32 { 0 } } fn main = () -> i32 { 42 }" "METHOD:"
+#guard rejects "struct Box { x:i32 } impl Box { fn get = a:i32 -> i32 { 42 } } fn main = () -> i32 { 42 }" "METHOD:"
+#guard rejects "import std.collections.vec; fn bad = v: ref Vec(i32) -> () { v.set(0, 1); } fn main = () -> i32 { 42 }" "ACCESS:"
+#guard rejects "struct P { n:i32 } interface MyCopy {} impl MyCopy for P {} fn main = () -> i32 { let a = P(42); let b = a; a.n }" "MOVED:"
+#guard result "struct Box { x:i32 }
+  fn Box.new = n:i32 -> Box { Box(n) }
+  impl Box { fn new = b:ref Box -> i32 { b.x } }
+  fn main = () -> i32 { let b = Box.new(42); b.new() }" == some 42
+#guard result "struct Box(T) { x:T }
+  fn Box.wrap = x:T -> Box(T) { Box(x) }
+  impl Box(T) { fn get = b: Box(T) -> T { let Box(x) = b; x } }
+  fn main = () -> i32 { Box.wrap(42).get() }" == some 42
+#guard result "enum Reply { Err, Val(i32) }
+  fn Reply.good = n:i32 -> Reply { Val(n) }
+  impl Reply { fn take = r: Reply -> i32 { match r { Val(v) => {return v;} Err => {return -1;} } } }
+  fn main = () -> i32 { Reply.good(42).take() }" == some 42
+
+-- 替换 Self 之后两个参数碰巧同型，也只有第一个运行期参数是 Self 才能用点调用。
+private def lateSelf := "interface P { fn join: i32 -> Self -> i32; }
+  impl P for i32 { fn join = (a:i32,b:i32) -> i32 { a+b } }
+  fn main = () -> i32 { let n = 30; n.join(12) }"
+#guard rejects lateSelf "METHOD:"
+#guard rejects ("import std.numeric.math; " ++ mainFn "let x = 0.0; let y = x.sin(); 42") "METHOD:"
+#guard result (lateSelf.replace "n.join(12)" "P.join(n,12)") == some 42
+
+private def mixed := include_str "../examples/collection-methods.ac"
+#guard Aggregates.runs mixed 5 42 5
+#guard (List.range 5).all fun n => Aggregates.runs mixed n (-1) n
+#guard rejects (mixed.replace "std.collections.iter" "std.collections.vec") "METHOD:"
+#guard result (mixed.replace "ys.fold(0," "Foldable.fold(ys, 0,") == some 42
+#guard result (mixed.replace "xs.try_map(i32," "iter.try_map(i32, xs,") == some 42
+#guard result (mixed.replace "fn run" "fn equal = b:i32 -> i32 {0} fn hash = n:i32 -> i32 {n} fn run") == some 42
+#guard result (mixed.replace "import std.collections.iter;\nimport std.collections.hashmap;"
+  "import std.collections.hashmap;\nimport std.collections.iter;") == some 42
+#guard result "import std.runtime.rc;
+fn main = () -> i32 {
+    let serial = 0;
+    let rc = rc.runtime(serial);
+    let h = rc.new(42);
+    let read = 2;
+    let got = rc.read(h);
+    if rc.count(rc, h) != 1 { return -2; }
+    match got { Some(x) => { return x; } None => { return -1; } }
+}" == some 42
+#guard result "import std.runtime.rc;
+import std.runtime.gc;
+
+fn main = () -> i32 {
+    let serial = 0;
+    let counts = rc.runtime(serial);
+    let tracer = gc.runtime(serial);
+    let h = counts.new(35);
+    let node = tracer.new(7);
+    let left = counts.read(h);
+    let right = tracer.read(node);
+    let empty: Option(Gc) = None;
+    let result = tracer.collect(empty);
+    match result { Some(n) => { if n != 1 { return -2; } } None => { return -3; } }
+    match left {
+        Some(a) => { match right { Some(b) => { return add(a, b); } None => { return -4; } } }
+        None => { return -5; }
+    }
+}" == some 42
+#guard result "import std.collections.iter;
+  fn run = () -> Result(i32, AllocError) {
+    let v = vec.try_new(i32, 1).try!();
+    let n = v.try_push(0).try!();
+    { let update = fn x: i32 -> () { v.set(0, x); }; update(42); }
+    Ok(v.fold(0, fn (a: i32, x: i32) -> i32 { a + x }))
+  } fn main = () -> i32 { let r = run(); match r { Ok(n) => { return n; } Err(_) => { return -1; } } }" == some 42
+
+end MethodCalls
 
 end Accord.Tests

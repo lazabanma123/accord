@@ -234,7 +234,7 @@ mutual
         let k ← name
         if (← peek).text == "(" then
           let args ← argumentsOf expr
-          e := .call k (#[e] ++ args)
+          e := .call {k with postfixCall := true} (#[e] ++ args)
         else
           e := .call {k with text := "#field_" ++ k.text} #[e]
       else break
@@ -525,8 +525,8 @@ def functionParts (exported : Bool) (library : Option String := none) : Parser F
   let total ← accept "total"
   expect "fn"
   let root ← name
-  -- 只有标准库可在自己的模块名下声明限定入口，普通声明保持无点标识符。
-  let n ← if exported && library.map Stdlib.stem == some root.text && (← peek).text == "." then do
+  -- 用户限定声明的类型归属在整份文件解析后检查。
+  let n ← if (← peek).text == "." && (library.isNone || exported) then do
       expect "."
       let member ← name
       pure {root with text := root.text ++ "." ++ member.text}
@@ -660,6 +660,51 @@ private def externalDecl (m : Module) : Parser Module := do
   let r ← recordDef
   return {m with records := m.records.push r, layouts := m.layouts.push (r.name.text,pack,align)}
 
+-- 固有方法只能落在本文件声明的类型上。内部名字和关联函数分开，
+-- 因而同一类型的 T.new(...) 和 t.new(...) 可以同时存在。
+private def inherent (m : Module) (library : Option String) : Parser Module := do
+  let site ← peek
+  let receiver ← ty
+  let owner ← match receiver with
+    | .named n | .applied n _ => pure n
+    | _ => throw (site.error "METHOD: 固有方法需要本模块的结构体或枚举")
+  let (cs,clauses) ← attachments
+  unless clauses.isEmpty do throw (site.error "METHOD: impl 头只接受接口约束")
+  expect "{"
+  let mut funcs := m.funcs
+  while !(← accept "}") do
+    let publicMethod ← accept "pub"
+    let f ← func publicMethod
+    if f.name.text.contains "." then throw (f.name.error "METHOD: impl 内使用短方法名")
+    unless f.receiver? == some receiver do
+      throw (f.name.error s!"METHOD: 第一个运行期形参须为 {receiver}，可用 ref 或 mut 修饰")
+    let key := match library with
+      | some lib => Stdlib.stem lib ++ "." ++ f.name.text
+      | none => s!"#method[{owner}].{f.name.text}"
+    funcs := funcs.push {f with name.text := key, method := some f.name.text,
+                                constraints := cs ++ f.constraints}
+  return {m with funcs}
+
+private def validateOwners (m : Module) (library : Option String) : Except String Unit := do
+  -- 允许类型声明出现在实现之后，合并导入之前完成归属校验。
+  for f in m.funcs do
+    let isMember := f.method.isSome
+    let [headName,member] := f.name.text.splitOn "." | continue
+    if !isMember && library.map Stdlib.stem == some headName then continue
+    let (owner,args) ← if isMember then do
+        match f.receiver? with
+        | some (.named n) => pure (n,[])
+        | some (.applied n args) => pure (n,args)
+        | _ => throw (f.name.error "METHOD: 缺少接收者")
+      else pure (headName,[])
+    let ps := ((m.records.find? (·.name.text == owner)).map RecordDef.parameters).orElse fun _ =>
+      (m.enums.find? (·.name.text == owner)).map EnumDef.parameters
+    let some ps := ps | throw (f.name.error s!"METHOD: {owner} 必须在本模块定义，跨模块扩展请实现接口")
+    if isMember && ps.map (fun t => Ty.named t.text) != args then
+      throw (f.name.error s!"METHOD: impl 应使用 {owner} 声明中的类型形参")
+    if !isMember && m.enums.any (fun d => d.name.text == owner && d.variants.any (·.1.text == member)) then
+      throw (f.name.error "DUPLICATE: 关联函数与枚举变体重名")
+
 private def modulePass (handles : Array Handle) (ts : Array Token) (target : IntTarget)
     (library : Option String) (capture := false) : Except String (Module × Array Nat) := do
   let p : Parser (Module × Array Nat) := do
@@ -705,16 +750,19 @@ private def modulePass (handles : Array Handle) (ts : Array Token) (target : Int
           methods := methods.push (k,result)
         m := {m with interfaces := m.interfaces.push ⟨n,methods,intents⟩}
       else if ← accept "impl" then
-        let n ← name
-        expect "for"
-        let receiver ← ty
-        let (cs,clauses) ← attachments
-        if let cl :: _ := clauses then
-          throw (cl.keyword.error "MACRO: impl 头只接受接口约束")
-        expect "{"
-        let mut methods := #[]
-        while !(← accept "}") do methods := methods.push (← func false)
-        m := {m with implementations := m.implementations.push ⟨n,receiver,methods,cs⟩}
+        if (← peek 1).text != "for" then
+          m ← inherent m library
+        else
+          let n ← name
+          expect "for"
+          let receiver ← ty
+          let (cs,clauses) ← attachments
+          if let cl :: _ := clauses then
+            throw (cl.keyword.error "MACRO: impl 头只接受接口约束")
+          expect "{"
+          let mut methods := #[]
+          while !(← accept "}") do methods := methods.push (← func false)
+          m := {m with implementations := m.implementations.push ⟨n,receiver,methods,cs⟩}
       else if ← accept "enum" then
         let n ← name
         let ps ← typeParams
@@ -757,6 +805,7 @@ def tokens (ts : Array Token) (target : IntTarget := {}) (library : Option Strin
     (imported : Array Handle := #[]) (knownTypes : List String := []) : Except String Module := do
   let (m,_) ← modulePass imported ts target library
   let m ← if m.handles.isEmpty then pure m else Prod.fst <$> modulePass (imported ++ m.handles) ts target library
+  validateOwners m library
   -- 在合并模块前绑定，避免用户声明的 struct T 捕获标准库里的 T。
   let known := knownTypes ++ m.records.toList.map (·.name.text) ++ m.enums.toList.map (·.name.text)
   let funcs := m.funcs.map fun f => Id.run do

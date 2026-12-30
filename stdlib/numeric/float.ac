@@ -276,7 +276,7 @@ fn decimalDigits = (out: mut Vec(u8), n: i64) -> Result((), AllocError) {
 
 // 追加最多六位小数，去掉尾零。按 v1 的运算顺序计算小数部分，避免先把
 // 整个大数放大而丢失低位。超出显示范围时不修改 out，分配失败可能留下前缀。
-pub fn float.format6 = (out: mut Vec(u8), value: f64) -> Result((), AllocError) {
+pub fn float.append_decimal6 = (out: mut Vec(u8), value: f64) -> Result((), AllocError) {
     if f64_is_finite(value) == false { return Err(InvalidLayout); }
     let x = value;
     if x < 0.0 { x = 0.0 - x; }
@@ -298,4 +298,9 @@ pub fn float.format6 = (out: mut Vec(u8), value: f64) -> Result((), AllocError) 
         }
     }
     Ok(())
+}
+
+// 旧调用保留原签名和错误处理。
+pub fn float.format6 = (out: mut Vec(u8), value: f64) -> Result((), AllocError) {
+    float.append_decimal6(out, value)
 }

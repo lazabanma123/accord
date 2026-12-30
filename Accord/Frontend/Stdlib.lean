@@ -1,4 +1,5 @@
 import Accord.Frontend.StdSources
+import Accord.Frontend.Interfaces
 import Accord.Frontend.Syntax
 import Accord.Frontend.Imports
 import Accord.IR.ByteView
@@ -26,12 +27,15 @@ def withTemplates (imports body : Array Token) : Except String (Array Token × A
 private def topNames (m : Module) : Array Token :=
   m.funcs.map (·.name) ++ m.records.map (·.name) ++ m.handles.map (·.name) ++
   m.enums.map (·.name) ++
-  m.interfaces.flatMap (fun d => #[d.name] ++ d.methods.map Prod.fst)
+  m.interfaces.flatMap (fun d => #[d.name] ++ d.methods.map fun (k,_) =>
+    {k with text := d.name.text ++ "." ++ k.text})
 
 private def variants (m : Module) := m.enums.flatMap (fun d => d.variants.map Prod.fst)
 
 private def checkNames (m part : Module) (name : String) (primitives : List String := []) :
     Except String Unit := do
+  for imp in m.implementations do
+    Interfaces.requireResourceOwner imp fun n => part.records.any (·.name.text == n)
   let reserved := (topNames part).toList.map (·.text) ++ primitives
   for n in topNames m do
     if reserved.contains n.text || (variants part).any (·.text == n.text) then
@@ -45,13 +49,39 @@ structure Scope where
   name : String
   deps : List String
   symbols : List String
+  -- 只供点调用与接口查找使用。普通函数的形参不会产生方法。
+  methods : List String
+  interfaces : List String
 
-private def scopeOf (name : String) (part : Module) (deps primitives : List String := []) : Scope :=
+-- 本地文件和库源码共用同一条导入闭包规则，特化时保留定义位置的作用域。
+def dependencyClosure (scopes : Array Scope) (roots : List String) : List String := Id.run do
+  let mut pending := roots
+  let mut seen := []
+  while let lib :: rest := pending do
+    pending := rest
+    if seen.contains lib then continue
+    seen := lib :: seen
+    if let some s := scopes.find? (·.name == lib) then pending := s.deps ++ pending
+  return seen
+
+def methodNames (scopes : Array Scope) (libs : List String) (selected : List String := []) : List String :=
+  scopes.toList.flatMap fun s =>
+    if libs.contains s.name then s.methods ++ s.interfaces
+    else if selected.contains s.name then s.methods
+    else []
+
+private def scopeOf (name : String) (part : Module) (deps primitives : List String := [])
+    (track := true) : Scope :=
   let tags := part.enums.toList.flatMap fun d =>
     d.variants.toList.map fun (tag,_) => d.name.text ++ "." ++ tag.text
   -- 带类型的任务调用由特化阶段识别，没有对应的外部函数声明。
   let extra := if name == "concurrency.task" then ["task.spawn","task.spawn_owned","task.result"] else []
-  {name, deps, symbols := ((topNames part ++ variants part).toList.map (·.text)) ++ tags ++ primitives ++ extra}
+  let interfaces := part.interfaces.toList.map (·.name.text)
+  let methods := part.funcs.toList.filterMap fun f =>
+    if f.method.isSome && f.exported then some f.name.text else none
+  {name, deps, methods, interfaces, symbols := if track then
+      ((topNames part ++ variants part).toList.map (·.text)) ++ tags ++ primitives ++ extra
+    else []}
 
 -- 库与用户代码分开解析，避免用户语法模板改写库体。合并后共同特化、检查和执行。
 private def attachParts (imports : Array Token) (user : Module) (track : Bool) :
@@ -79,20 +109,12 @@ private def attachParts (imports : Array Token) (user : Module) (track : Bool) :
     unless part.handles.isEmpty && part.layouts.isEmpty && part.funcs.all (·.ffi.isNone) do
       throw (t.error s!"IMPORT: std.{t.text} 不能引入外部声明")
     checkNames m part t.text lib.primitives
-    if track then
-      let names := deps.toList.map (·.text)
-      let names := match t.text with
-        | "platform.io" => "platform.process" :: names
-        | "platform.dir" => "platform.dir_host" :: names
-        | _ => names
-      scopes := scopes.push (scopeOf t.text part names lib.primitives)
-    for imp in user.implementations do
-      if !["Copy","Release"].contains imp.name.text then continue
-      match imp.receiver with
-      | .named name | .applied name _ =>
-        if lib.privateFields.contains name then
-          throw (imp.name.error s!"PRIVATE: {name} 的 {imp.name.text} 由 std.{t.text} 定义")
-      | _ => pure ()
+    let names := deps.toList.map (·.text)
+    let names := match t.text with
+      | "platform.io" => "platform.process" :: names
+      | "platform.dir" => "platform.dir_host" :: names
+      | _ => names
+    scopes := scopes.push (scopeOf t.text part names lib.primitives track)
     m := {m with
       privateFields := lib.privateFields.map (·,t.text) ++ m.privateFields
       privateClone := if lib.privateClone then t.text :: m.privateClone else m.privateClone
@@ -103,7 +125,13 @@ private def attachParts (imports : Array Token) (user : Module) (track : Bool) :
         {imp with methods := imp.methods.map fun f => {f with library := some t.text}}
       enums := m.enums ++ part.enums
       records := m.records ++ part.records}
-  return ({m with libraries := seen},scopes)
+  let mut methodScopes := m.methodScopes
+  for s in scopes do
+    let visible := methodNames scopes (dependencyClosure scopes [s.name])
+    let own := m.funcs.toList.filterMap fun f =>
+      if f.library == some s.name && f.libraryPrivate && f.method.isSome then some f.name.text else none
+    methodScopes := ("std." ++ s.name,own ++ visible) :: methodScopes
+  return ({m with libraries := seen,methodScopes},if track then scopes else #[])
 
 def attach (imports : Array Token) (user : Module) : Except String Module := do
   return (← attachParts imports user false).1

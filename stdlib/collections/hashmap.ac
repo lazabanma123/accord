@@ -7,7 +7,7 @@ struct HashBucket { row: usize, live: Bool }
 impl Copy for HashBucket {}
 struct HashMap(K, V) { buckets: Vec(HashBucket), keys: Vec(K), values: Vec(V), len: usize }
 
-pub fn hashmap.try_new = K: Type -> V: Type -> capacity: usize -> Result(HashMap(K, V), AllocError)
+pub fn hashmap.try_new = (K: Type, V: Type, capacity: usize) -> Result(HashMap(K, V), AllocError)
     restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
     let buckets = vec.try_new(HashBucket, capacity).try!();
     let keys = vec.try_new(K, capacity).try!();
@@ -21,9 +21,6 @@ pub fn hashmap.try_new = K: Type -> V: Type -> capacity: usize -> Result(HashMap
     Ok(map)
 }
 
-pub fn hashmap.len = map: ref HashMap(K, V) -> usize { map.len }
-pub fn hashmap.capacity = map: ref HashMap(K, V) -> usize { vec.len(map.buckets) }
-
 struct HashProbe { index: usize, row: usize, found: Bool }
 impl Copy for HashProbe {}
 
@@ -34,7 +31,7 @@ fn hashmap_probe = map: ref HashMap(K, V) -> key: K -> HashProbe
     let cap = hashmap.capacity(map);
     let zero: usize = 0;
     let vacant = HashProbe(cap, zero, false);
-    let i = hash(key) % cap;
+    let i = Hash.hash(key) % cap;
     let visited: usize = 0;
     while visited < cap {
         let cell = vec.get(map.buckets, i);
@@ -45,7 +42,7 @@ fn hashmap_probe = map: ref HashMap(K, V) -> key: K -> HashProbe
                     let stored = vec.get(map.keys, bucket.row - 1);
                     match stored {
                         Some(k) => {
-                            if equal(k, key) { return HashProbe(i, bucket.row, true); }
+                            if Eq.equal(k, key) { return HashProbe(i, bucket.row, true); }
                         }
                         None => { return vacant; }
                     }
@@ -60,25 +57,6 @@ fn hashmap_probe = map: ref HashMap(K, V) -> key: K -> HashProbe
         visited = visited + 1;
     }
     vacant
-}
-
-pub fn hashmap.get = map: ref HashMap(K, V) -> key: K -> Option(V)
-    restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
-    let probe = hashmap_probe(map, key);
-    if probe.found { return vec.get(map.values, probe.row - 1); }
-    None
-}
-
-pub fn hashmap.remove = map: mut HashMap(K, V) -> key: K -> Option(V)
-    restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
-    let probe = hashmap_probe(map, key);
-    if probe.found {
-        let tomb = HashBucket(probe.row, false);
-        vec.set(map.buckets, probe.index, tomb);
-        map.len = map.len - 1;
-        return vec.get(map.values, probe.row - 1);
-    }
-    None
 }
 
 // 三个向量在构造时即分配足量空间。索引来自当前表，只有追加路径可能返回错误。
@@ -151,27 +129,51 @@ fn hashmap_rebuild = source: ref HashMap(K, V) -> capacity: usize -> Result(Hash
     Ok(target)
 }
 
-pub fn hashmap.try_reserve = map: mut HashMap(K, V) -> capacity: usize -> Result(usize, AllocError)
-    restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
-    let cap = hashmap.capacity(map);
-    if capacity <= cap { return Ok(cap); }
-    let target = hashmap_rebuild(map, capacity).try!();
-    map = target;
-    Ok(capacity)
-}
+impl HashMap(K, V) {
+    pub fn len = map: ref HashMap(K, V) -> usize { map.len }
+    pub fn capacity = map: ref HashMap(K, V) -> usize { vec.len(map.buckets) }
 
-pub fn hashmap.try_insert = map: mut HashMap(K, V) -> key: K -> value: V -> Result(Bool, AllocError)
-    restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
-    let probe = hashmap_probe(map, key);
-    let cap = hashmap.capacity(map);
-    if probe.index < cap { return hashmap_store(map, probe, key, value); }
+    pub fn get = (map: ref HashMap(K, V), key: K) -> Option(V)
+        restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
+        let probe = hashmap_probe(map, key);
+        if probe.found { return vec.get(map.values, probe.row - 1); }
+        None
+    }
 
-    // 满表仍允许覆写。只有新键需要扩容，在新键也插入成功后一次性交接。
-    let larger = wrapping_add(cap, cap);
-    if larger <= cap { return Err(OutOfMemory); }
-    let target = hashmap_rebuild(map, larger).try!();
-    let fresh = hashmap_probe(target, key);
-    let inserted = hashmap_store(target, fresh, key, value).try!();
-    map = target;
-    Ok(inserted)
+    pub fn remove = (map: mut HashMap(K, V), key: K) -> Option(V)
+        restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
+        let probe = hashmap_probe(map, key);
+        if probe.found {
+            let tomb = HashBucket(probe.row, false);
+            vec.set(map.buckets, probe.index, tomb);
+            map.len = map.len - 1;
+            return vec.get(map.values, probe.row - 1);
+        }
+        None
+    }
+
+    pub fn try_reserve = (map: mut HashMap(K, V), capacity: usize) -> Result(usize, AllocError)
+        restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
+        let cap = hashmap.capacity(map);
+        if capacity <= cap { return Ok(cap); }
+        let target = hashmap_rebuild(map, capacity).try!();
+        map = target;
+        Ok(capacity)
+    }
+
+    pub fn try_insert = (map: mut HashMap(K, V), key: K, value: V) -> Result(Bool, AllocError)
+        restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
+        let probe = hashmap_probe(map, key);
+        let cap = hashmap.capacity(map);
+        if probe.index < cap { return hashmap_store(map, probe, key, value); }
+
+        // 满表仍允许覆写。只有新键需要扩容，在新键也插入成功后一次性交接。
+        let larger = wrapping_add(cap, cap);
+        if larger <= cap { return Err(OutOfMemory); }
+        let target = hashmap_rebuild(map, larger).try!();
+        let fresh = hashmap_probe(target, key);
+        let inserted = hashmap_store(target, fresh, key, value).try!();
+        map = target;
+        Ok(inserted)
+    }
 }

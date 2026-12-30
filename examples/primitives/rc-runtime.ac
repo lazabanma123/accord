@@ -67,8 +67,8 @@ fn give_back = rt: mut RcRuntime -> h: Rc(i32) -> Option(Rc(i32)) {
 
 // 成功时只返回副本。即使第二张凭证分配失败，原句柄也在这里归还。
 fn keep = rt: mut RcRuntime -> h: Rc(i32) -> Result(Rc(i32), AllocError) {
-    let copy = rt.share(h);
-    let rejected = rt.give_back(h);
+    let copy = share(rt, h);
+    let rejected = give_back(rt, h);
     match rejected { Some(_) => { return Err(InvalidLayout); } None => {} }
     copy
 }
@@ -84,14 +84,14 @@ fn read = rt: ref RcRuntime -> h: ref Rc(i32) -> Option(i32) {
 
 // 两池载荷相等，拒绝读错池和还错池后仍须能读回原对象。
 fn use_copy = left: mut RcRuntime -> right: mut RcRuntime -> h: Rc(i32) -> i32 {
-    let wrong = right.read(h);
+    let wrong = read(right, h);
     match wrong { Some(_) => { return -4; } None => {} }
-    let refused = right.give_back(h);
+    let refused = give_back(right, h);
     match refused {
         Some(back) => {
             if right.count != 1 { return -5; }
-            let val = left.read(back);
-            let rest = left.give_back(back);
+            let val = read(left, back);
+            let rest = give_back(left, back);
             match rest { Some(_) => { return -7; } None => {} }
             match val { Some(n) => { return n; } None => { return -6; } }
         }
@@ -102,8 +102,8 @@ fn use_copy = left: mut RcRuntime -> right: mut RcRuntime -> h: Rc(i32) -> i32 {
 fn run = a: Arena -> b: Arena -> i32 {
     let left = RcRuntime(a, 11, None, 0);
     let right = RcRuntime(b, 22, None, 0);
-    let one = left.new(32);
-    let two = right.new(32);
+    let one = new(left, 32);
+    let two = new(right, 32);
     match one {
         Ok(first) => {
             let copy = keep(left, first);
@@ -123,8 +123,8 @@ fn run = a: Arena -> b: Arena -> i32 {
     match empty { Some(_) => { return -12; } None => {} }
     match two {
         Ok(h) => {
-            let val = right.read(h);
-            let rest = right.give_back(h);
+            let val = read(right, h);
+            let rest = give_back(right, h);
             match rest { Some(_) => { return -13; } None => {} }
             if right.count != 0 { return -14; }
             match val { Some(n) => { return n; } None => { return -18; } }

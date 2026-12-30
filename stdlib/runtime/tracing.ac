@@ -24,7 +24,7 @@ fn gc_insert = pool: GcRuntime -> n: i32 -> GcRuntime {
     GcRuntime(tag, id, Some(node))
 }
 
-pub fn gc_new = pool: mut GcRuntime -> n: i32 -> Gc {
+pub fn gc_new = (pool: mut GcRuntime, n: i32) -> Gc {
     pool = gc_insert(pool, n);
     Gc(pool.tag, pool.last)
 }
@@ -67,7 +67,7 @@ fn gc_update = pool: GcRuntime -> q: mut GcVisit -> GcRuntime {
     GcRuntime(tag, last, head)
 }
 
-pub fn gc_read = pool: mut GcRuntime -> h: Gc -> Option(i32) {
+pub fn gc_read = (pool: mut GcRuntime, h: Gc) -> Option(i32) {
     if pool.tag != h.tag { return None; }
     let q = GcVisit(h.id, false, 0, false, false, 0, 0, 0);
     pool = gc_update(pool, q);
@@ -75,7 +75,7 @@ pub fn gc_read = pool: mut GcRuntime -> h: Gc -> Option(i32) {
     None
 }
 
-pub fn gc_link = pool: mut GcRuntime -> src: Gc -> dst: Gc -> second: Bool -> Bool {
+pub fn gc_link = (pool: mut GcRuntime, src: Gc, dst: Gc, second: Bool) -> Bool {
     if src.tag != pool.tag { return false; }
     let valid = gc_read(pool, dst);
     match valid { None => { return false; } Some(_) => {} }
@@ -116,7 +116,7 @@ fn gc_clean = pool: GcRuntime -> freed: mut i32 -> GcRuntime {
 }
 
 // 无根显式传 None。传错池或过期根时拒绝本轮清扫，不能当成空根。
-pub fn gc_collect = pool: mut GcRuntime -> root: Option(Gc) -> Option(i32) {
+pub fn gc_collect = (pool: mut GcRuntime, root: Option(Gc)) -> Option(i32) {
     match root {
         Some(h) => {
             if pool.tag != h.tag { return None; }
@@ -132,7 +132,7 @@ pub fn gc_collect = pool: mut GcRuntime -> root: Option(Gc) -> Option(i32) {
 // 每次收集消费一条根链，句柄本身仍可复制和使用。
 struct GcRoot { handle: Gc, next: Option(Owned(GcRoot)) }
 
-pub fn gc_root = h: Gc -> rest: Option(Owned(GcRoot)) -> Option(Owned(GcRoot)) {
+pub fn gc_root = (h: Gc, rest: Option(Owned(GcRoot))) -> Option(Owned(GcRoot)) {
     let entry = GcRoot(h, rest);
     let node = heap.new(entry);
     Some(node)
@@ -154,10 +154,30 @@ fn gc_mark_roots = pool: mut GcRuntime -> roots: Option(Owned(GcRoot)) -> Bool {
 }
 
 // 空链会清空池。重复根和共享的后继沿用同一轮标记。
-pub fn gc_collect_many = pool: mut GcRuntime -> roots: Option(Owned(GcRoot)) -> Option(i32) {
+pub fn gc_collect_many = (pool: mut GcRuntime, roots: Option(Owned(GcRoot))) -> Option(i32) {
     let ready = gc_mark_roots(pool, roots);
     if ready == false { return None; }
     let freed = 0;
     pool = gc_clean(pool, freed);
     Some(freed)
+}
+
+impl GcRuntime {
+    pub fn new = (pool: mut GcRuntime, n: i32) -> Gc { gc_new(pool, n) }
+    pub fn read = (pool: mut GcRuntime, h: Gc) -> Option(i32) { gc_read(pool, h) }
+    pub fn link = (pool: mut GcRuntime, src: Gc, dst: Gc, second: Bool) -> Bool {
+        gc_link(pool, src, dst, second)
+    }
+    pub fn collect = (pool: mut GcRuntime, root: Option(Gc)) -> Option(i32) {
+        gc_collect(pool, root)
+    }
+    pub fn collect_many = (pool: mut GcRuntime, roots: Option(Owned(GcRoot))) -> Option(i32) {
+        gc_collect_many(pool, roots)
+    }
+}
+
+impl Gc {
+    pub fn root = (h: Gc, rest: Option(Owned(GcRoot))) -> Option(Owned(GcRoot)) {
+        gc_root(h, rest)
+    }
 }

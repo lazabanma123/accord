@@ -1,0 +1,33 @@
+import std.collections.iter;
+import std.collections.hashmap;
+
+fn run = () -> Result(i32, AllocError) {
+    let xs = vec.try_new(i32, 2).try!();
+    let n = xs.try_push(10).try!();
+    let m = xs.try_push(11).try!();
+    let ys = xs.try_map(i32, fn x: i32 -> i32 { x * 2 }).try!();
+    let sum = ys.fold(0, fn (acc: i32, x: i32) -> i32 { acc + x });
+    let scores = hashmap.try_new(i32, i32, 4).try!();
+    let key = xs.get(1);
+    match key {
+        Some(k) => {
+            let fresh = scores.try_insert(k, sum).try!();
+        }
+        None => { return Ok(-2); }
+    }
+    if xs.len() != 2 { return Ok(-3); }
+    if scores.len() != 1 { return Ok(-4); }
+    let found = scores.get(11);
+    match found {
+        Some(value) => { return Ok(value); }
+        None => { return Ok(-5); }
+    }
+}
+
+fn main = () -> i32 {
+    let result = run();
+    match result {
+        Ok(n) => { return n; }
+        Err(_) => { return -1; }
+    }
+}

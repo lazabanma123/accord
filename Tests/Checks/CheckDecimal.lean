@@ -42,6 +42,7 @@ private def pack (text : String) : String := Id.run do
 
 private def header := r#"
 import std.numeric.float;
+import std.text.string;
 
 fn writeBytes = (input: mut Vec(u8), data: u64, count: usize) -> Bool {
     let word = data;
@@ -63,7 +64,7 @@ fn checkRow = (input: ref Vec(u8), out: mut Vec(u8), start: usize, stop: usize, 
         None => { return bits == 0xffffffffffffffff; }
         Some(number) => {
             if f64_to_bits(number) != bits { return false; }
-            let result = float.format6(out, number);
+            let result = float.append_decimal6(out, number);
             match result {
                 Err(e) => {
                     if limit != stop { return false; }
@@ -103,6 +104,11 @@ fn run = (input: mut Vec(u8), out: mut Vec(u8)) -> i32 {
 "#
 
 private def footer := r#"
+    // 旧名仍能在已有文本后追加舍入后的十进制数字。
+    let before = vec.len(out);
+    let legacy = float.format6(out, -1.2345678);
+    match legacy { Err(_) => { return -6; } Ok(_) => {} }
+    if string.eq_range(out, before, vec.len(out), "-1.234568") == false { return -7; }
     42
 }
 

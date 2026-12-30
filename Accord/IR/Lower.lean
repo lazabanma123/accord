@@ -1492,7 +1492,7 @@ private def compileCore (fs : Module) (entry : Bool) (cache : Option LowerCache)
   let specs ← LIR.collect fs out (lowerClause fs modes)
   LIR.check specs out
   if entry then
-    let main ← findFn fs ⟨"main",1,1,""⟩
+    let main ← findFn fs ⟨"main",1,1,"",false⟩
     unless main.widths.isEmpty && main.params.isEmpty && main.result == .i32 do
       throw (main.name.error "入口应为 fn main = () -> i32")
   return (checked,specs,next,reused,fs.funcs.size - reused)

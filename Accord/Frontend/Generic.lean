@@ -40,6 +40,8 @@ structure Context where
   needs : Needs
   limits : Limits
   modes : Modes
+  -- none 对应固有方法，some 记录声明扩展的接口实现。
+  methods : Std.HashMap String (List (Option Implementation × Func)) := {}
   deriving Inhabited
 
 structure State where
@@ -85,12 +87,52 @@ private def unique (xs : List Token) : Gen Unit := do
     if names.contains x.text then throw (x.error s!"DUPLICATE: {x.text} 重名")
     names := x.text :: names
 
+-- 实现头确定 Self。带额外类型形参的方法（例如 fold 的累积类型）
+-- 仍是普通函数模板，在实际调用处再确定其余类型。
+private def methodTemplate (m : Module) (imp : Implementation) (f : Func) : Gen (Option Func) := do
+  let vs := Interfaces.variables m imp.receiver
+  let mut vars := vs
+  for (_,a) in f.params do
+    for n in a.inputNames do
+      if vs.contains n || concrete m n || f.declaresType n || vars.contains n then continue
+      if n.length == 1 && n.toList.all Char.isUpper then vars := vars ++ [n]
+  for (d,x) in f.constraints do
+    unless (d.text == "Copy" || m.interfaces.any (·.name.text == d.text)) &&
+        (f.declaresType x.text || (vars.contains x.text && !vs.contains x.text)) do
+      throw (x.error "INTERFACE: 方法约束需要方法自身的类型形参")
+  if vars == vs && !f.params.any (fun (_,a) => a == typeTy || a == ctorTy) then return none
+  let key := methodName imp.name.text imp.receiver f.name.text
+  return some {f with name.text := key, constraints := imp.constraints ++ f.constraints,
+                      inferred := vars.map fun n => {f.name with text := n}}
+
+def methodVisible (m : Module) (f : Func) (key : String) : Bool :=
+  let scope := f.library.map (fun lib => "std." ++ lib) |>.getD f.modulePath
+  (m.methodScopes.lookup scope).all (·.contains key)
+
+-- 约束来自直接接收者。f(x).show() 的接收者是返回值，不能给 f 或 x 添约束。
+private partial def receiverSites (k : String) (e : Expr) : List (String × Token) := Id.run do
+  let visit := receiverSites k
+  match e with
+  | .call t args =>
+    let rest := args.toList.flatMap visit
+    if t.text == k then
+      if let some (Expr.var x) := args[0]? then return (x.text,t) :: rest
+    if let [x,name] := t.text.splitOn "." then
+      if name == k then return (x,t) :: rest
+    return rest
+  | .alloc _ e => return visit e
+  | .binary _ l r => return visit l ++ visit r
+  | _ => return []
+
 def definitions (m : Module) : Gen Module := do
   unique (m.interfaces.toList.map (·.name))
   unique (m.funcs.toList.map (·.name))
   for d in m.interfaces do
     if d.name.text == "Copy" then throw (d.name.error "COPY: Copy 是内置接口，不能重定义")
     if d.name.text == "Release" then
+      -- 标准库链接已排除同名声明。只接受经正式模块引入的 Release。
+      unless m.libraries.contains "core.release" do
+        throw (d.name.error "RELEASE: Release 由 std.core.release 定义，请导入该模块")
       unless d.methods.toList.map (fun (k,a) => (k.text,a)) ==
           [("release", Ty.arrow [.named "Self"] .unit)] && d.intents.lookup "release" == some [.byValue] do
         throw (d.name.error "RELEASE: 需要 fn release: Self -> ()")
@@ -109,10 +151,15 @@ def definitions (m : Module) : Gen Module := do
     -- 从直接作用在抽象形参上的唯一同名方法补出约束。
     for (x,a) in f.params do
       let .named v := a | continue
-      if v == "Type" || concrete m v || cs.any (·.2.text == v) then continue
+      if v == "Type" || v.startsWith "#capture" || concrete m v || cs.any (·.2.text == v) then continue
       for d in m.interfaces do
+        unless methodVisible m f d.name.text do continue
         if d.methods.any (fun (k,t) => (find? m k.text).isNone &&
-            (t matches .arrow [.named "Self"] _) && (scan [(k.text,[0])] f.body).names.contains x.text) then
+            (t matches .arrow [.named "Self"] _) &&
+            !m.funcs.any (·.method == some k.text) &&
+            !m.interfaces.any (fun other => other.name.text != d.name.text &&
+              methodVisible m f other.name.text && other.methods.any (·.1.text == k.text)) &&
+            (scan [] f.body (direct := some (receiverSites k.text))).names.contains x.text) then
           cs := cs ++ [(d.name,{x with text := v})]
           unless inferred.any (·.text == v) || f.declaresType v do
             inferred := inferred ++ [{x with text := v}]
@@ -127,7 +174,7 @@ def definitions (m : Module) : Gen Module := do
         return (x,← resolve m [] x t)
       f := {f with groups, result := ← resolve m [] f.name f.result}
     fs := fs.push f
-  let mut seen : List Implementation := []
+  ofExcept (Interfaces.checkHeads m)
   for imp in m.implementations do
     let vs := Interfaces.variables m imp.receiver
     let mut required := []
@@ -136,12 +183,6 @@ def definitions (m : Module) : Gen Module := do
       required := (k.text,x.text) :: required
       unless declared k.text do throw (k.error "INTERFACE: 未声明的接口")
       unless vs.contains x.text do throw (x.error "INTERFACE: 约束需要实现头中的类型形参")
-    for prior in seen do
-      if prior.name.text == imp.name.text &&
-          ((Interfaces.bindings? m prior.receiver imp.receiver).isSome ||
-           (Interfaces.bindings? m imp.receiver prior.receiver).isSome) then
-        throw (imp.name.error "DUPLICATE: 重复或重叠的接口实现")
-    seen := imp :: seen
     if imp.name.text == "Release" then
       let target := match imp.receiver with
         | .named n | .applied n _ => some n
@@ -167,13 +208,16 @@ def definitions (m : Module) : Gen Module := do
       let some f := imp.methods.find? (·.name.text == k.text)
         | throw (imp.name.error s!"INTERFACE: 缺少 {k.text}")
       let expect ← resolve m [("Self",imp.receiver)] k a
-      unless f.signature == expect && f.constraints.isEmpty do
+      let sig := f.params.foldr (fun (_,ty) r => Ty.arrow [ty] r) f.result
+      unless sig == expect do
         throw (f.name.error s!"INTERFACE: {k.text} 需要 {expect}，得到 {f.signature}")
       if let some contractModes := d.intents.lookup k.text then
         unless f.intents.map Prod.snd == contractModes do
           throw (f.name.error s!"INTERFACE: {k.text} 的 ref / mut 修饰与接口不一致")
       unique (f.params.toList.map Prod.fst)
-      if vs.isEmpty then
+      if let some template ← methodTemplate m imp f then
+        fs := fs.push template
+      else if vs.isEmpty then
         fs := fs.push {f with name.text := methodName d.name.text imp.receiver k.text}
   return {m with funcs := fs}
 
@@ -197,10 +241,13 @@ partial def bindMethods (ctx : Context) (p : Token) (name : String) (a : Ty)
     let mut pending := #[]
     for f in imp.methods do
       let n := f.name.text
-      if (methods.lookup n).isSome then throw (p.error s!"AMBIGUOUS: {n} 对应多个实现")
-      let key := methodName name a n
-      methods := (n,key) :: methods
-      if !types.isEmpty && ((← get).keys.lookup key).isNone then pending := pending.push (key,f)
+      let template := methodName name imp.receiver n
+      let generic := (find? ctx.m template).any (fun g => g.needsTypes || g.params.any fun (_,t) => t == typeTy || t == ctorTy)
+      let key := if generic then template else methodName name a n
+      -- 两条约束可以同时成立。只有真正使用不唯一的短名时才报歧义。
+      let short := if (methods.lookup n).any (· != key) then "#ambiguous" else key
+      methods := (n,short) :: methods
+      if !generic && !types.isEmpty && ((← get).keys.lookup key).isNone then pending := pending.push (key,f)
     if !pending.isEmpty then
       let mut inner := []
       for (d,x) in imp.constraints do

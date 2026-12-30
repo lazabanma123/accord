@@ -1,0 +1,18 @@
+import std.runtime.tracing;
+
+// 限定名沿用显式根登记和收集，空根与失效根的行为保持一致。
+pub fn gc.runtime = serial: mut i32 -> GcRuntime { gc_runtime(serial) }
+pub fn gc.new = (pool: mut GcRuntime, n: i32) -> Gc { tracing.new(pool, n) }
+pub fn gc.read = (pool: mut GcRuntime, h: Gc) -> Option(i32) { tracing.read(pool, h) }
+pub fn gc.link = (pool: mut GcRuntime, src: Gc, dst: Gc, second: Bool) -> Bool {
+    tracing.link(pool, src, dst, second)
+}
+pub fn gc.collect = (pool: mut GcRuntime, root: Option(Gc)) -> Option(i32) {
+    tracing.collect(pool, root)
+}
+pub fn gc.root = (h: Gc, rest: Option(Owned(GcRoot))) -> Option(Owned(GcRoot)) {
+    tracing.root(h, rest)
+}
+pub fn gc.collect_many = (pool: mut GcRuntime, roots: Option(Owned(GcRoot))) -> Option(i32) {
+    tracing.collect_many(pool, roots)
+}

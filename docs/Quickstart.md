@@ -95,7 +95,7 @@ pub opaque struct Block { offset: usize }
 - **绑定**用 `let n: i32 = 0;`，已有绑定用 `n = n + 1;`。语句以分号结束。块尾表达式省略分号，提前返回写 `return n;`。无数据时返回 `()`。
 - **控制流**用 `if`、`while`、`break;`、`continue;` 和 `match`。正常返回的路径都要给出对应类型的值。见[循环与提前退出](../examples/control-flow.ac)。
 - **整数**常用 `i32`、`u8` 和下标类型 `usize`。普通算术检查溢出。转换要显式写出，例如 `let b = as_overflow(u8, n);`，再读 `b.overflow` 和 `b.value`。有意保留低八位时才忽略溢出。见[整数示例](../examples/integers.ac)。
-- **浮点数**用 `f64`，例如 `let x = 1.25 * 1e2;`。整数不会自动转换。`import std.numeric.float;` 提供从字节区间解析的 `float.parse` 和向字节向量追加文本的 `float.format6`。见[浮点示例](../Tests/fixtures/f64.ac)和[解析与格式化实现](../stdlib/numeric/float.ac)。
+- **浮点数**用 `f64`，例如 `let x = 1.25 * 1e2;`。整数不会自动转换。`import std.numeric.float;` 提供从字节区间解析的 `float.parse` 和向字节向量追加文本的 [`float.append_decimal6`](language/math89.md#浮点数的十进制输出)。见[浮点示例](../Tests/fixtures/f64.ac)和[解析与格式化实现](../stdlib/numeric/float.ac)。
 - **标量数学**可在工作线程中使用。`import std.numeric.math;` 后写 `let radius = math.sqrt(x * x + y * y);`。`math.tan_reduced` 的输入用弧度表示，绝对值超过 `1.0471975511965979` 时返回 NaN。其他函数的输入范围见[数学库源码](../stdlib/numeric/math.ac)。
 
 ## 谁在调用后还能用这个值

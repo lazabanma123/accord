@@ -1,6 +1,6 @@
 import std.collections.vec;
 
-// display 借读值并向 out 追加文本。整数实现与 float.format6 一样，
+// display 借读值并向 out 追加文本。整数实现与 float.append_decimal6 一样，
 // 扩容失败时保留原有内容和已成功追加的前缀。
 interface Display {
     fn display: ref Self -> mut Vec(u8) -> Result((), AllocError);

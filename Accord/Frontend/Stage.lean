@@ -1,5 +1,6 @@
 import Accord.Frontend.LocalModules
 import Accord.Frontend.Infer
+import Accord.Frontend.Methods
 import Accord.Frontend.Stdlib
 import Accord.IR.Data
 
@@ -158,7 +159,11 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
   | .alloc t init =>
     let (v,a) ← go init
     return (.alloc t v,Ty.owned a)
-  | .read x => return (e,((env.lookup x.text).bind (·.ty.payload?)).getD .i32)
+  | .read x =>
+    if let some v := env.lookup x.text then
+      if v.ty.payload?.isNone && ctx.methods.contains "read" then
+        return ← rewrite ctx job env (.call {x with text := "read", postfixCall := true} #[.var x]) expected
+    return (e,((env.lookup x.text).bind (·.ty.payload?)).getD .i32)
   | .var x | .clone x =>
     if let some v := env.lookup x.text then
       if v.length.isSome then throw (x.error "L2: 类型不能作为运行期值")
@@ -185,12 +190,12 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
     let a := if l.unaryZero then b else a
     return (.binary op l r,if (Binary.parse op.text).any Binary.comparison then .bool else a)
   | .call t args =>
-    -- 先尊重已有的模块函数和分配器，再把局部接收者补到实参首位。
-    if !t.text.endsWith ".try_new" && (find? ctx.m t.text).isNone then
-      if let [x,k] := t.text.splitOn "." then
-        if (env.lookup x).isSome && ((find? ctx.m k).isSome ||
-            ctx.m.interfaces.any (fun d => d.methods.any (·.1.text == k))) then
-          return ← go (.call {t with text := k} (#[.var {t with text := x}] ++ args))
+    -- 局部接收者和复合表达式的后缀调用共用同一个解析入口。
+    if let [x,k] := t.text.splitOn "." then
+      if let some v := env.lookup x then
+        if asReceiver ctx t v.ty args.size then
+          let call := Expr.call {t with text := k, postfixCall := true} (#[Expr.var {t with text := x}] ++ args)
+          return ← rewrite ctx job env call expected
     -- 这些内部调用只由 std.collections.vec 模板产生。元素布局来自本次特化的 T。
     if job.f.library == some "collections.vec" && t.text.startsWith "element_" then
       let some a := job.types.lookup "T" | throw (t.error "TYPE: 缺少元素类型")
@@ -203,13 +208,13 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
       if t.text == "element_swap_last" then
         return (.call {t with text := "#element_swap_last"} (args ++ #[.num t l.size,.num t l.alignment]),.unit)
       return (.call {t with text := "#" ++ t.text} args,a)
-    if t.text == "array_len" then
+    if !t.postfixCall && t.text == "array_len" then
       if let #[.var x] := args then
         if let some n := (env.lookup x.text).bind (·.length) then return (.num t n,defaultTy)
       -- 值实参仍须求值，交给 Lower 处理其类型、调用效果和长度。
       let #[arg] := args | throw (t.error "ARITY: array_len 需要一个数组")
       return (.call t #[(← go arg).1],.integer .usize)
-    if t.text == "type_of" then
+    if !t.postfixCall && t.text == "type_of" then
       let #[arg] := args | throw (t.error "ARITY: type_of 需要一个表达式")
       let (rhs,a) ← go arg
       if let .named name := a then
@@ -221,6 +226,9 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
       modify fun s => {s with queries := s.queries.push probe}
       return (e,a)
     let xs ← args.mapM go
+    -- 每个实参只改写一次，接收者只越过前置的静态类型实参。
+    let (t,xs) ← if !t.postfixCall && (env.lookup t.text).isSome then pure (t,xs)
+      else selectMethod ctx job t xs
     if t.text.startsWith "#field_" then
       let some (base,a) := xs[0]? | throw (t.error "FIELD: 缺少接收者")
       let key := {t with text := (t.text.drop 7).toString}
@@ -240,23 +248,7 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
       if let some call ← allocation? ctx env t xs then return call
     let vals := xs.map Prod.fst
     if let some v := env.lookup t.text then return (.call t vals,application v.ty vals.size)
-    let mut n := (job.methods.lookup t.text).getD t.text
-    if n == t.text && (find? ctx.m n).isNone then
-      let mut choices := #[]
-      for imp in ctx.m.implementations do
-        for method in imp.methods do
-          if method.name.text != t.text then continue
-          let mut target := imp.receiver
-          if !(Interfaces.variables ctx.m target).isEmpty then
-            let some i := method.params.findIdx? (·.2 == target) | continue
-            let some (_,a) := xs[i]? | continue
-            target := a
-          let some types := Interfaces.bindings? ctx.m imp.receiver target | continue
-          let args ← method.params.mapM fun (x,a) => resolve ctx.m types x a
-          if args == xs.map Prod.snd then choices := choices.push (imp.name.text,target)
-      if choices.size > 1 then throw (t.error "AMBIGUOUS: 请通过约束选择实现")
-      if let some (name,a) := choices[0]? then
-        n := ((← bindMethods ctx t name a).lookup t.text).getD n
+    let n := t.text
     if n.startsWith "#impl[Release," then
       throw (t.error "RELEASE: release 仅由编译器调用")
     let call := Expr.call {t with text := n} vals
@@ -412,7 +404,11 @@ private partial def block (ctx : Context) (initial : Job) (d : Demand) (path : L
       continue
     | .ret p e => out := out.push (.ret p (← rewrite ctx job env e (some job.f.result)).1)
     | .assign x e => out := out.push (.assign x (← rewrite ctx job env e ((env.lookup x.text).map Local.ty)).1)
-    | .write x e => out := out.push (.write x (← go e).1)
+    | .write x e =>
+      if (env.lookup x.text).any (·.ty.payload?.isNone) && ctx.methods.contains "write" then
+        let call := Expr.call {x with text := "write", postfixCall := true} #[.var x,e]
+        out := out.push (.discard x (← go call).1)
+      else out := out.push (.write x (← go e).1)
     | .discard p e => out := out.push (.discard p (← go e).1)
     | .propagate p x e => out := out.push (.propagate p x (← go e).1)
     | .scope p b => out := out.push (.scope p (← sub 0 env (prepareElement ctx.m job b)))
@@ -473,7 +469,7 @@ private def process (ctx : Context) (job : Job) : Gen Func := do
 
 private def instantiate (m : Module) (limits : Limits) : Gen Module := do
   let needs := inferNeeds m.funcs
-  let ctx : Context := ⟨m,needs,limits,Modes.infer m⟩
+  let ctx : Context := ⟨m,needs,limits,Modes.infer m,indexMethods m⟩
   let mut fs := #[]
   let mut templates := #[]
   for f in m.funcs do
@@ -496,7 +492,8 @@ private def instantiate (m : Module) (limits : Limits) : Gen Module := do
   for f in templates do
     if f.exported && !fs.any (·.name.text.startsWith (f.name.text ++ "[")) then
       throw (f.name.error "API: 公开模板需要具体实例")
-  return {m with funcs := fs, interfaces := #[]}
+  -- 在类型特化后，短方法名已有确切的形参权限。把写回义务交给原有捕获分析。
+  return Parse.resolveCaptures {m with funcs := fs, interfaces := #[]}
 
 private def specializeModule (m : Module) (limits : Limits) : Check (Module × Limits) := do
   for imp in m.implementations do
@@ -519,7 +516,7 @@ private def stage (input : Module × Array Token × Limits × Bool) : Check Modu
     t.text == "=" && ts[i+1]?.any fun k =>
       concrete m k.text || (Ty.builtin? k.text).isSome || k.text == Stdlib.cellName
   if !hasAlias && !dotCalls && m.interfaces.isEmpty && m.implementations.isEmpty &&
-      !m.funcs.any (fun f => f.needsTypes) &&
+      !m.funcs.any (fun f => f.needsTypes || f.method.isSome) &&
       !ts.any (fun t => ["Array","Type","type_of","array_len","try_new"].contains t.text) then return m
   -- L2 可能擦除声明，先检查原始外部边界，再由 compile 复核生成物。
   return (← specializeModule m limits).1

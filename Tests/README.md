@@ -30,6 +30,8 @@ lake exe accord --check examples/invalid/moved.ac
 | 任务封包、具名工作函数和结果接管 | `lake env lean --run Tests/Checks/CheckTypedTasks.lean` |
 | 并行分段、工作线程重叠与提前返回 | `lake env lean --run Tests/Checks/CheckParallel.lean` |
 | 标量数学与浮点任务 | `lake env lean --run Tests/Checks/CheckMath.lean`，新增[三角函数](fixtures/math89.ac)和[转换](fixtures/math89-num.ac)由 `CheckC11` 对照 |
+| 函数、固有方法和接口扩展 | `lake exe accord examples/methods.ac` 和 `lake exe accord examples/collection-methods.ac` 都返回 42。`CheckC11` 对照 Clang 结果与清理次数 |
+| 接口实现唯一性、泛型重叠和资源归属 | `lake env lean --run Tests/Checks/CheckCoherence.lean` |
 | 标准库目录、项目源码根和导入可见性 | `lake env lean --run Tests/Checks/CheckImports.lean` |
 | 模块别名、同名文件和旧路径拒绝 | `lake env lean --run Tests/Checks/CheckModuleValues.lean` |
 | 修改目录前缀后的增量检查与恢复 | `lake env lean --run Tests/Checks/CheckIncremental.lean` |

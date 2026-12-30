@@ -11,6 +11,8 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 [只用现有原语能写到哪一步](primitives/README.md) · 强弱句柄、标记清扫、对象池、动态借用、暂停恢复与单槽交错反例。
 
+[函数与方法](methods.ac)用计数器区分模块函数、关联函数、固有方法和接口扩展。[集合方法](collection-methods.ac)同时使用向量、哈希表和迭代器，两个例子都返回 42。
+
 [括号调用](calls.ac)用两次 `tick(n)` 检验实参的求值顺序，再组合部分应用、匿名函数和连续方法调用，结果为 42。
 
 [双参匿名函数](lambda.ac)捕获 `total`。两次调用分别提前返回和自然结束，每次都清理本次的 `term`。离开闭包作用域后读到 42。

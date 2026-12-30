@@ -9,7 +9,7 @@ fn derive = I: Interface -> T: Type -> Decl {
             let name = field.name;
             checks = quote {
                 #checks
-                if equal(a.#name, b.#name) {} else { return false; }
+                if Eq.equal(a.#name, b.#name) {} else { return false; }
             };
         }
         return quote {

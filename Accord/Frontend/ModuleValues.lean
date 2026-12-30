@@ -17,6 +17,8 @@ structure Part where
   libs : List String
   ast : Module
   bindings : Bindings := {}
+  -- import! 只授予已选择的限定成员，不能顺带开放短方法名。
+  selectedLocals : List String := []
   selectedLibs : List String := []
   -- 未经模块选择的自由名字仍须在普通导入环境可见。
   freeNames : Array Token := #[]
@@ -92,7 +94,15 @@ private def describe (part : Part) (isolated : Bool) : Except String Space := do
     if f.name.text == "main" && !part.key.isEmpty then
       throw (f.name.error "IMPORT: 只有入口文件可以声明 main")
     -- 宿主符号原样保留，不能改写外部 ABI。
-    let key := if f.ffi.isSome then f.name.text else idOf f.name.text
+    let key := if f.ffi.isSome then f.name.text else
+      match f.name.text.splitOn "." with
+      | [owner,k] =>
+        -- 同一类型经模块别名、类型别名或直接路径调用，都指向同一个声明。
+        let headName := match f.method, f.receiver? with
+          | some _, some (.named n) | some _, some (.applied n _) => s!"#method[{idOf n}]"
+          | _, _ => idOf owner
+        headName ++ "." ++ k
+      | _ => idOf f.name.text
     members := members.insert f.name.text ⟨key,f.exported⟩
   for r in m.records do
     members := members.insert r.name.text ⟨idOf r.name.text,m.publicTypes.contains r.name.text⟩
@@ -105,7 +115,8 @@ private def describe (part : Part) (isolated : Bool) : Except String Space := do
   for d in m.interfaces do
     let pub := m.publicTypes.contains d.name.text
     members := members.insert d.name.text ⟨idOf d.name.text,pub⟩
-    for (k,_) in d.methods do members := members.insert k.text ⟨idOf k.text,pub⟩
+    for (k,_) in d.methods do
+      members := members.insert (d.name.text ++ "." ++ k.text) ⟨idOf d.name.text ++ "." ++ k.text,pub⟩
   return {members}
 
 private inductive Value where
@@ -282,6 +293,8 @@ private partial def expression (ctx : Context) (env : Env) (e : Expr) : Resolve 
     if k.text == t.text then return e
     return .var k
   | .call t args =>
+    -- 后缀的短方法名由接收者决定，不跟随模块中的普通函数重命名。
+    if t.postfixCall then return .call t (← args.mapM visit)
     -- 仅处理 Release 中唯一的归还调用，按实现所在模块解析函数名。
     if let some handler := ctx.parentHandler.filter (fun h => t.text == "parent." ++ h.text) then
       let target ← resolveName ctx env handler
@@ -410,7 +423,9 @@ private def translate (ctx : Context) (env : Env) (m : Module) : Resolve Module 
   let mut funcs := #[]
   for f in m.funcs do
     if isTemplate f then continue
-    funcs := funcs.push (← function ctx env {f with name := ← name f.name})
+    let some (.decl canonical) := env.lookup f.name.text
+      | throw (f.name.error "MODULE: 函数不在所属模块中")
+    funcs := funcs.push (← function ctx env {f with name.text := canonical})
   let records ← m.records.mapM fun d => do
     let fields ← d.fields.mapM fun (k,t) => do return (k,← resolveTy ctx (hide env d.parameters) k t)
     return {d with name := ← name d.name, fields}
@@ -419,13 +434,13 @@ private def translate (ctx : Context) (env : Env) (m : Module) : Resolve Module 
     let nullary ← d.nullary.mapM fun n => do return (← name {d.name with text := n}).text
     return {d with name := ← name d.name, variants, nullary}
   let interfaces ← m.interfaces.mapM fun d => do
-    let methods ← d.methods.mapM fun (k,t) => do return (← name k,← resolveTy ctx env k t)
-    let intents ← d.intents.mapM fun (n,v) => do return ((← name {d.name with text := n}).text,v)
-    return {d with name := ← name d.name, methods, intents}
+    -- 只限定接口身份。方法、权限表及 impl 中的对应项保留同一短名。
+    let methods ← d.methods.mapM fun (k,t) => do return (k,← resolveTy ctx env k t)
+    return {d with name := ← name d.name, methods}
   let implementations ← m.implementations.mapM fun imp => do
     let methods ← imp.methods.mapM fun f => do
       let parentHandler := if imp.name.text == "Release" then f.parentHandler? else none
-      function {ctx with parentHandler} env {f with name := ← name f.name}
+      function {ctx with parentHandler} env f
     let constraints ← imp.constraints.mapM fun (k,t) => do return (← name k,t)
     return {imp with name := ← name imp.name, receiver := ← resolveTy ctx env imp.name imp.receiver,
                      methods, constraints}
@@ -439,7 +454,7 @@ private def translate (ctx : Context) (env : Env) (m : Module) : Resolve Module 
 private def finish (p : Part) (ast : Module) : Resolve Part := do
   let st ← get
   set {st with dependencies := [], libraries := [], freeNames := {}}
-  return {p with ast, direct := st.dependencies ++ p.direct,
+  return {p with ast, selectedLocals := st.dependencies ++ p.selectedLocals,
                  selectedLibs := st.libraries ++ p.selectedLibs,
                  freeNames := p.freeNames ++ st.freeNames.toArray.map Prod.snd}
 

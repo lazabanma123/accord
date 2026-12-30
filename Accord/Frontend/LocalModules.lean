@@ -21,7 +21,9 @@ private def declarations (m : Module) : Array (Token × Bool) := Id.run do
       names := names.push ({tag with text := d.name.text ++ "." ++ tag.text},exported)
   for d in m.interfaces do
     let exported := m.publicTypes.contains d.name.text
-    names := names.push (d.name,exported) ++ d.methods.map (fun (t,_) => (t,exported))
+    names := names.push (d.name,exported)
+    for (k,_) in d.methods do
+      names := names.push ({k with text := d.name.text ++ "." ++ k.text},exported)
   return names
 
 private def index (parts : Array Part) : Except String Index := do
@@ -41,22 +43,17 @@ private def index (parts : Array Part) : Except String Index := do
 private structure Access where
   part : Part
   table : Index
+  visibleLibs : List String
   hidden : Std.HashMap String String
   typeVars : List String := []
 
 private def accessFor (part : Part) (table : Index) (scopes : Array Stdlib.Scope) : Access := Id.run do
-  let mut pending := part.libs
-  let mut seen := []
-  while let lib :: rest := pending do
-    pending := rest
-    if seen.contains lib then continue
-    seen := lib :: seen
-    if let some s := scopes.find? (·.name == lib) then pending := s.deps ++ pending
+  let seen := Stdlib.dependencyClosure scopes part.libs
   let mut hidden : Std.HashMap String String := {}
   for s in scopes do
     if !seen.contains s.name then
       for n in s.symbols do hidden := hidden.insert n s.name
-  return {part,table,hidden}
+  return {part,table,hidden,visibleLibs := seen}
 
 private def Access.check (a : Access) (t : Token) (n : String) (api := false) : Except String Unit := do
   if let some decl := a.table[n]? then
@@ -64,7 +61,7 @@ private def Access.check (a : Access) (t : Token) (n : String) (api := false) : 
       if api && !decl.visible then throw (t.error s!"PRIVATE: 公开签名不能使用私有名字 {n}")
     else if !decl.visible then
       throw (t.error s!"PRIVATE: {n} 未在 {decl.token.location} 公开")
-    else if !a.part.direct.contains decl.owner then
+    else if !a.part.direct.contains decl.owner && !a.part.selectedLocals.contains decl.owner then
       throw (t.error s!"PRIVATE: 使用 {n} 需要直接 import {decl.owner};")
   else if let some lib := a.hidden[n]? then
     throw (t.error s!"PRIVATE: 使用 {n} 需要 import std.{lib};")
@@ -90,12 +87,12 @@ private partial def Access.expr (a : Access) (bound : List String) (e : Expr) : 
   | .var x => unless bound.contains x.text do a.check x x.text
   | .field x k => a.check x (x.text ++ "." ++ k.text)
   | .call t args =>
-    unless bound.contains t.text do a.check t t.text
-    if let [x,k] := t.text.splitOn "." then
-      if k == "try_new" && (x == "heap" || bound.contains x) then
-        if a.hidden["try_new"]? == some "memory.owned" then a.check t "try_new"
-      else if bound.contains x && !a.table.contains t.text then
-        a.check t k
+    -- x.foo() 和 make().foo() 的 foo 不会访问同名普通函数。
+    -- 限定名 I.foo / T.foo 仍按整个名字检查，点调用在特化时核对 methodScopes。
+    unless t.postfixCall || bound.contains t.text do a.check t t.text
+    if let [x,"try_new"] := t.text.splitOn "." then
+      if (x == "heap" || bound.contains x) && a.hidden["try_new"]? == some "memory.owned" then
+        a.check t "try_new"
     for arg in args do visit arg
   | .alloc _ init => visit init
   | .binary _ x y => visit x; visit y
@@ -157,12 +154,31 @@ private def Access.validate (a : Access) : Except String Unit := do
   for imp in m.implementations do
     a.check imp.name imp.name.text
     a.ty imp.name [] false imp.receiver
+    Interfaces.requireResourceOwner imp fun n => a.table[n]?.any (·.owner != a.part.key)
     for (k,_) in imp.constraints do a.check k k.text
     for f in imp.methods do
       if imp.name.text == "Release" then
         if let some handler := f.parentHandler? then a.check handler handler.text
       a.func f
   for f in m.funcs do a.func f
+
+-- 普通 import 可见的完整声明身份。import! 的限定访问独立检查，
+-- 不会把整个依赖（或另一个文件的 import）变成当前作用域的扩展。
+private def Access.methods (a : Access) (parts : Array Part) (scopes : Array Stdlib.Scope) :
+    List String := Id.run do
+  let mut names := []
+  for p in parts do
+    let here := p.key == a.part.key
+    let opened := here || a.part.direct.contains p.key
+    if !opened && !a.part.selectedLocals.contains p.key then continue
+    -- 限定导入的类型仍有公开固有方法，扩展只随普通导入进入作用域。
+    if opened then
+      for d in p.ast.interfaces do
+        if here || p.ast.publicTypes.contains d.name.text then names := d.name.text :: names
+    for f in p.ast.funcs do
+      if f.method.isSome && (here || f.exported) then names := f.name.text :: names
+  let selected := Stdlib.dependencyClosure scopes a.part.selectedLibs
+  return Stdlib.methodNames scopes a.visibleLibs selected ++ names
 
 -- 点调用可能需要在知道接收者的词法绑定后才能决定目标。
 private def hasDotCall (ts : Array Token) : Bool :=
@@ -265,14 +281,16 @@ private def prepareCore (specialize : Stage.Reflect.Prepare) (src : SourceText) 
   let table ← index resolved
   let user := resolved.foldl merge {target}
   let (m,scopes) ← Stdlib.link imports (← Stdlib.platformsFor imports target) user true
+  let mut methodScopes := m.methodScopes
   for part in resolved do
     let opened := accessFor part table scopes
+    methodScopes := (part.key,opened.methods resolved scopes) :: methodScopes
     if part.selectedLibs.isEmpty then opened.validate
     else
       -- 限定使用标准库成员不能让同文件的其他作用域获得裸名。
       for t in part.freeNames do opened.check t t.text
       (accessFor {part with libs := part.selectedLibs ++ part.libs} table scopes).validate
-  return ((m,tokens,budget,methods),⟨fresh⟩,reused)
+  return (({m with methodScopes},tokens,budget,methods),⟨fresh⟩,reused)
 
 def prepare (specialize : Stage.Reflect.Prepare) (src : SourceText) (target : IntTarget)
     (limits : Limits) : Check (Module × Array Token × Limits × Bool) := do

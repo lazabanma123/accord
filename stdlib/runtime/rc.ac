@@ -27,7 +27,7 @@ fn rc_insert = pool: mut RcRuntime -> n: i32 -> () {
     ()
 }
 
-pub fn rc_new = pool: mut RcRuntime -> n: i32 -> Strong parent!(pool) {
+pub fn rc_new = (pool: mut RcRuntime, n: i32) -> Strong parent!(pool) {
     rc_insert(pool, n);
     Strong(pool.tag, pool.last)
 }
@@ -56,7 +56,7 @@ fn rc_visit = head: Option(Owned(RcEntry)) -> q: mut RcQuery -> Option(Owned(RcE
     }
 }
 
-pub fn rc_read = pool: mut RcRuntime -> h: ref Strong -> Option(i32) {
+pub fn rc_read = (pool: mut RcRuntime, h: ref Strong) -> Option(i32) {
     if pool.tag != h.tag { return None; }
     let q = RcQuery(h.id, 0, false, 0, 0);
     pool.head = rc_visit(pool.head, q);
@@ -64,7 +64,7 @@ pub fn rc_read = pool: mut RcRuntime -> h: ref Strong -> Option(i32) {
     None
 }
 
-pub fn rc_count = pool: mut RcRuntime -> h: ref Strong -> i32 {
+pub fn rc_count = (pool: mut RcRuntime, h: ref Strong) -> i32 {
     if pool.tag != h.tag { return 0; }
     let q = RcQuery(h.id, 0, false, 0, 0);
     pool.head = rc_visit(pool.head, q);
@@ -73,7 +73,7 @@ pub fn rc_count = pool: mut RcRuntime -> h: ref Strong -> i32 {
 
 pub fn rc_weak = h: ref Strong -> Weak { Weak(h.tag, h.id) }
 
-pub fn rc_upgrade = pool: mut RcRuntime -> key: Weak -> Option(Strong) parent!(pool) {
+pub fn rc_upgrade = (pool: mut RcRuntime, key: Weak) -> Option(Strong) parent!(pool) {
     if pool.tag != key.tag { return None; }
     let q = RcQuery(key.id, 1, false, 0, 0);
     pool.head = rc_visit(pool.head, q);
@@ -84,7 +84,7 @@ pub fn rc_upgrade = pool: mut RcRuntime -> key: Weak -> Option(Strong) parent!(p
     None
 }
 
-pub fn rc_share = pool: mut RcRuntime -> h: ref Strong -> Option(Strong) parent!(pool) {
+pub fn rc_share = (pool: mut RcRuntime, h: ref Strong) -> Option(Strong) parent!(pool) {
     let key = rc_weak(h);
     rc_upgrade(pool, key)
 }
@@ -97,7 +97,7 @@ fn rc_decrement = pool: mut RcRuntime -> tag: i32 -> id: i32 -> Bool {
 }
 
 // 显式归还给错误的池时，原句柄仍归调用者。
-pub fn rc_return = pool: mut RcRuntime -> h: Strong -> Option(Strong) {
+pub fn rc_return = (pool: mut RcRuntime, h: Strong) -> Option(Strong) {
     if rc_decrement(pool, h.tag, h.id) { return None; }
     Some(h)
 }
@@ -115,10 +115,35 @@ impl Release for Strong {
 }
 
 // 先求出独立的读取结果，退出分支时自动交还临时份额。
-pub fn rc_read_weak = pool: mut RcRuntime -> key: Weak -> Option(i32) {
+pub fn rc_read_weak = (pool: mut RcRuntime, key: Weak) -> Option(i32) {
     let leased = rc_upgrade(pool, key);
     match leased {
         None => { return None; }
         Some(h) => { return rc_read(pool, h); }
     }
+}
+
+// 限定名沿用原池的份额和自动归还规则。发行份额的操作均标注父池。
+pub fn rc.runtime = serial: mut i32 -> RcRuntime { rc_runtime(serial) }
+
+impl RcRuntime {
+    pub fn new = (pool: mut RcRuntime, n: i32) -> Strong parent!(pool) { rc_new(pool, n) }
+    pub fn read = (pool: mut RcRuntime, h: ref Strong) -> Option(i32) { rc_read(pool, h) }
+    pub fn count = (pool: mut RcRuntime, h: ref Strong) -> i32 { rc_count(pool, h) }
+    pub fn upgrade = (pool: mut RcRuntime, key: Weak) -> Option(Strong) parent!(pool) {
+        rc_upgrade(pool, key)
+    }
+    pub fn share = (pool: mut RcRuntime, h: ref Strong) -> Option(Strong) parent!(pool) {
+        rc_share(pool, h)
+    }
+    // 拒收时必须原样退回 h。归还分析在这个入口核对 Some(h) 和字段读取。
+    pub fn give_back = (pool: mut RcRuntime, h: Strong) -> Option(Strong) {
+        if rc_decrement(pool, h.tag, h.id) { return None; }
+        Some(h)
+    }
+    pub fn read_weak = (pool: mut RcRuntime, key: Weak) -> Option(i32) { rc_read_weak(pool, key) }
+}
+
+impl Strong {
+    pub fn weak = h: ref Strong -> Weak { rc_weak(h) }
 }

@@ -1,13 +1,13 @@
 # 三角函数、取整与数值转换
 
-`import std.numeric.math;` 提供浮点运算。`import std.numeric.num;` 同时导入 `std.core.option`，可把转换失败留给调用者处理。两者均使用普通 Accord 源码。
+`import std.numeric.math;` 提供浮点运算。`sin(x)` 和 `cos(x)` 是模块函数，保留 `math.sin(x)` 和 `math.cos(x)` 两个限定入口。`import std.numeric.num;` 同时导入 `std.core.option`，可把转换失败留给调用者处理。两者均使用普通 Accord 源码。
 
 ```accord
 import std.numeric.math;
 import std.numeric.num;
 
 fn main = () -> i32 {
-    let sample = math.clamp(math.sin(1.5707963267948966), -1.0, 1.0);
+    let sample = math.clamp(sin(1.5707963267948966), -1.0, 1.0);
     let value = num.try_i32(math.round(sample * 42.0));
     match value {
         Some(n) => { return n; }
@@ -35,3 +35,9 @@ fn main = () -> i32 {
 | `num.round_f32(x)` | 模拟一次 binary32 舍入，返回值仍为 `f64`。最近值中点取偶，支持次正规数、带符号的零与上溢至同号无穷。非有限输入原样返回。 |
 
 [转换样例](../../Tests/fixtures/math89-num.ac)覆盖正负边界和浮点中点。需要最近整数时先调用 `math.round`。需要模拟多步单精度运算时，在每个应舍入的位置调用 `num.round_f32`，其余运算仍用 binary64。
+
+## 浮点数的十进制输出
+
+导入 [`std.numeric.float`](../../stdlib/numeric/float.ac) 后，`float.append_decimal6(out, value)` 把 `f64` 的十进制文本追加到 `Vec(u8)`，返回 `Result((), AllocError)`。小数部分最多保留六位，省去末尾的零。比如 `1.2345678` 写成 `1.234568`，`1.9999996` 写成 `2`，舍入为零的负数写成 `0`。
+
+无穷、NaN 和绝对值大于或等于 10¹⁵ 的输入会返回 `Err(InvalidLayout)`，不修改 `out`。扩容失败时返回 `Err(OutOfMemory)`，已追加的前缀会保留。旧名 `float.format6(out, value)` 仍可使用，行为相同。运行 `lake env lean --run Tests/Checks/CheckDecimal.lean` 可对照解释器和原生输出。

@@ -10,11 +10,11 @@ fn add_pair = (sum: i32, x: i32) -> i32 { sum + x }
 
 fn calculate = () -> Result(i32, AllocError) {
     let xs = vec.try_new(i32, 2).try!();
-    let first = vec.try_push(xs, 10).try!();
-    let second = vec.try_push(xs, 12).try!();
+    let first = xs.try_push(10).try!();
+    let second = xs.try_push(12).try!();
     let add_ten = shift(10);
-    let ys = iter.try_map(i32, xs, add_ten).try!();
-    let total = iter.fold(ys, 0, add_pair);
+    let ys = xs.try_map(i32, add_ten).try!();
+    let total = ys.fold(0, add_pair);
     Ok(total)
 }
 
@@ -26,6 +26,8 @@ fn main = () -> i32 {
     }
 }
 ```
+
+`try_push` 是 `Vec(T)` 的固有方法。`try_map` 和 `fold` 分别来自 `std.collections.iter` 的 `TryMap` 与 `Foldable`，只导入 `std.collections.vec` 时没有这两个扩展。`xs.try_map(i32, add_ten)` 中的 `i32` 是静态类型实参。显式调用也可写 `iter.try_map(i32, xs, add_ten)` 和 `iter.fold(ys, 0, add_pair)`。见[向量与哈希表合用的示例](../../examples/collection-methods.ac)。
 
 ## 用下标遍历
 

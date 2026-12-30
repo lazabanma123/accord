@@ -94,12 +94,14 @@ pub fn string.from_bytes = bytes: Vec(u8) -> Option(String) {
     None
 }
 
-pub fn string.len = s: ref String -> usize { vec.len(s.bytes) }
+impl String {
+    pub fn len = s: ref String -> usize { vec.len(s.bytes) }
 
-pub fn string.get = (s: ref String, i: usize) -> Option(u8) {
-    vec.get(s.bytes, i)
-}
+    pub fn get = (s: ref String, i: usize) -> Option(u8) {
+        vec.get(s.bytes, i)
+    }
 
-pub fn string.try_append = (s: mut String, text: Str) -> Result((), AllocError) {
-    string.try_append_bytes(s.bytes, text)
+    pub fn try_append = (s: mut String, text: Str) -> Result((), AllocError) {
+        string.try_append_bytes(s.bytes, text)
+    }
 }

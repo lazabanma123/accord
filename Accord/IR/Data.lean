@@ -242,6 +242,7 @@ private def construct? (m : Module) (env : Env) (k : Token) (expected : Option T
   if (env.lookup (parts.headD "")).isSome then return none
   if let [n,tag] := parts then
     if let some d := enum? m n then
+      if m.funcs.any (·.name.text == k.text) then return none
       unless d.variants.any (·.1.text == tag) do throw (k.error s!"TYPE: {n} 没有变体 {tag}")
       return some (n,some tag)
     return none

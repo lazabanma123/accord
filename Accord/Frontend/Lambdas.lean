@@ -22,14 +22,10 @@ private partial def captureExpr (calls : Signatures) (bound : List String) (e : 
   | .alloc _ init => captureExpr calls bound init
   | .binary _ a b => captureExpr calls bound a; captureExpr calls bound b
   | .call t args =>
-    noteCapture bound t
-    let mut modes := calls[t.text]?.getD []
-    if bound.contains t.text then modes := []
-    if let [receiver,k] := t.text.splitOn "." then
-      if !calls.contains t.text then
-        let ms := calls[k]?.getD []
-        if ms.head? == some .writeback then noteCapture bound {t with text := receiver} true
-        modes := ms.drop 1
+    -- (x).f() 的接收者已在实参中，f 不能捕获外层同名变量。
+    -- 解析方法前不从同名普通函数猜测写回权限，特化后再读实际签名。
+    unless t.postfixCall do noteCapture bound t
+    let modes := if t.postfixCall || bound.contains t.text then [] else calls[t.text]?.getD []
     for a in args, i in [:args.size] do
       if modes[i]? == some .writeback then
         match a with
@@ -98,24 +94,27 @@ def liftLambda (f : Func) (outer : List (String × Intent)) : Except String (Fun
   return (fnValue,.call f.name args)
 
 -- 声明可以后置。名字解析结束后再看直接调用的 mut 形参。
--- 内层匿名函数先于外层进入表中，因此嵌套捕获的归还义务也会逐层传递。
+-- 解析器按内层到外层提升，特化队列则处理外层时才登记内层。
+-- 两种顺序都先解析内层写回，再处理捕获它的外层，原函数顺序不变。
 def resolveCaptures (m : Module) : Module := Id.run do
   unless m.funcs.any (·.captures > 0) do return m
   let signature := fun (f : Func) => f.params.toList.map fun (x,_) =>
     (f.intents.lookup x.text).getD Intent.byValue
   let mut calls : Signatures := {}
   for f in m.funcs do calls := calls.insert f.name.text (signature f)
-  let mut funcs := #[]
-  for f in m.funcs do
-    let mut f := f
+  let specialized := m.funcs.any fun f => f.captures > 0 && f.instantiatedAt.isSome
+  let mut funcs := m.funcs
+  for i in [:funcs.size] do
+    let j := if specialized then funcs.size - 1 - i else i
+    let f := funcs[j]!
     if f.captures > 0 then
       let uses := captureNames f calls
       let intents := f.intents.zipIdx.map fun ((name,mode),i) =>
         let write := i < f.captures && uses.any (fun (x,w) => w && x.text == name)
         (name,if write then Intent.writeback else mode)
-      f := {f with intents}
+      let f := {f with intents}
       calls := calls.insert f.name.text (signature f)
-    funcs := funcs.push f
+      funcs := funcs.set! j f
   return {m with funcs}
 
 end Accord.Parse

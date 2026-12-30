@@ -6,12 +6,14 @@ fn package = n: i32 -> Parcel {
     Parcel(x)
 }
 
-fn bump = p: Parcel -> Parcel {
-    p.data.write(p.data.read() + 1);
-    p
-}
+impl Parcel {
+    fn bump = p: Parcel -> Parcel {
+        p.data.write(p.data.read() + 1);
+        p
+    }
 
-fn take = p: Parcel -> i32 { p.data.read() }
+    fn take = p: Parcel -> i32 { p.data.read() }
+}
 
 // 保存环境不能提前执行除法，unused 从未被调用。
 fn divide = divisor: i32 -> (() -> i32) {

@@ -201,6 +201,9 @@ fn mathTrig = (x: f64, cosine: Bool) -> f64 {
     p
 }
 
-pub fn math.sin = x: f64 -> f64 { mathTrig(x, false) }
+pub fn sin = x: f64 -> f64 { mathTrig(x, false) }
+pub fn cos = x: f64 -> f64 { mathTrig(x, true) }
 
-pub fn math.cos = x: f64 -> f64 { mathTrig(x, true) }
+// 保留原先的限定调用。
+pub fn math.sin = x: f64 -> f64 { sin(x) }
+pub fn math.cos = x: f64 -> f64 { cos(x) }

@@ -5,7 +5,7 @@ import Accord.Frontend.Modes
 namespace Accord.ByteView
 
 def handle : Handle :=
-  ⟨⟨"ByteView",1,1,"std.platform.bytes"⟩,⟨"#borrowed",1,1,"std.platform.bytes"⟩,false⟩
+  ⟨⟨"ByteView",1,1,"std.platform.bytes",false⟩,⟨"#borrowed",1,1,"std.platform.bytes",false⟩,false⟩
 
 def ty := Ty.handle handle.name.text handle.release.text
 

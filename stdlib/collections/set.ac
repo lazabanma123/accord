@@ -4,34 +4,36 @@ import std.collections.hashmap;
 // 集合复用表的键与查找规则，值恒为 true。
 struct Set(K) { entries: HashMap(K, Bool) }
 
-pub fn set.try_new = K: Type -> capacity: usize -> Result(Set(K), AllocError)
+pub fn set.try_new = (K: Type, capacity: usize) -> Result(Set(K), AllocError)
     restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
     let entries = hashmap.try_new(K, Bool, capacity).try!();
     let values = Set(entries);
     Ok(values)
 }
 
-pub fn set.len = values: ref Set(K) -> usize { hashmap.len(values.entries) }
-pub fn set.capacity = values: ref Set(K) -> usize { hashmap.capacity(values.entries) }
+impl Set(K) {
+    pub fn len = values: ref Set(K) -> usize { hashmap.len(values.entries) }
+    pub fn capacity = values: ref Set(K) -> usize { hashmap.capacity(values.entries) }
 
-pub fn set.try_insert = values: mut Set(K) -> key: K -> Result(Bool, AllocError)
-    restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
-    hashmap.try_insert(values.entries, key, true)
-}
+    pub fn try_insert = (values: mut Set(K), key: K) -> Result(Bool, AllocError)
+        restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
+        hashmap.try_insert(values.entries, key, true)
+    }
 
-pub fn set.try_reserve = values: mut Set(K) -> capacity: usize -> Result(usize, AllocError)
-    restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
-    hashmap.try_reserve(values.entries, capacity)
-}
+    pub fn try_reserve = (values: mut Set(K), capacity: usize) -> Result(usize, AllocError)
+        restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
+        hashmap.try_reserve(values.entries, capacity)
+    }
 
-pub fn set.contains = values: ref Set(K) -> key: K -> Bool
-    restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
-    let entry = hashmap.get(values.entries, key);
-    match entry { Some(_) => { return true; } None => { return false; } }
-}
+    pub fn contains = (values: ref Set(K), key: K) -> Bool
+        restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
+        let entry = hashmap.get(values.entries, key);
+        match entry { Some(_) => { return true; } None => { return false; } }
+    }
 
-pub fn set.remove = values: mut Set(K) -> key: K -> Bool
-    restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
-    let old = hashmap.remove(values.entries, key);
-    match old { Some(_) => { return true; } None => { return false; } }
+    pub fn remove = (values: mut Set(K), key: K) -> Bool
+        restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
+        let old = hashmap.remove(values.entries, key);
+        match old { Some(_) => { return true; } None => { return false; } }
+    }
 }

@@ -185,20 +185,86 @@ private def methods (src : FilePath) : IO Unit := do
   expect #["--allow","Thread",file.toString] "42"
   IO.FS.writeFile (src / "animals.ac") "pub struct Animal { age: i32 }
     pub interface Speak { fn speak: ref Self -> i32; }
-    fn sound = a: ref Animal -> i32 { a.age }
-    impl Speak for Animal { fn speak = a: ref Animal -> i32 { sound(a) } }"
+    impl Animal { fn sound = a: ref Animal -> i32 { a.age } }
+    impl Speak for Animal { fn speak = a: ref Animal -> i32 { a.sound() } }"
   let direct := "import std.lang.oop; import animals;
     fn main = () -> i32 { let a = Animal(42); a.speak() }"
   IO.FS.writeFile file direct
   expect #[file.toString] "42"
   IO.FS.writeFile file (direct.replace "a.speak" "a.sound")
-  reject "点调用私有函数" file "PRIVATE"
+  reject "点调用私有方法" file "PRIVATE"
   IO.FS.writeFile (src / "bridge.ac") "import animals; pub fn make = () -> Animal { Animal(42) }"
   let via := "import std.lang.oop; import bridge; fn main = () -> i32 { "
   IO.FS.writeFile file (via ++ "let a = make(); a.speak() }")
   reject "点调用未直接导入的接口" file "PRIVATE"
   IO.FS.writeFile file (via ++ "let Animal = 0; let a: Animal = make(); a.age }")
   reject "值绑定不能公开类型" file "PRIVATE"
+
+-- 方法表按文件构建。两个接口同名的成员可以共存，冲突只在调用点报告。
+private def methodScopes (src : FilePath) : IO Unit := do
+  IO.FS.createDirAll src
+  let file := src / "main.ac"
+  let run := fun imports expression => IO.FS.writeFile file
+    (imports ++ " fn main = () -> i32 { let p = Point.make(21); " ++ expression ++ " }")
+  IO.FS.writeFile (src / "point.ac") "pub struct Point { n: i32 }
+    pub fn Point.make = n: i32 -> Point { Point(n) }
+    fn Point.hidden = () -> i32 { 0 }
+    impl Point {
+      pub fn twice = p: ref Point -> i32 { p.n * 2 }
+      fn secret = p: ref Point -> i32 { p.n }
+    }"
+  IO.FS.writeFile (src / "left.ac") "import point;
+    pub interface Display { fn show: ref Self -> i32; }
+    impl Display for Point { fn show = x: ref Point -> i32 { x.n + 21 } }"
+  IO.FS.writeFile (src / "right.ac") "import point;
+    pub interface Debug { fn show: ref Self -> i32; }
+    impl Debug for Point { fn show = x: ref Point -> i32 { x.n } }"
+  IO.FS.writeFile (src / "middle.ac") "import right;
+    fn twice = n: i32 -> i32 { 0 }
+    pub fn answer = () -> i32 { 42 }"
+  let plain := "import point; import middle;"
+  run plain "p.twice()"
+  expect #[file.toString] "42"
+  run plain "Point.make(21).twice()"
+  expect #[file.toString] "42"
+  run plain "p.secret()"
+  reject "固有方法未公开" file "PRIVATE"
+  run plain "Point.hidden()"
+  reject "关联函数未公开" file "PRIVATE"
+  for call in ["p.show()", "show(p)", "Debug.show(p)"] do
+    run plain call
+    reject ("依赖没有转发接口 " ++ call) file "PRIVATE"
+  let opened := plain ++ " import left;"
+  for call in ["p.show()", "show(p)", "Display.show(p)"] do
+    run opened call
+    expect #[file.toString] "42"
+  for more in ["import left; import right;", "import right; import left;"] do
+    let both := plain ++ " " ++ more
+    run both "p.show()"
+    reject "同名扩展不能按导入顺序选取" file "AMBIGUOUS"
+    run both "Display.show(p) - Debug.show(p) + 21"
+    expect #[file.toString] "42"
+    expect #["--native",file.toString] "42"
+  let aliases := "let m = import!(point); let a = import!(left); let b = import!(right);"
+  IO.FS.writeFile file (aliases ++ " fn main = () -> i32 {
+    let p = m.Point.make(21); a.Display.show(p) - b.Debug.show(p) + 21 }")
+  expect #[file.toString] "42"
+  IO.FS.writeFile file (aliases ++ " fn main = () -> i32 {
+    let p = m.Point.make(21); let n = a.Display.show(p); p.show() }")
+  reject "模块限定调用不开放扩展" file "PRIVATE"
+  IO.FS.writeFile file (aliases ++ " fn main = () -> i32 { m.Point.make(21).twice() }")
+  expect #[file.toString] "42"
+  IO.FS.writeFile file (aliases ++ " fn main = () -> i32 { m.Point.make(21).secret() }")
+  reject "别名不能访问私有固有方法" file "PRIVATE"
+  IO.FS.writeFile file "let v = import!(std.collections.vec);
+    fn main = () -> i32 {
+      let made = v.try_new(i32, 2);
+      match made {
+        Ok(xs) => { if xs.len() == 0 {return 42;} return 0; }
+        Err(_) => {return -1;}
+      }
+    }"
+  expect #[file.toString] "42"
 
 -- 移动和写回跨过模块边界，调用方仍须接受同一套资源检查。
 private def ownership (src : FilePath) : IO Unit := do
@@ -279,6 +345,7 @@ def main : IO Unit := IO.FS.withTempDir fun dir => do
   visibility (dir / "src")
   macros (dir / "templates" / "src")
   methods (dir / "methods" / "src")
+  methodScopes (dir / "methodScopes" / "src")
   ownership (dir / "ownership" / "src")
   invalid (dir / "src")
   customRoot (dir / "custom project")

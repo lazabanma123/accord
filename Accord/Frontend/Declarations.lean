@@ -26,22 +26,7 @@ private def functionInfo (m : Module) : Call := fun args => do
   return .record #[raw,name,head,params,result,body,.scalar (if info.decl.params.isEmpty then 1 else 0)]
 
 -- 当前仍指向顶层函数的名字。进入子块时复制集合，绑定在右侧求值后才生效。
-private structure Names where
-  targets : Std.HashSet String := {}
-  bound : Std.HashSet String := {}
-  snapshot : Module
-
-private def Names.bind (ns : Names) (x : String) : Names :=
-  {ns with targets := ns.targets.erase x, bound := ns.bound.insert x}
-
--- x.f() 在词法解析时保留完整路径，(x).f() 的调用词元则直接指向 f。
--- 与方法解析一致，模块名、已存在的限定入口和分配器调用均不作改写。
-private def callSite? (ns : Names) (k : Token) : Option Nat := do
-  if ns.targets.contains k.text then return k.col
-  let [x,f] := k.text.splitOn "." | none
-  guard (f != "try_new" && ns.bound.contains x && ns.targets.contains f)
-  guard (find? ns.snapshot k.text).isNone
-  return k.col + 2
+private abbrev Names := Std.HashSet String
 
 private inductive Use where
   | direct | asValue
@@ -51,12 +36,13 @@ private abbrev Sites := Std.HashMap Nat Use
 private partial def expressionSites (names : Names) (sites : Sites) (e : Expr) : Check Sites := do
   match e with
   | .call k args =>
-    let start := if let some i := callSite? names k then sites.insert i .direct else sites
+    -- x.f() 保留完整路径，(x).f() 仅保留短名。两者都不能误注入同名普通函数的依赖。
+    let start := if !k.postfixCall && names.contains k.text then sites.insert k.col .direct else sites
     args.foldlM (expressionSites names) start
   | .binary _ a b => expressionSites names (← expressionSites names sites a) b
   | .alloc _ v => expressionSites names sites v
   | .var x =>
-    return if names.targets.contains x.text then sites.insert x.col .asValue else sites
+    return if names.contains x.text then sites.insert x.col .asValue else sites
   | _ => return sites
 
 private partial def directSites (targets : Names) (body : Array Stmt) (init : Sites) : Check Sites := do
@@ -66,8 +52,8 @@ private partial def directSites (targets : Names) (body : Array Stmt) (init : Si
     match stmt with
     | .bind x _ e | .bindOk _ x _ e =>
       sites ← expressionSites names sites e
-      names := names.bind x.text
-    | .unpack _ xs _ => for x in xs do names := names.bind x.text
+      names := names.erase x.text
+    | .unpack _ xs _ => for x in xs do names := names.erase x.text
     | .assign _ e | .write _ e | .ret _ e | .discard _ e | .propagate _ _ e =>
       sites ← expressionSites names sites e
     | .scope _ b => sites ← directSites names b sites
@@ -76,11 +62,11 @@ private partial def directSites (targets : Names) (body : Array Stmt) (init : Si
       sites ← directSites names b sites
     | .loop _ e b => sites ← directSites names b (← expressionSites names sites e)
     | .attempt _ e x a b =>
-      sites ← directSites (names.bind x.text) a (← expressionSites names sites e)
+      sites ← directSites (names.erase x.text) a (← expressionSites names sites e)
       sites ← directSites names b sites
     | .cases _ _ arms =>
       for (_,x,b) in arms do
-        let inner := x.map (fun k => names.bind k.text) |>.getD names
+        let inner := x.map (fun k => names.erase k.text) |>.getD names
         sites ← directSites inner b sites
     | .jump _ => pure ()
     | _ => throw "REFLECT: 只接收展开前的函数体"
@@ -91,15 +77,15 @@ private def prependCalls (m : Module) : Call := fun args => do
   let #[raw,targets,value] := args | throw "L2: 需要函数、目标名称列表和实参名称"
   let ts ← unbox raw
   let arg ← spelling value
-  let mut names : Names := {snapshot := m}
+  let mut names : Names := {}
   for k in ← unbox targets do
     unless Parse.isName k.text do throw (k.error "REFLECT: 需要函数名称列表")
-    names := {names with targets := names.targets.insert k.text}
+    names := names.insert k.text
   -- 宏可能把同一位置复制多次。只在私有副本上用独立序号定位，输出仍用原来的位置。
-  if names.targets.contains arg then throw (ts[0]!.error s!"REFLECT: 实参名 {arg} 与目标函数重名")
+  if names.contains arg then throw (ts[0]!.error s!"REFLECT: 实参名 {arg} 与目标函数重名")
   let indexed := ts.mapIdx fun i t => {t with col := i}
   let parts ← ofExcept (partsOf m indexed)
-  for (p,_) in parts.decl.params do names := names.bind p.text
+  for (p,_) in parts.decl.params do names := names.erase p.text
   let sites ← ofExcept (directSites names parts.decl.body {})
   let mut out := #[]
   let mut i := parts.bodyAt
@@ -114,13 +100,7 @@ private def prependCalls (m : Module) : Call := fun args => do
       i := i+1
       let dep := {t with text := arg}
       let comma := {t with text := ","}
-      if out.size > 1 && word out (out.size-2) == "." then
-        -- obj.f(a) 要展开成 f(dep, obj, a)，不能把接收者当作写回依赖。
-        let dot := out.size-2
-        let start ← ofExcept (receiverStart out dot)
-        out := out.extract 0 start ++ #[t,ts[i]!,dep,comma] ++ out.extract start dot
-      else
-        out := out.push ts[i]! |>.push dep
+      out := out.push ts[i]! |>.push dep
       if word ts (i+1) != ")" then out := out.push comma
     i := i+1
   intern out

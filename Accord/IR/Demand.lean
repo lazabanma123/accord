@@ -40,21 +40,22 @@ private partial def sitesOf (needs : Needs) (all : Bool) (e : Expr) (site : Opti
 def uses (needs : Needs) (all : Bool) (e : Expr) := (sitesOf needs all e).map Prod.fst
 
 partial def scan (needs : Needs) (body : Array Stmt) (path : List Nat := [])
-    (all := false) : Demand := Id.run do
+    (all := false) (direct : Option (Expr → List (String × Token)) := none) : Demand := Id.run do
+  let visit := direct.getD (fun e => sitesOf needs all e)
   let mut s : Demand := {}
   for k in [:body.size] do
     let i := body.size - 1 - k
     let here := i :: path
-    let sub := fun j b => scan needs b (j :: here) all
-    let add := fun e => s.merge {sites := sitesOf needs all e}
+    let sub := fun j b => scan needs b (j :: here) all direct
+    let add := fun e => s.merge {sites := visit e}
     match body[i]! with
     | .bind x _ e =>
-      if let some p := if all then none else s.sites.lookup x.text then
+      if let some p := if all || direct.isSome then none else s.sites.lookup x.text then
         s := (s.hide x).merge {sites := sitesOf needs true e (some p), bindings := [(here,p)]}
-      else s := (if all then s else s.hide x).merge {sites := sitesOf needs all e}
+      else s := (if all then s else s.hide x).merge {sites := visit e}
     | .bindOk _ x _ e =>
       -- 成功载荷由运行期控制流产生，不能把它当作普通静态绑定求值。
-      s := (if all then s else s.hide x).merge {sites := sitesOf needs all e}
+      s := (if all then s else s.hide x).merge {sites := visit e}
     | .assign _ e | .ret _ e | .discard _ e | .write _ e | .propagate _ _ e => s := add e
     | .scope _ b => s := s.merge (sub 0 b)
     | .branch _ e a b => s := ((add e).merge (sub 0 a)).merge (sub 1 b)

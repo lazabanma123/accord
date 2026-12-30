@@ -24,6 +24,8 @@ structure Token where
   line : Nat
   col : Nat
   file : String := ""
+  -- 后缀调用已把接收者放进实参数组，仍需与普通的同名调用区分。
+  postfixCall : Bool := false
   deriving Inhabited, Repr
 
 def Token.location (t : Token) : String :=
@@ -79,14 +81,14 @@ private def lexFile (src file : String) : Except String (Array Token) := do
             break
           if d == '\\' then
             unless chars[i]?.any (fun e => ['n','t','r','0','"','\\'].contains e) do
-              throw ((Token.mk "" line i file).error "STRING_ESCAPE: 未知或未完成的转义")
+              throw ((Token.mk "" line i file false).error "STRING_ESCAPE: 未知或未完成的转义")
             i := i + 1
-        unless closed do throw ((Token.mk "" line (start+1) file).error "STRING: 字符串缺少结束引号")
+        unless closed do throw ((Token.mk "" line (start+1) file false).error "STRING: 字符串缺少结束引号")
       else if pair == "0x" || pair == "0X" then
         i := i + 1
         while i < chars.size && chars[i]!.isHexDigit do i := i + 1
         if i == start + 2 || chars[i]?.any ident then
-          throw ((Token.mk "" line (start+1) file).error "HEX: 十六进制字面量需要 0-9、a-f 或 A-F")
+          throw ((Token.mk "" line (start+1) file false).error "HEX: 十六进制字面量需要 0-9、a-f 或 A-F")
       else if first c then
         while i < chars.size && ident chars[i]! do i := i + 1
       else if c.isDigit then
@@ -98,18 +100,18 @@ private def lexFile (src file : String) : Except String (Array Token) := do
           i := i+1
           if chars[i]?.any (fun d => d == '+' || d == '-') then i := i+1
           unless chars[i]?.any Char.isDigit do
-            throw ((Token.mk "" line (start+1) file).error "FLOAT: 指数需要十进制数字")
+            throw ((Token.mk "" line (start+1) file false).error "FLOAT: 指数需要十进制数字")
           while i < chars.size && chars[i]!.isDigit do i := i+1
       else if ["&&","->","=>","==","!=","<=",">=","<<",">>"].contains pair then
         i := i + 1
       else if pair == "||" || !"(){}:;,.+-*/%=<>!#\"&|^".toList.contains c then
-        throw ((Token.mk "" line (start+1) file).error s!"无法识别字符 {c}")
+        throw ((Token.mk "" line (start+1) file false).error s!"无法识别字符 {c}")
       -- parent!(x) 是签名标注，保留括号并让标记穿过 L2。
       if c == '(' && out.size ≥ 2 && out.back!.text == "!" && out[out.size-2]!.text == "parent" then
         let site := out[out.size-2]!
         out := out.pop.pop.push {site with text := "#parent"}
-      out := out.push ⟨String.ofList (chars.extract start i).toList,line,start+1,file⟩
-  return out.push ⟨"<eof>",line+1,1,file⟩
+      out := out.push ⟨String.ofList (chars.extract start i).toList,line,start+1,file,false⟩
+  return out.push ⟨"<eof>",line+1,1,file,false⟩
 
 def lex (src : String) := lexFile src ""
 
@@ -328,6 +330,8 @@ structure Func where
   -- 本地模块的权限跟随定义处，在特化、闭包和接口方法展开时保留。
   modulePath : String := ""
   libraryPrivate : Bool := false
+  -- 只有 impl T 声明的函数才登记固有方法，不能从名字或形参类型猜测。
+  method : Option String := none
   -- 匿名函数提升后，首组只接收词法捕获。其类型在创建闭包的位置确定。
   captures : Nat := 0
   groups : List (List (Token × Ty))
@@ -352,6 +356,12 @@ structure Func where
 def Func.isRelease (f : Func) := f.name.text.startsWith "#impl[Release,"
 
 def Func.params (f : Func) := f.groups.flatten.toArray
+
+def Func.receiverIndex? (f : Func) : Option Nat :=
+  f.params.findIdx? fun (_,a) => a != .named "Type" && a != .arrow [.named "Type"] (.named "Type")
+
+def Func.receiver? (f : Func) : Option Ty := do
+  return (← f.params[← f.receiverIndex?]?).2
 
 -- 只在 Release 的实现中解释这种函数体。保留限定模块解析后的归还函数身份。
 def Func.parentHandler? (f : Func) : Option Token := do
@@ -409,6 +419,8 @@ structure Implementation where
 structure Module where
   publicTypes : List String := []
   libraries : List String := []
+  -- 按调用方记录可见的固有方法与接口，避免把依赖的导入带入当前文件。
+  methodScopes : List (String × List String) := []
   privateFields : List (String × String) := []
   privateClone : List String := []
   handles : Array Handle := #[]

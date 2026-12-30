@@ -8,53 +8,55 @@ impl Copy for Iterator {}
 struct IterItem(T) { index: usize, value: T }
 impl Copy for IterItem(T) restrict!(Copy, T) {}
 
-pub fn iter.range = start: usize -> stop: usize -> Iterator {
+pub fn iter.range = (start: usize, stop: usize) -> Iterator {
     Iterator(start, stop)
-}
-
-pub fn iter.next = it: mut Iterator -> Option(usize) {
-    if it.position >= it.limit { return None; }
-    let i = it.position;
-    it.position = i + 1;
-    Some(i)
 }
 
 pub fn iter.indices = v: ref Vec(T) -> Iterator {
     iter.range(0, vec.len(v))
 }
 
-// 每次只借读本次传入的向量。若向量已缩短，首次越界就结束整个游标。
-pub fn iter.enumerate = it: mut Iterator -> v: ref Vec(T) -> Option(IterItem(T)) restrict!(Copy, T) {
-    let next = iter.next(it);
-    match next {
-        None => { return None; }
-        Some(i) => {
-            let found = vec.get(v, i);
-            match found {
-                Some(x) => { return Some(IterItem(i, x)); }
-                None => {
-                    it.position = it.limit;
-                    return None;
+impl Iterator {
+    pub fn next = it: mut Iterator -> Option(usize) {
+        if it.position >= it.limit { return None; }
+        let i = it.position;
+        it.position = i + 1;
+        Some(i)
+    }
+
+    // 每次只借读本次传入的向量。若向量已缩短，首次越界就结束整个游标。
+    pub fn enumerate = (it: mut Iterator, v: ref Vec(T)) -> Option(IterItem(T)) restrict!(Copy, T) {
+        let next = iter.next(it);
+        match next {
+            None => { return None; }
+            Some(i) => {
+                let found = vec.get(v, i);
+                match found {
+                    Some(x) => { return Some(IterItem(i, x)); }
+                    None => {
+                        it.position = it.limit;
+                        return None;
+                    }
                 }
             }
         }
     }
-}
 
-pub fn iter.fold_range = it: Iterator -> seed: A -> f: (A, usize -> A) -> A restrict!(Copy, A) {
-    let cursor = it;
-    let acc = seed;
-    while true {
-        let next = iter.next(cursor);
-        match next {
-            Some(i) => { acc = f(acc, i); }
-            None => { break; }
+    pub fn fold_range = (it: Iterator, seed: A, f: (A, usize -> A)) -> A restrict!(Copy, A) {
+        let cursor = it;
+        let acc = seed;
+        while true {
+            let next = iter.next(cursor);
+            match next {
+                Some(i) => { acc = f(acc, i); }
+                None => { break; }
+            }
         }
+        acc
     }
-    acc
 }
 
-pub fn iter.fold = v: ref Vec(T) -> seed: A -> f: (A, T -> A) -> A
+pub fn iter.fold = (v: ref Vec(T), seed: A, f: (A, T -> A)) -> A
     restrict!(Copy, T) restrict!(Copy, A) {
     let it = iter.indices(v);
     let acc = seed;
@@ -69,7 +71,7 @@ pub fn iter.fold = v: ref Vec(T) -> seed: A -> f: (A, T -> A) -> A
 }
 
 // Vec 构造要求容量大于零。先预留全部空间，预留失败时不调用回调。
-pub fn iter.try_map = U: Type -> v: ref Vec(T) -> f: (T -> U) -> Result(Vec(U), AllocError)
+pub fn iter.try_map = (U: Type, v: ref Vec(T), f: (T -> U)) -> Result(Vec(U), AllocError)
     restrict!(Copy, T) restrict!(Copy, U) {
     let cap = vec.len(v);
     if cap == 0 { cap = 1; }
@@ -86,4 +88,26 @@ pub fn iter.try_map = U: Type -> v: ref Vec(T) -> f: (T -> U) -> Result(Vec(U), 
         }
     }
     Ok(out)
+}
+
+// 导入本模块后，向量才有这些扩展。限定调用与点调用共用同一套遍历逻辑。
+interface Foldable {
+    fn fold: ref Self -> A -> (A, T -> A) -> A;
+}
+
+impl Foldable for Vec(T) restrict!(Copy, T) {
+    fn fold = (v: ref Vec(T), seed: A, f: (A, T -> A)) -> A restrict!(Copy, A) {
+        iter.fold(v, seed, f)
+    }
+}
+
+interface TryMap {
+    fn try_map: Type -> ref Self -> (T -> U) -> Result(Vec(U), AllocError);
+}
+
+impl TryMap for Vec(T) restrict!(Copy, T) {
+    fn try_map = (U: Type, v: ref Vec(T), f: (T -> U)) -> Result(Vec(U), AllocError)
+        restrict!(Copy, U) {
+        iter.try_map(U, v, f)
+    }
 }

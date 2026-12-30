@@ -36,6 +36,7 @@ def library? : String → Option Library
   | "platform.dir" => some {source := include_str "../../stdlib/platform/dir.ac"}
   | "runtime.identity" => some {source := include_str "../../stdlib/runtime/identity.ac"}
   | "experiments.collections.slotmap" => some {source := include_str "../../stdlib/experiments/collections/slotmap.ac", privateFields := ["SlotMap"]}
+  | "runtime.gc" => some {source := include_str "../../stdlib/runtime/gc.ac"}
   | "runtime.tracing" => some {
       source := include_str "../../stdlib/runtime/tracing.ac", privateClone := true
       privateFields := ["Gc","GcRuntime","GcNode","GcVisit","GcRoot"]}

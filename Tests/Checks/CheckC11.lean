@@ -196,9 +196,10 @@ def main (args : List String) : IO Unit := do
   -- 每项固定期望返回值和实际创建的资源数量，避免解释器与后端一起丢失清理而通过。
   let examples : List (String × Int × Nat) := [
     ("allocator",42,1), ("arena",42,2), ("bindings",42,4), ("bump",42,1), ("capture",18,1),
-    ("calls",42,0), ("clamp",5,0), ("clone",42,2), ("contract",42,0), ("control-flow",42,6), ("curry",42,0),
+    ("calls",42,0), ("clamp",5,0), ("clone",42,2), ("collection-methods",42,5),
+    ("contract",42,0), ("control-flow",42,6), ("curry",42,0),
     ("derive",42,0), ("generated",42,0), ("godhood",42,19), ("graph",42,2), ("groups",42,0),
-    ("hkt",84,0), ("inject",42,2), ("integers",42,0), ("interfaces",42,0), ("lambda",42,3), ("move",42,1),
+    ("hkt",84,0), ("inject",42,2), ("integers",42,0), ("interfaces",42,0), ("lambda",42,3), ("methods",42,0), ("move",42,1),
     ("move-result",42,2), ("move-swap-result",7,3), ("mut-result",42,2), ("mut-swap",7,2),
     ("mut-swap-arena",35,3), ("mut-swap-branch",35,3), ("mut-swap-result",7,3), ("oop",42,1),
     ("owned-audio",42,2), ("owned-list",42,3), ("pair",42,2), ("positive",42,1), ("rc",42,7),
