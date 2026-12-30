@@ -8,6 +8,7 @@ import Accord.Proof.Replay
 import Accord.IR.Duplicate
 import Accord.Proof.Acceptance
 import Tests.FrameSound
+import Tests.ElementSound
 import Accord.Proof.ReturnSlots
 import Accord.Proof.TaskBridge
 import Accord.Proof.TreeCleanup

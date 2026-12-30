@@ -188,7 +188,7 @@ theorem move_step (label : String) (h : Matches f p)
       {f with env := Owner.transfer f.env x y, width := max f.width (y + 1)} := by
   exact move_available label h step used (by simp [idle])
 
-private theorem free_names (step : p.advance [.free x] = some q) :
+theorem free_names (step : p.advance [.free x] = some q) :
     (p.env x).isSome ∧ q.env = put p.env x none := by
   obtain ⟨_,lo⟩ := resolved step
   cases hx : p.env x <;> simp [Owner.resolve,hx] at lo

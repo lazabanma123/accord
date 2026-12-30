@@ -21,9 +21,16 @@ private theorem logged {test : Prop} [Decidable test] (h : Tracked a f)
 theorem install (h : Tracked a f) {x s n : Nat}
     (env : g.env = put f.env x (some s)) (data : g.heap.data = put f.heap.data s (some n))
     (width : g.width = max f.width (max x s + 1))
+    (trees : ∀ i, i ≠ s → g.trees[i]? = f.trees[i]?)
     (epoch : g.heap.epoch = f.heap.epoch) (slots : g.released = f.released)
     (host : g.exec.syntaxHost = f.exec.syntaxHost) : Tracked a g := by
-  refine ⟨⟨?_,?_,?_⟩,h.toRecords.same epoch slots,host.trans h.runtime⟩ <;>
+  have attached : Attached g.heap g.trees := by
+    intro i free
+    by_cases eq : i = s
+    · simp [data,eq,put] at free
+    rw [trees i eq]; apply h.attached
+    simpa [data,put,eq] using free
+  refine ⟨⟨?_,?_,?_⟩,h.toRecords.same epoch slots,host.trans h.runtime,attached⟩ <;>
     intro i hi <;> rw [width] at hi
   · simp [env,put,show i ≠ x by omega,h.names i (by omega)]
   · simp [data,put,show i ≠ s by omega,h.data i (by omega)]
@@ -33,6 +40,7 @@ theorem retireSlot (h : Tracked a f) {x s : Nat}
     (live : (f.heap.data s).isSome)
     (env : g.env = put f.env x none) (data : g.heap.data = put f.heap.data s none)
     (width : g.width = f.width) (epoch : g.heap.epoch = put f.heap.epoch s (f.heap.epoch s+1))
+    (trees : ∀ i, g.trees[i]? = if s = i then none else f.trees[i]?)
     (slots : g.released = f.released.insert s)
     (host : g.exec.syntaxHost = f.exec.syntaxHost) : Tracked a g := by
   have lt : s < f.width := by
@@ -40,13 +48,26 @@ theorem retireSlot (h : Tracked a f) {x s : Nat}
     intro bad
     rw [h.data s bad] at live
     contradiction
-  refine ⟨⟨?_,?_,?_⟩,h.toRecords.retire epoch slots,host.trans h.runtime⟩ <;>
+  have attached : Attached g.heap g.trees := by
+    intro i free
+    rw [trees]
+    split
+    · rfl
+    rename_i ne
+    apply h.attached
+    simpa [data,put,Ne.symm ne] using free
+  refine ⟨⟨?_,?_,?_⟩,h.toRecords.retire epoch slots,host.trans h.runtime,attached⟩ <;>
     intro i hi <;> rw [width] at hi
   · by_cases same : i = x <;> simp [env,put,same,h.names i hi]
   · simp [data,put,show i ≠ s by omega,h.data i hi]
   · simp [epoch,put,show i ≠ s by omega,h.epochs i hi]
 
-theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) :
+-- memory 只释放根。子树必须在进入这一步之前已经清空。
+def Ready (f : Frame) : Owner.Instr → Prop
+  | .free x => ∀ s, f.env x = some s → f.trees[s]? = none
+  | _ => True
+
+theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (ready : Ready f i) :
     Tracked a g := by
   cases i with
   | create x s n =>
@@ -65,7 +86,7 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) :
         cases binding : f.env x <;> cases empty : f.heap.data s <;>
           simp [Owner.evalWith,Owner.lower,Owner.resolve,binding,execute,Heap.step,empty] at ev
         obtain ⟨rfl,rfl⟩ := ev
-        exact h.install (x := x) (s := s) (n := encode n') rfl rfl rfl rfl rfl rfl
+        exact h.install (x := x) (s := s) (n := encode n') rfl rfl rfl (fun _ _ => rfl) rfl rfl rfl
   | read x =>
     simp only [Run.memory,pure_bind] at ok
     repeat' first | contradiction | (refine logged ?_ ok; clear ok) | split at ok
@@ -78,12 +99,12 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) :
           simp [Owner.evalWith,Owner.lower,Owner.resolve,source,execute,Heap.step,Heap.lookup,
             val,Heap.applyAt] at ev
         obtain ⟨rfl,rfl⟩ := ev
-        exact ⟨⟨h.names,h.data,h.epochs⟩,h.toRecords.same rfl rfl,h.runtime⟩
+        exact ⟨⟨h.names,h.data,h.epochs⟩,h.toRecords.same rfl rfl,h.runtime,h.attached⟩
   | free x =>
     by_cases vac : f.vacant.contains x = true
     · simp only [Run.memory,vac,↓reduceIte] at ok
       cases ok
-      exact h.same rfl rfl rfl rfl rfl
+      exact h.same rfl rfl rfl rfl rfl rfl
     simp only [Run.memory,vac,Bool.false_eq_true,↓reduceIte,pure_bind] at ok
     split at ok
     all_goals try
@@ -100,8 +121,11 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) :
           simp [Owner.evalWith,Owner.lower,Owner.resolve,source,execute,Heap.step,Heap.lookup,
             val,Heap.applyAt] at ev
         obtain ⟨rfl,rfl⟩ := ev
-        exact h.retireSlot (x := x) (s := s) (by simp [val]) rfl rfl rfl rfl
-          (by simp) rfl
+        refine h.retireSlot (x := x) (s := s) (by simp [val]) rfl rfl rfl rfl ?_ (by simp) rfl
+        intro i
+        split
+        · subst i; exact ready s source
+        · rfl
   | move x y =>
     by_cases dest : f.vacant.contains y = true
     · simp only [Run.memory,dest,↓reduceIte] at ok; contradiction
@@ -110,7 +134,7 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) :
       split at ok
       · contradiction
       cases ok
-      exact h.same rfl rfl rfl rfl rfl
+      exact h.same rfl rfl rfl rfl rfl rfl
     simp only [Run.memory,dest,vac,Bool.false_eq_true,↓reduceIte,pure_bind] at ok
     split at ok
     all_goals try
@@ -130,7 +154,7 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) :
         contradiction
       refine ⟨⟨?_,fun i hi => h.data i (Nat.le_trans (Nat.le_max_left _ _) hi),
         fun i hi => h.epochs i (Nat.le_trans (Nat.le_max_left _ _) hi)⟩,
-        h.toRecords.same rfl rfl,h.runtime⟩
+        h.toRecords.same rfl rfl,h.runtime,h.attached⟩
       intro i hi
       change max f.width (y+1) ≤ i at hi
       simp [Owner.transfer,Owner.swap,Nat.ne_of_gt (Nat.lt_of_lt_of_le small (Nat.le_trans (Nat.le_max_left _ _) hi)),
@@ -162,7 +186,13 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) :
             simp [Owner.evalWith,Owner.lower,Owner.resolve,src,execute,Heap.step,Heap.lookup,
               val,Heap.applyAt] at ev
           obtain ⟨rfl,rfl⟩ := ev
-          refine ⟨⟨h.names,?_,h.epochs⟩,h.toRecords.same rfl rfl,h.runtime⟩
+          refine ⟨⟨h.names,?_,h.epochs⟩,h.toRecords.same rfl rfl,h.runtime,?_⟩
+          case refine_2 =>
+            intro i empty
+            apply h.attached
+            by_cases eq : i = s
+            · simp [eq,put] at empty
+            · simpa [put,eq] using empty
           intro i hi
           change f.width ≤ i at hi
           have ne : i ≠ s := by
@@ -172,20 +202,36 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) :
           simp [put,ne,h.data i hi]
 
 theorem children {id label} (h : Tracked a f) (ok : releaseChildren f id label = .ok g) :
-    Tracked a g := by
+    Tracked a g ∧ Ready g (.free id) := by
   obtain ⟨_,eq⟩ := releaseChildren_exact f id label
-  rw [eq] at ok
-  split at ok
-  · cases ok; exact h.same rfl rfl rfl rfl rfl
-  · contradiction
+  cases bind : f.env id with
+  | none =>
+    simp [bind,Stored.objects] at eq
+    rw [eq] at ok
+    cases ok
+    exact ⟨h.same rfl rfl rfl rfl rfl rfl,by simp [Ready,bind]⟩
+  | some s =>
+    cases parts : f.trees[s]? with
+    | none =>
+      simp [bind,parts,Stored.objects] at eq
+      rw [eq] at ok
+      cases ok
+      exact ⟨h.same rfl rfl rfl rfl rfl rfl,by simp only [Ready,bind,Option.some.injEq]; rintro _ rfl; exact parts⟩
+    | some xs =>
+      simp only [bind,parts,Option.bind_some] at eq
+      rw [eq] at ok
+      split at ok
+      · cases ok
+        exact ⟨h.changeTrees (h.attached.erase s) rfl rfl rfl rfl rfl,by simp [Ready,bind]⟩
+      · contradiction
 
 theorem duplicate {src x fromLabel label} (h : Tracked a f)
     (ok : Run.duplicate f src x fromLabel label = .ok g) : Tracked a g := by
   unfold Run.duplicate at ok
   split at ok
-  · cases ok; exact h.same rfl rfl rfl rfl rfl
+  · cases ok; exact h.same rfl rfl rfl rfl rfl rfl
   obtain ⟨_,read,create⟩ := bind_ok ok
-  exact (h.memory read).memory create
+  exact (h.memory read trivial).memory create trivial
 
 end Tracked
 end Accord.Run

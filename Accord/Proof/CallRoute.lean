@@ -111,13 +111,18 @@ theorem invoke_step {t args target outputs slots} (h : Tracked root f) (next : C
       obtain ⟨caller,child⟩ := pair
       obtain ⟨same,mixed⟩ := enter_mixed entered
       let start := stamp child s!"Call {p.name}"
-      have hc : Tracked root caller := by rw [same]; exact h.same rfl rfl rfl rfl rfl
+      have hc : Tracked root caller := by rw [same]; exact h.same rfl rfl rfl rfl rfl rfl
       have plain : start.exec.syntaxHost = none := by
         change child.exec.syntaxHost = _
         rw [mixed.exec,h.runtime]
       have bound : Within child := mixed.within h.toWithin (by intro any; simp only [Cross,any,Bool.or_true])
       have init : Tracked start start :=
-        Tracked.start ⟨bound.names,bound.data,bound.epochs⟩ plain mixed.released
+        Tracked.start ⟨bound.names,bound.data,bound.epochs⟩ plain mixed.released (by
+          change Attached child.heap child.trees
+          rw [mixed.heap,mixed.trees]
+          split
+          · exact h.attached
+          · intro _ _; simp)
       obtain ⟨cert,post⟩ := next p (Array.mem_of_find?_eq_some pick) room start init
       have route : Routed ps d f (.invoke t args target outputs slots) p start
           (back p caller args target outputs) := by
@@ -148,7 +153,7 @@ theorem invoke_step {t args target outputs slots} (h : Tracked root f) (next : C
         rw [route] at ok
         obtain ⟨done,ran,res⟩ := bind_ok ok
         obtain ⟨b,_,rfl,kept,_⟩ := landed done g ran res
-        exact kept.same rfl rfl rfl rfl rfl
+        exact kept.same rfl rfl rfl rfl rfl rfl
 
 private def spread (caller : Frame) (args : List Value) (n : Nat) :
     Check (Frame × Std.Legacy.Range) :=
@@ -198,7 +203,7 @@ theorem apply_step {t n} (h : Tracked root f) (next : Children ps d sub) :
             rw [save] at ok
             cases ok
             rw [same]
-            exact h.same rfl rfl rfl rfl rfl
+            exact h.same rfl rfl rfl rfl rfl rfl
           by_cases over : ((bound ++ args).length != p.arity) = true
           · exact blocked (e := t.error "ARITY: 参数过多") (by
               intro run; simp only [executeOp,popargs,ok_then,popped,pick,under,over,↓reduceIte]; rfl)
@@ -220,7 +225,7 @@ theorem apply_step {t n} (h : Tracked root f) (next : Children ps d sub) :
             have shape := spread_shape fill
             have init : Tracked start start := by
               rw [shape,same]
-              exact Tracked.start ⟨fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩ h.runtime rfl
+              exact Tracked.start ⟨fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩ h.runtime rfl (by intro _ _; simp)
             obtain ⟨cert,post⟩ := next p (Array.mem_of_find?_eq_some pick) room start init
             have route : Routed ps d f (.apply t n) p start (restore caller) := by
               intro run
@@ -233,7 +238,7 @@ theorem apply_step {t n} (h : Tracked root f) (next : Children ps d sub) :
               cases eq
               have child := post done ran
               rw [same]
-              exact ⟨h.same rfl rfl rfl rfl (child.runtime.trans h.runtime.symm),
+              exact ⟨h.same rfl rfl rfl rfl (child.runtime.trans h.runtime.symm) rfl,
                 finish_cleared child.toWithin fin,⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
             refine ⟨.apply pick room route cert (fun done g hit ret => (returned done g hit ret).2),?_⟩
             intro g ok

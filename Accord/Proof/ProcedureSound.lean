@@ -95,7 +95,7 @@ theorem procedure_sound (member : p ∈ code.items) (start : Tracked s s)
       obtain ⟨last,ops,d,ys,hit,eq,trace,path,replay,_,pass,closed,allSafe⟩ :=
         executeCode_safe (code := code) member ran
       have w := Walk.trace next start trace
-      have tracked : Tracked s t := by rw [eq]; exact w.last.same rfl rfl rfl rfl rfl
+      have tracked : Tracked s t := by rw [eq]; exact w.last.same rfl rfl rfl rfl rfl rfl
       exact ⟨⟨member,start,last,ops,d,ys,hit,eq,trace,path,replay,pass,closed,allSafe,
         pair member path.asPrefix w replay allSafe,tracked⟩,fun _ h => by cases h; exact tracked⟩
     | error err =>

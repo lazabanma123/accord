@@ -23,7 +23,7 @@ theorem Sound.error (h : Sound code (129-depth) depth p s)
 
 theorem initial_tracked :
     Tracked (initial traceEvents fuel heapLimit grants) (initial traceEvents fuel heapLimit grants) :=
-  Tracked.start ⟨fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩ rfl rfl
+  Tracked.start ⟨fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩ rfl rfl (by intro _ _; simp [initial])
 
 def CleanEntry (code : CheckedProcedures) (traceEvents : Bool) (fuel : Nat)
     (heapLimit : Option Nat) (grants : List String) (out : Output) : Prop :=

@@ -76,7 +76,7 @@ theorem returned {root start : Frame}
       · intro i; rw [←heap cross]; exact hb.kept i
     have hand := leave_handoff ha.toWithin hb.toWithin cross ok
     refine ⟨⟨?_,ha.toRecords.resume_keeps records hb.toWithin bound pass,
-      by rw [run,hb.runtime]⟩,run,fun _ => ⟨hand,trees,tasks,?_⟩,fun no => False.elim (no cross)⟩
+      by rw [run,hb.runtime],by rw [data,trees]; exact hb.attached⟩,run,fun _ => ⟨hand,trees,tasks,?_⟩,fun no => False.elim (no cross)⟩
     · constructor <;> intro i hi <;> rw [width] at hi
       · rw [env]; exact bound i hi
       · rw [data]; exact hb.data i (by omega)
@@ -87,7 +87,7 @@ theorem returned {root start : Frame}
   · cases outputs <;> cases output <;> simp at cross
     have no : args.any (·.1.heap) = false := by simpa using cross
     obtain ⟨keep,run,done⟩ := local_leave hb.toWithin no ok
-    refine ⟨ha.same keep.env keep.heap keep.width keep.released ?_,run,?_,fun _ => ⟨keep,done⟩⟩
+    refine ⟨ha.same keep.env keep.heap keep.width keep.released ?_ keep.trees,run,?_,fun _ => ⟨keep,done⟩⟩
     · rw [run,hb.runtime,ha.runtime]
     · simp only [no,Option.isSome_none,Bool.false_or,Bool.false_eq_true,false_implies]
 

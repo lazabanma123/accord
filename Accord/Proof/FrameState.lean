@@ -4,30 +4,56 @@ import Accord.Proof.ReturnSlots
     参数与暂存值可以和调用者不同。只讨论没有编译期语法宿主的 L1 执行。 -/
 namespace Accord.Run
 
+/-- 空槽不携带隐形的子树。重新开槽时不会意外继承前任的清理责任。 -/
+def Attached (heap : SHITalgebra.Heap) (trees : Std.HashMap Nat (Array Stored)) : Prop :=
+  ∀ i, heap.data i = none → trees[i]? = none
+
+namespace Attached
+variable {heap : SHITalgebra.Heap} {trees : Std.HashMap Nat (Array Stored)}
+
+theorem erase (h : Attached heap trees) (s : Nat) : Attached heap (trees.erase s) := by
+  intro i empty
+  simp [Std.HashMap.getElem?_erase,h i empty]
+
+theorem insert (h : Attached heap trees) {s : Nat} (live : (heap.data s).isSome)
+    (xs : Array Stored) : Attached heap (trees.insert s xs) := by
+  intro i empty
+  have ne : s ≠ i := by rintro rfl; rw [empty] at live; contradiction
+  simp [Std.HashMap.getElem?_insert,ne,h i empty]
+
+end Attached
+
 /-- 每个活名字、物理槽和发生过变化的世代都在扫描范围内。
     相对于这一帧的入口，腾空记录精确刻画同槽释放再创建，不能用载荷相等替代。 -/
 structure Tracked (entry f : Frame) : Prop extends Within f, Return.Records entry f where
   runtime : f.exec.syntaxHost = none
+  attached : Attached f.heap f.trees
 
 namespace Tracked
 
 variable {a f g : Frame}
 
 theorem start (bound : Within f) (plain : f.exec.syntaxHost = none)
-    (fresh : f.released = {}) : Tracked f f :=
-  ⟨bound,Return.Records.start rfl fresh,plain⟩
+    (fresh : f.released = {}) (trees : Attached f.heap f.trees) : Tracked f f :=
+  ⟨bound,Return.Records.start rfl fresh,plain,trees⟩
 
-theorem same (h : Tracked a f) (env : g.env = f.env) (heap : g.heap = f.heap)
+theorem changeTrees (h : Tracked a f) (trees : Attached f.heap g.trees)
+    (env : g.env = f.env) (heap : g.heap = f.heap)
     (width : g.width = f.width) (release : g.released = f.released)
     (host : g.exec.syntaxHost = f.exec.syntaxHost) : Tracked a g := by
-  refine ⟨?_,h.toRecords.same (by rw [heap]) release,host.trans h.runtime⟩
+  refine ⟨?_,h.toRecords.same (by rw [heap]) release,host.trans h.runtime,by rwa [heap]⟩
   constructor <;> intros <;> simp only [env,heap] <;>
     first | apply h.names | apply h.data | apply h.epochs
   all_goals rwa [← width]
 
+theorem same (h : Tracked a f) (env : g.env = f.env) (heap : g.heap = f.heap)
+    (width : g.width = f.width) (release : g.released = f.released)
+    (host : g.exec.syntaxHost = f.exec.syntaxHost) (trees : g.trees = f.trees) : Tracked a g :=
+  h.changeTrees (by rw [trees]; exact h.attached) env heap width release host
+
 theorem snapshot (h : Tracked a f) : Tracked a (compact f) := by
   rw [compact_eq h.toWithin]
-  exact h.same rfl rfl rfl rfl rfl
+  exact h.same rfl rfl rfl rfl rfl rfl
 
 end Tracked
 
@@ -56,6 +82,13 @@ theorem fold_ok {α β} {xs : List α} {step : α → β → Check (ForInStep β
     | yield q => exact ih h rest (fun y hy => each y (List.mem_cons_of_mem _ hy))
 
 variable {f g : Frame}
+
+theorem live_ok {x s} (ok : liveSlot f x = .ok s) :
+    f.env x = some s ∧ (f.heap.data s).isSome := by
+  unfold liveSlot at ok
+  repeat' first | contradiction | split at ok
+  cases ok
+  exact ⟨by assumption,by assumption⟩
 
 theorem pop_shape {v} (ok : pop f = .ok (v,g)) : g = {f with stack := g.stack} := by
   unfold pop at ok
