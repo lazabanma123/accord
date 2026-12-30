@@ -6,8 +6,8 @@ import Accord.Proof.ExecutionPath
 namespace Accord
 open SHITalgebra
 
-private theorem onPath {p ops d} (path : ExecutionPath p ops d)
-    (all : p.allOps Op.hintsFit) : ops.all Op.hintsFit := by
+theorem ExecutionPath.allOps {p ops d} {ok : Op → Bool} (path : ExecutionPath p ops d)
+    (all : p.allOps ok) : ops.all ok := by
   induction path <;> simp only [Control.allOps, List.all_append, Bool.and_eq_true] at * <;> grind
 
 private theorem names {ids slots : List Nat} (fit : ids.length = slots.length) :
@@ -58,12 +58,15 @@ private theorem exactOfFit (op : Op) (fit : op.hintsFit) : op.exactHandoff := by
     cases action <;> simp [Op.exactHandoff, Op.effects] <;> split <;> rfl
   | _ => trivial
 
+theorem ExecutionPrefix.allOps {p ops} {ok : Op → Bool} (pre : ExecutionPrefix p ops)
+    (all : p.allOps ok) : ∀ op ∈ ops, ok op := by
+  obtain ⟨tail,d,path⟩ := pre.extend
+  intro op mem
+  exact List.all_eq_true.mp (path.allOps all) op (List.mem_append_left _ mem)
+
 theorem CheckedProcedures.handoff_prefix {code : CheckedProcedures} {p ops}
     (member : p ∈ code.items) (pre : ExecutionPrefix p.code ops) :
     ∀ op ∈ ops, op.exactHandoff := by
-  obtain ⟨tail,d,path⟩ := pre.extend
-  have all := onPath path (code.handoffs p member)
-  intro op mem
-  exact exactOfFit op (List.all_eq_true.mp all op (List.mem_append_left _ mem))
+  exact fun op mem => exactOfFit op (pre.allOps (code.handoffs p member) op mem)
 
 end Accord

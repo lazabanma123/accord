@@ -1,4 +1,4 @@
-import Accord.Proof.PortEntry
+import Accord.Proof.OriginSound
 
 /-! 对跨帧证明的前提逐个构造可区分样例。手工帧不要求可由源码生成。 -/
 namespace Accord.Tests.FrameSound
@@ -168,5 +168,62 @@ private def portRejected (ps : Array Procedure) : Bool :=
 #guard portRejected #[child,producer (.function "child" 0)]
 #guard portRejected #[child,producer (.worker default "child")]
 #guard portRejected #[{child with name := "main"}]
+
+-- 入口名字能通过空帧检查，仍不足以证明有构造该闭包的指令。
+private def literals : Array Procedure := #[producer (.function "child" 0),
+  {(default : Procedure) with name := "child", code := .seq (.block [.push 1,.ret]) (.exit .returned)}]
+
+#guard (checkProcedures literals).toOption.isSome
+#guard (literals.find? (·.name == "main")).isSome && PortScan.usesEmpty literals "main"
+
+private theorem literal : Origin.Source literals "child" :=
+  ⟨producer (.function "child" 0),by simp [literals],rfl⟩
+
+private theorem noMain : ¬ Origin.Source literals "main" := by
+  rintro ⟨p,mem,missing⟩
+  simp [literals] at mem
+  rcases mem with rfl | rfl <;> contradiction
+
+-- 同一棵拥有树的最深处只换一个捕获目标，第一份通过，第二份不通过。
+private def nested (name : String) : Stored :=
+  .owned 1 [.owned 2 [.value (.record #[.closure "child" [.closure name []]])]]
+
+private theorem nested_iff (name : String) : Origin.Safe literals (nested name) ↔ Origin.Source literals name := by
+  constructor
+  · intro safe
+    cases safe with
+    | owned sub =>
+      cases sub _ (List.mem_cons_self) with
+      | owned leaf =>
+        cases leaf _ (List.mem_cons_self) with
+        | value record =>
+          cases record with
+          | record fields =>
+            cases fields _ (Array.mem_singleton.mpr rfl) with
+            | closure _ captures =>
+              cases captures _ (List.mem_cons_self) with
+              | closure src _ => exact src
+  · intro src
+    unfold nested
+    apply Origin.Safe.owned
+    simp only [List.mem_singleton,forall_eq]
+    apply Origin.Safe.owned
+    simp only [List.mem_singleton,forall_eq]
+    apply Origin.Safe.value
+    apply Origin.Known.record
+    simp only [Array.mem_singleton,forall_eq]
+    exact .closure literal (by simpa using Origin.Known.closure src (xs := []) (by simp))
+
+example : Origin.Safe literals (nested "child") := (nested_iff _).mpr literal
+example : ¬ Origin.Safe literals (nested "main") := fun h => noMain ((nested_iff _).mp h)
+
+-- 对返回的部分应用再施加参数，只有真正调用时才计算除法。
+private def deferred (d : Nat) := s!"fn divide = d: i32 -> n: i32 -> i32 \{ n / d }
+fn make = d: i32 -> (i32 -> i32) \{ divide(d) }
+fn main = () -> i32 \{ let f = make({d}); f(84) }"
+#guard (runSource (deferred 2)).toOption.map (·.value) == some 42
+#guard match runSource (deferred 0) with
+  | .error e => e.contains "DIV_ZERO"
+  | _ => false
 
 end Accord.Tests.FrameSound

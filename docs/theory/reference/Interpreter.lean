@@ -1,4 +1,4 @@
-import Accord.Proof.PortEntry
+import Accord.Proof.OriginSound
 import Accord.Proof.ElementMatch
 
 open Accord
@@ -31,3 +31,15 @@ open Accord
 #print axioms Acceptance.procedure_sound
 #print axioms Acceptance.runSource_sound
 #print axioms Acceptance.runSource_failure
+#print axioms Run.Origin.Source.checked
+#print axioms Run.Origin.Sourced.elements
+#print axioms Run.Origin.Sourced.entered
+#print axioms Run.Origin.Sourced.returned
+#print axioms Run.Origin.Sourced.basic
+#print axioms Run.Origin.route
+#print axioms Run.Origin.verify
+#print axioms Run.Origin.at_site
+#print axioms Run.Origin.application
+#print axioms Run.Origin.Verified.path
+#print axioms Run.Origin.runSource_verified
+#print axioms Run.Origin.runSource_failure

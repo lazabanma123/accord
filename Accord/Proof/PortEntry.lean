@@ -72,9 +72,9 @@ theorem prepare_apply {site n} (ok : audit ps) (route : Route ps d sub a (.apply
   cases route with
   | basic => contradiction
   | refused e reject => exact .refused e reject
-  | partialApp name vals caller save => exact .partialApp name vals caller save
-  | apply pick room plain called proof handoff =>
-    exact .apply pick room plain called
+  | partialApp name vals caller load save => exact .partialApp name vals caller load save
+  | apply pick room load plain called proof handoff =>
+    exact .apply pick room load plain called
       ⟨proof,fun seen => from_empty ok (Array.mem_of_find?_eq_some pick) seen plain⟩ handoff
 
 theorem Prepared.normal (pre : Prepared p s) (done : Normal ps d sub p s t) :

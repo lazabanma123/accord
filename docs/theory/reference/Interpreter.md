@@ -1,6 +1,6 @@
 # 解释器的跨帧资源证明
 
-入口在 [SourceSound.lean](../../../Accord/Proof/SourceSound.lean)。这里讨论 L1 参考解释器。它对通过检查的同一份 `Procedure.code` 求值，E 对同一条实际路径的 `Op.effects` 做整槽回放。
+主帧清空见 [SourceSound.lean](../../../Accord/Proof/SourceSound.lean)，调用树的来源与端口见 [OriginSound.lean](../../../Accord/Proof/OriginSound.lean)。这里讨论 L1 参考解释器。它对通过检查的同一份 `Procedure.code` 求值，E 对同一条实际路径的 `Op.effects` 做整槽回放。
 
 | 实际结果 | 可以推出 |
 | --- | --- |
@@ -43,11 +43,23 @@
 
 [PortScan.ready](../../../Accord/Proof/PortScan.lean) 把任意长的执行前缀归结到有限的指令树。只枚举直接调用涉及的名字，按名字记录差额。分支只合并能继续执行的出口。循环测试须保留差额，回边和跳出循环也须与循环入口对齐。提前返回的路径不必加入后续语句。这给出充分条件，未通过核对时仍需分析具体路径。
 
-[PortScan.audit](../../../Accord/IR/PortScan.lean) 按形参权限检查每个过程，分别考虑有无默认堆端口。`input_counts` 从 `enter` 的实参装入结果推出这份初值，包含占位只出现一次的证明。`main` 以及 `function`、`worker` 指令显式提到的目标还按空帧核对。`prepare_invoke` 和 `prepare_apply` 将核对结果交给子过程证明。闭包情形要能确认选中的目标在空帧核对范围内。
+[PortScan.audit](../../../Accord/IR/PortScan.lean) 按形参权限检查每个过程，分别考虑有无默认堆端口。`input_counts` 从 `enter` 的实参装入结果推出这份初值，包含占位只出现一次的证明。`main` 以及 `function`、`worker` 指令显式提到的目标还按空帧核对。`prepare_invoke` 和 `prepare_apply` 将核对结果交给子过程证明。闭包情形所需的目标来源由下述证明给出。
 
 [checkProcedures](../../../Accord/IR/Plan.lean) 在整组过程重排后核对端口，普通降级和增量复用共用此入口。成功返回的 `CheckedProcedures.ports` 保存证明，运行时擦除。[runSource_names 与 runSource_failed_names](../../../Accord/Proof/PortEntry.lean) 直接从 `checkProgram` 的成功结果取得主过程在成功路径和已执行失败前缀上的 `Ready`，无需调用者另交核对证明。缺入口时没有执行路径。
 
 [人工指令反例](../../../Tests/FrameSound.lean)在投影中登记列 6、借读、再注销，E 可以闭合。第六个形参带来该列时端口核对通过。改为空入口，实际帧中从未出现过列 6，就会被端口核对拒绝。回归先确认投影和交接槽号两项检查都通过，再核对 `checkProcedures` 对主入口、闭包和工作函数给出的具体拒绝原因。这个反例没有假设前端会生成这段指令。
+
+## 闭包从哪里来
+
+`main` 总要按空帧检查。即便一个程序中根本没有指令构造名为 `main` 的闭包，按名字仍能找到主过程。因此仅凭查表成功或入口核对通过，都不能说明函数值的来源。
+
+[Source](../../../Accord/Proof/Origin.lean) 要求程序某个过程有相应的 `function` 或 `worker` 指令。[Sourced](../../../Accord/Proof/Origin.lean) 同时约束值栈、变量表、结果和堆内树，递归检查捕获值与记录字段。它是证明谓词，执行器不保存来源标签。
+
+1. [普通步骤](../../../Accord/Proof/OriginStep.lean)只能沿已核对指令引入目标。[整槽与字节操作](../../../Accord/Proof/OriginMemory.lean)不会合成函数值。[拥有树和缓冲区](../../../Accord/Proof/OriginCells.lean)在转移、取出和更新时保留来源条件。
+2. [调用入口和归还](../../../Accord/Proof/OriginCalls.lean)直接使用执行器弹出的闭包、捕获值和实参。部分应用只追加参数。完整调用由 [route](../../../Accord/Proof/OriginRoute.lean) 取得子帧的 `Prepared`，即使子调用中断也保留这份证明。
+3. [runSource_verified 与 runSource_failure](../../../Accord/Proof/OriginSound.lean) 从实际源码结果给出主过程的 `Verified`。每个进入的子过程都有自己的 `Verified`。`Verified.path` 给出成功路径或中断前缀、停点、配对回放与 `Ready`。用 `Paired.locate` 和 `at_site` 取得任一步前后的来源条件，再用 `application` 取得实际动态应用的目标见证。
+
+这里的来源指程序中存在对应的构造指令。可能有多处构造同名函数值，定理不识别唯一源码行，也不要求所有构造位置都执行过。
 
 ## 追踪一个容器元素
 
@@ -67,7 +79,7 @@
 
 ## 验证边界
 
-`Paired` 保证同一执行路径、指令切分与上述不变量。它没有断言每一时刻物理堆与 E 的槽表逐项相等。比如端口可以暂时移交证明责任，两个共享名字可以指向同一物理槽。中断前缀可以持有活对象，不承诺中断回滚。尚未证明省去端口核对后所有降级结果仍能满足前提，也未证明任意动态闭包值的来源。名字对应也不能单独推出载荷相等、任意别名下的访问权限正确或运行永不报错。前端相对源码规范的语义保持、L2 宿主、真实外部调用、并行调度和 C11 生成正确性仍需独立论证。
+`Paired` 保证同一执行路径、指令切分与上述不变量。它没有断言每一时刻物理堆与 E 的槽表逐项相等。比如端口可以暂时移交证明责任，两个共享名字可以指向同一物理槽。中断前缀可以持有活对象，不承诺中断回滚。尚未证明省去端口核对后所有降级结果仍能满足前提。外界任意构造的帧或函数指针不具备上述来源保证。名字对应也不能单独推出载荷相等、任意别名下的访问权限正确或运行永不报错。前端相对源码规范的语义保持、L2 宿主、真实外部调用、并行调度和 C11 生成正确性仍需独立论证。
 
 ## 复查
 
@@ -80,4 +92,4 @@ lake exe accord --heap-limit 1 Tests/fixtures/iter-control.ac
 lake exe accord --heap-limit 0 Tests/fixtures/iter-control.ac
 ```
 
-[回归](../../../Tests/FrameSound.lean)随默认构建运行，含端口交出和接回、重复占位、结果覆盖共享名、等长异型返回列。公理检查应只列出 `propext`、`Classical.choice`、`Quot.sound` 的子集。`CheckProjection` 报告受检过程数、有资源名字交接的过程数和空帧入口数。每份程序中的过程分别计数。三个解释结果依次为 42、42、−1。
+[回归](../../../Tests/FrameSound.lean)随默认构建运行，含端口交出和接回、重复占位、结果覆盖共享名、等长异型返回列，以及仅改变嵌套捕获目标的来源反例、部分应用后成功执行与除零失败。公理检查应只列出 `propext`、`Classical.choice`、`Quot.sound` 的子集。`CheckProjection` 报告受检过程数、有资源名字交接的过程数和空帧入口数。每份程序中的过程分别计数。三个解释结果依次为 42、42、−1。

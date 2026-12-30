@@ -34,6 +34,18 @@ def ordinary : Op → Bool
   | .invoke .. | .apply .. => false
   | _ => true
 
+/-- 保留实际弹出的闭包和实参，供来源证明恢复完整的捕获环境。 -/
+def Route.Loaded (f caller : Frame) (n : Nat) (name : String) (args : List Value) :=
+  ∃ xs rest bound, popArgs f n = .ok (xs,rest) ∧
+    pop rest = .ok (.closure name bound,caller) ∧ args = bound ++ xs
+
+def Route.spread (caller : Frame) (args : List Value) (n : Nat) :
+    Check (Frame × Std.Legacy.Range) :=
+  forIn args ({exec := caller.exec},Std.toStream [:n]) fun arg z =>
+    match Std.Stream.next? z.2 with
+    | none => pure (.done z)
+    | some (i,tail) => pure (.yield ({z.1 with vars := z.1.vars.insert (i+1) arg},tail))
+
 /-- 当前步可能在子调用前就失败，也可能只执行了部分应用。
     真正进入子过程时，子证明从实际入口开始，且成功返回一定满足归还规则。 -/
 inductive Route (ps : Array Procedure) (d : Nat) (sub : ChildProof) (f : Frame) : Op → Prop where
@@ -41,6 +53,7 @@ inductive Route (ps : Array Procedure) (d : Nat) (sub : ChildProof) (f : Frame) 
   | refused (err : String) (reject : ∀ run, executeOp ps d run f op = .error err) :
       Route ps d sub f op
   | partialApp (name : String) (args : List Value) (caller : Frame)
+      (load : Route.Loaded f caller n name args)
       (save : ∀ run, executeOp ps d run f (.apply t n) =
         .ok {caller with stack := .closure name args :: caller.stack}) :
       Route ps d sub f (.apply t n)
@@ -61,6 +74,8 @@ inductive Route (ps : Array Procedure) (d : Nat) (sub : ChildProof) (f : Frame) 
   | apply {p : Procedure} {name : String} {caller start : Frame}
       (pick : ps.find? (·.name == name) = some p)
       (room : d < 128)
+      (load : ∃ args ix, Route.Loaded f caller n name args ∧
+        Route.spread caller args p.arity = .ok (start,ix))
       (empty : start.env = SHITalgebra.Owner.empty ∧ start.vacant = [])
       (call : Routed ps d f (.apply t n) p start (restore caller))
       (checked : sub p start)
@@ -164,13 +179,6 @@ theorem invoke_step {t args target outputs slots} (h : Tracked root f) (next : C
         obtain ⟨b,_,rfl,kept,_⟩ := landed done g ran res
         exact kept.same rfl rfl rfl rfl rfl rfl
 
-private def spread (caller : Frame) (args : List Value) (n : Nat) :
-    Check (Frame × Std.Legacy.Range) :=
-  forIn args ({exec := caller.exec},Std.toStream [:n]) fun arg z =>
-    match Std.Stream.next? z.2 with
-    | none => pure (.done z)
-    | some (i,tail) => pure (.yield ({z.1 with vars := z.1.vars.insert (i+1) arg},tail))
-
 private theorem spread_shape {caller args n start ix}
     (filled : spread caller args n = .ok (start,ix)) :
     start = {exec := caller.exec,vars := start.vars} := by
@@ -206,7 +214,7 @@ theorem apply_step {t n} (h : Tracked root f) (next : Children ps d sub) :
           · have save (run : Evaluator) : executeOp ps d run f (.apply t n) =
                 .ok {caller with stack := .closure name (bound ++ args) :: caller.stack} := by
               simp only [executeOp,popargs,ok_then,popped,pick,under,↓reduceIte]; rfl
-            refine ⟨.partialApp _ _ _ save,?_⟩
+            refine ⟨.partialApp _ _ _ ⟨_,_,_,popargs,popped,rfl⟩ save,?_⟩
             intro g ok
             unfold Acceptance.step at ok
             rw [save] at ok
@@ -251,7 +259,7 @@ theorem apply_step {t n} (h : Tracked root f) (next : Children ps d sub) :
                 finish_cleared child.toWithin fin,⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
             have empty : start.env = SHITalgebra.Owner.empty ∧ start.vacant = [] := by
               rw [shape]; exact ⟨rfl,rfl⟩
-            refine ⟨.apply pick room empty route cert (fun done g hit ret => (returned done g hit ret).2),?_⟩
+            refine ⟨.apply pick room ⟨_,_,⟨_,_,_,popargs,popped,rfl⟩,fill⟩ empty route cert (fun done g hit ret => (returned done g hit ret).2),?_⟩
             intro g ok
             unfold Acceptance.step at ok
             rw [route] at ok
