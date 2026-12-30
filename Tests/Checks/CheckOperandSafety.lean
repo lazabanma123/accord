@@ -117,7 +117,40 @@ private def variant (value : Op) : Array Procedure :=
   program (.seq (.block [.push 0,newRoot,value,create,.mem (.free 1) "a",.mem (.free 0) "heap",
     .push 42,.ret]) (.exit .returned))
 
+-- 第一轮把下一个载荷写入变量 2，第二轮再从同一个名字创建。
+-- 仅改写回值的种类。投影、变量名、调用深度和值栈高度都相同。
+private def carried (value : Op) : Array Procedure :=
+  let finish : Code := .seq (.block [.mem (.free 0) "heap",.push 42,.ret]) (.exit .returned)
+  let update : Code := .block [value,.set 2,.push 0,.set 3]
+  let body : Code := .seq (.block [.get 2,create,.mem (.free 1) "a",.get 3])
+    (.branch update finish)
+  program (.seq (.block [.push 0,newRoot,.push 7,.set 2,.push 1,.set 3])
+    (.seq (.loop [.push 1] body) finish))
+
+private def verifyLoop : IO Unit := do
+  let good ← IO.ofExcept (checkProcedures (carried (.push 3)))
+  let _ ← IO.ofExcept (ResourceCheck.certify good.items)
+  let run ← IO.ofExcept (interpret good.items true 200 none)
+  unless run.value == 42 && run.events == #["C heap","C a = 7","F a","C a = 3","F a","F heap"] do
+    throw (IO.userError "第二轮创建未使用第一轮写回的标量")
+  let bad ← IO.ofExcept (checkProcedures (carried (.pack 0)))
+  let .error msg := ResourceCheck.certify bad.items | throw (IO.userError "回边记录冒充了标量")
+  let .error raw := interpret bad.items | throw (IO.userError "未触发第二轮操作数错误")
+  unless msg.startsWith "RESOURCE_INPUT: main" && raw.contains "需要标量" do
+    throw (IO.userError s!"{msg} / {raw}")
+
+-- 分支只有两边都提供标量时才能继续创建。
+private def merged (value : Op) : Array Procedure :=
+  program (.seq (.block [.push 0,newRoot,.push 1])
+    (.seq (.branch (.block [.push 7,.set 2]) (.block [value,.set 2]))
+      (.seq (.block [.get 2,create,.mem (.free 1) "a",.mem (.free 0) "heap",.push 42,.ret])
+        (.exit .returned))))
+
+#guard OperandSafety.Calls.check (merged (.push 3))
+#guard !OperandSafety.Calls.check (merged (.pack 0))
+
 def main : IO Unit := do
+  verifyLoop
   let good ← IO.ofExcept (checkProcedures (variant (.push 7)))
   let bad ← IO.ofExcept (checkProcedures (variant (.pack 0)))
   unless OperandSafety.Calls.check good.items && !OperandSafety.Calls.check bad.items do

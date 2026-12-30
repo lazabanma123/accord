@@ -120,10 +120,35 @@ def block (ps : Array Procedure) (t : Table) (s : Row) : List Op → Report
     let tail := block ps t (advance ps t s op) ops
     ⟨tail.post,(s,op)::tail.sites⟩
 
+-- 对齐正常出口的局部值。不同分支只有共同成立的事实可以继续使用。
+def common (a b : Names) := a.filter b.contains
+
 def merge : Option Row → Option Row → Option Row
   | none, r => r
   | l, none => l
-  | some l, some r => some {fresh := l.fresh && r.fresh}
+  | some l, some r => some {vars := common l.vars r.vars, fresh := l.fresh && r.fresh}
+
+-- 外层 none 表示这一轮无法用普通顺序出口描述。内层 none 是提前返回。
+-- 单独计算候选出口，避免嵌套循环反复扫描整个子树。
+def preview (ps : Array Procedure) (t : Table) (s : Row) : Code → Option (Option Row)
+  | .block ops => some (block ps t s ops).post
+  | .seq a b => (preview ps t s a).bind fun post => preview ps t (post.getD {}) b
+  | .branch a b => do
+    let l ← preview ps t (selected t s true) a
+    let r ← preview ps t (selected t s false) b
+    return merge l r
+  | .exit .returned => some none
+  | _ => none
+
+def retains (names : Names) (post : Option Row) :=
+  post.all fun row => names.all row.vars.contains
+
+-- 不跨轮传播临时栈、入口堆状态或分支标签。入口已有的局部值种类
+-- 同时经受测试和回边的核对，失败时按未知处理。
+def header (ps : Array Procedure) (t : Table) (s : Row) (test : List Op) (body : Code) : Row :=
+  let row : Row := {vars := s.vars}
+  if retains s.vars (block ps t row test).post &&
+      (preview ps t row body).any (retains s.vars) then row else {}
 
 def scan (ps : Array Procedure) (t : Table) (s : Row) : Code → Report
   | .block ops => block ps t s ops
@@ -136,7 +161,8 @@ def scan (ps : Array Procedure) (t : Table) (s : Row) : Code → Report
     let r := scan ps t (selected t s false) b
     ⟨merge l.post r.post,l.sites ++ r.sites⟩
   | .loop test body =>
-    ⟨some {},(block ps t {} test).sites ++ (scan ps t {} body).sites⟩
+    let row := header ps t s test body
+    ⟨some row,(block ps t row test).sites ++ (scan ps t row body).sites⟩
   | .exit _ => ⟨none,[]⟩
 
 def sites (ps : Array Procedure) (t : Table) (p : Procedure) :=

@@ -1,3 +1,4 @@
+import Accord.Proof.OperandSafetyLoop
 import Accord.Proof.OperandSafetyLocal
 import Accord.Proof.OperandSafetyFields
 import Accord.Proof.OperandSafetyBranches
@@ -34,13 +35,6 @@ def Arrives (ps : Array Procedure) (t : Table) (r : Claim) (last : Option Row) (
 
 theorem Ready.append {l m} (h : Ready ps t r (l ++ m)) : Ready ps t r l ∧ Ready ps t r m :=
   ⟨fun _ _ x => h (List.mem_append_left _ x),fun _ _ x => h (List.mem_append_right _ x)⟩
-
-private theorem blank {fresh : Bool} (safe : fresh → f.bundle = none) :
-    Matches ps t {fresh} f :=
-  ⟨nil,by simp [Locals],by simp,trivial,by simp [Active.Knows],by simp,safe⟩
-
-theorem Returns.empty (h : Returns ps t r f) : Live ps t r {} f :=
-  ⟨blank (by simp),h⟩
 
 theorem Live.clock (fit : Live ps t r s f) (ok : tick f = .ok g) : Live ps t r s g := by
   unfold tick at ok
@@ -157,15 +151,23 @@ theorem Arrives.normal {last : Option Row} (h : Arrives ps t r last g none) :
   rw [eq]
   exact ⟨fit,h.1⟩
 
-private theorem condition {b}
+private theorem condition {b} {body : Code}
     (next : Route.Children ps d sub) (move : Move ps t d sub)
-    (start : Tracked a f) (fit : Returns ps t r f) (pass : Ready ps t r (block ps t {} xs).sites)
-    (test : Drive.testCond tick popCond (step ps d) xs f = .ok (b,g)) : Returns ps t r g := by
+    (start : Tracked a f) (fit : Live ps t r s f)
+    (pass : Ready ps t r (block ps t (header ps t s xs body) xs).sites)
+    (test : Drive.testCond tick popCond (step ps d) xs f = .ok (b,g)) :
+    Live ps t r (header ps t s xs body) g := by
   unfold Drive.testCond at test
   obtain ⟨_,clk,rest⟩ := bind_ok test
   obtain ⟨_,ran,pop⟩ := bind_ok rest
-  have done := doneBlock next move (start.clock clk) (fit.empty.clock clk) pass ran
-  exact (done.normal.test pop).2
+  have atHead : Live ps t r (header ps t s xs body) f := ⟨fit.1.headerStart ..,fit.2⟩
+  have done := doneBlock next move (start.clock clk) (atHead.clock clk) pass ran
+  obtain ⟨u,eq,holds⟩ := done.2 rfl
+  refine ⟨headerTest eq holds ?_,(done.normal.test pop).2⟩
+  unfold popCond at pop
+  obtain ⟨⟨_,_⟩,one,post⟩ := bind_ok pop
+  cases post
+  rw [popInt_shape one]
 
 theorem Arrives.merge {l m : Option Row}
     (hit : Arrives ps t r l g out ∨ Arrives ps t r m g out) :
@@ -175,12 +177,14 @@ theorem Arrives.merge {l m : Option Row}
     obtain ⟨u,rfl,fit⟩ := h.2 eq
     cases m
     · exact ⟨u,rfl,fit⟩
-    exact ⟨_,rfl,blank fun yes => fit.info.fresh (Bool.and_eq_true_iff.mp yes).1⟩
+    refine ⟨_,rfl,local_only ?_ fun yes => fit.info.fresh (Bool.and_eq_true_iff.mp yes).1⟩
+    exact fun _ _ mem => fit.vars (List.mem_filter.mp mem).1
   · refine ⟨h.1,fun eq => ?_⟩
     obtain ⟨u,rfl,fit⟩ := h.2 eq
     cases l
     · exact ⟨u,rfl,fit⟩
-    exact ⟨_,rfl,blank fun yes => fit.info.fresh (Bool.and_eq_true_iff.mp yes).2⟩
+    refine ⟨_,rfl,local_only ?_ fun yes => fit.info.fresh (Bool.and_eq_true_iff.mp yes).2⟩
+    exact fun _ _ mem => fit.vars (List.contains_iff_mem.mp (List.mem_filter.mp mem).2)
 
 theorem visit (next : Route.Children ps d sub) (move : Move ps t d sub)
     (start : Tracked a f) (run : Drive.Visit tick popCond (step ps d) c f g xs out)
@@ -209,28 +213,31 @@ theorem visit (next : Route.Children ps d sub) (move : Move ps t d sub)
       ((fit.test cond).clock clk) pass.append.2))
   | done cond =>
     rw [scan] at pass ⊢
-    have h := condition next move start fit.2 pass.append.1 cond
-    exact ⟨h,fun _ => ⟨{},rfl,(h.empty (ps := ps) (t := t)).1⟩⟩
-  | stop cond clk _ first =>
+    have h := condition next move start fit pass.append.1 cond
+    exact ⟨h.2,fun _ => ⟨_,rfl,h.1⟩⟩
+  | stop cond clk body first =>
     rw [scan] at pass ⊢
-    have h := condition next move start fit.2 pass.append.1 cond
+    have h := condition next move start fit pass.append.1 cond
     have mid := (Walk.condition next start cond).last
-    have k := (first (mid.clock clk) (h.empty.clock clk) pass.append.2).1
-    exact ⟨k,fun _ => ⟨{},rfl,(k.empty (ps := ps) (t := t)).1⟩⟩
+    have k := first (mid.clock clk) (h.clock clk) pass.append.2
+    exact ⟨k.1,fun _ => ⟨_,rfl,headerBack body.path (by simp) k.2⟩⟩
   | ret cond clk _ first =>
     rw [scan] at pass
-    have h := condition next move start fit.2 pass.append.1 cond
+    have h := condition next move start fit pass.append.1 cond
     have mid := (Walk.condition next start cond).last
-    exact ⟨(first (mid.clock clk) (h.empty.clock clk) pass.append.2).1,by simp⟩
-  | again cond clk body _ _ first rest =>
+    exact ⟨(first (mid.clock clk) (h.clock clk) pass.append.2).1,by simp⟩
+  | again cond clk body back _ first rest =>
     have check := pass
     rw [scan] at check
-    have h := condition next move start fit.2 check.append.1 cond
+    have h := condition next move start fit check.append.1 cond
     have mid := (Walk.condition next start cond).last
-    have k := (first (mid.clock clk) (h.empty.clock clk) check.append.2).1
+    have k := first (mid.clock clk) (h.clock clk) check.append.2
     have last := (Walk.visit next (mid.clock clk) body).last
-    rw [scan] at pass ⊢
-    exact rest last k.empty (by rw [scan]; exact pass)
+    have resume := headerBack body.path (by rcases back with rfl|rfl <;> simp) k.2
+    have restFit := rest last ⟨resume,k.1⟩ (by rw [scan,header_again]; exact check)
+    rw [scan,header_again] at restFit
+    rw [scan]
+    exact restFit
 
 theorem before (next : Route.Children ps d sub) (move : Move ps t d sub)
     (start : Tracked a f) (site : Before ps d c f op g)
@@ -262,20 +269,22 @@ theorem before (next : Route.Children ps d sub) (move : Move ps t d sub)
     rename_i no
     rw [Bool.eq_false_iff.mpr no] at cond
     exact ih (start.test cond) (fit.test cond) pass.append.2
-  | test clk _ ih =>
+  | @test _ _ ops _ _ body clk _ ih =>
     rw [scan] at pass
-    exact ih (start.clock clk) (fit.2.empty.clock clk) (by rw [scan]; exact pass.append.1)
+    have atHead : Live ps t r (header ps t s ops body) _ := ⟨fit.1.headerStart ..,fit.2⟩
+    exact ih (start.clock clk) (atHead.clock clk) (by rw [scan]; exact pass.append.1)
   | body cond _ ih =>
     rw [scan] at pass
-    have h := condition next move start fit.2 pass.append.1 cond
-    exact ih (Walk.condition next start cond).last h.empty pass.append.2
-  | again cond body _ _ ih =>
+    have h := condition next move start fit pass.append.1 cond
+    exact ih (Walk.condition next start cond).last h pass.append.2
+  | again cond body back _ ih =>
     rw [scan] at pass
-    have h := condition next move start fit.2 pass.append.1 cond
+    have h := condition next move start fit pass.append.1 cond
     have mid := (Walk.condition next start cond).last
     have last := (Walk.trace next mid body).last
     obtain ⟨_,clk,run⟩ := body
-    have k := (visit next move (mid.clock clk) run (h.empty.clock clk) pass.append.2).1
-    exact ih last k.empty (by rw [scan]; exact pass)
+    have k := visit next move (mid.clock clk) run (h.clock clk) pass.append.2
+    have resume := headerBack run.path (by rcases back with rfl|rfl <;> simp) k.2
+    exact ih last ⟨resume,k.1⟩ (by rw [scan,header_again]; exact pass)
 
 end Accord.Run.Entry.Operand.Call

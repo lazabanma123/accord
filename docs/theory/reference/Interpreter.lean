@@ -117,6 +117,8 @@ open Accord
 #print axioms Run.Entry.Operand.Call.delivered
 #print axioms Run.Entry.Operand.Params.direct
 #print axioms Run.Entry.Operand.Params.closure
+#print axioms Run.Entry.Operand.Call.headerTest
+#print axioms Run.Entry.Operand.Call.headerBack
 #print axioms Run.Entry.Operand.inputs
 #print axioms TaskSafety.delivered
 #print axioms TaskSafety.before
