@@ -1,5 +1,4 @@
-import Accord.Proof.SourceSound
-import Accord.Proof.NameSound
+import Accord.Proof.PortEntry
 
 /-! 对跨帧证明的前提逐个构造可区分样例。手工帧不要求可由源码生成。 -/
 namespace Accord.Tests.FrameSound
@@ -121,5 +120,41 @@ private def deep (x : Ty) : Ty := .arrow [.applied "Pair" [.bool,.cell x]] (.cel
 #guard ResultPorts.compatible (some [(1,deep .str)]) (some [(17,deep .str)])
 #guard !ResultPorts.compatible (some [(1,deep .str)]) (some [(17,deep .bool)])
 #guard !ResultPorts.compatible (some [(1,.ownedI32)]) (some [(17,.i32)])
+
+-- 人工 IR。只有投影登记了 6，空入口并未收到 6。
+-- 同一段指令在含第六个资源形参的子帧中成立。
+private def useSix := Op.invoke default [(.shared,6)] none none []
+private def borrowed : Code :=
+  .seq (.block [.port (.create 0 0 0),restoreName,useSix,suspendName,.port (.free 0)])
+    (.exit .returned)
+private def six := PortScan.inputs [.value,.value,.value,.value,.value,.shared] true
+private def emptyStart (_ : Nat) : Int := 0
+
+#guard borrowed.project.check
+#guard PortScan.check six borrowed && !PortScan.check emptyStart borrowed
+
+-- 零次迭代或任意次回边都必须保留入口差额。提前返回的分支无需汇入后继。
+private def guardedLoop (jump : Exit) (back : Bool) : Code :=
+  let leave : Code := .seq (.block (if back then [suspendName,restoreName] else [suspendName]))
+    (.exit jump)
+  .seq (.loop [] (.branch leave (.block []))) (.block [useSix])
+
+#guard [Exit.again,.stop].all fun e =>
+  PortScan.check emptyStart (guardedLoop e true) && !PortScan.check emptyStart (guardedLoop e false)
+#guard PortScan.check emptyStart (guardedLoop .returned false)
+#guard !PortScan.check emptyStart (.loop [suspendName] (.block [useSix]))
+#guard !PortScan.check emptyStart
+  (.seq (.branch (.block []) (.block [suspendName])) (.block [useSix]))
+
+-- 直接调用通过的过程，不一定适用于闭包的空帧入口。
+private def child : Procedure := { (default : Procedure) with
+  name := "child", code := borrowed, modes := [.value,.value,.value,.value,.value,.shared]}
+private def producer (op : Op) : Procedure :=
+  {(default : Procedure) with name := "main", code := .block [op]}
+
+#guard PortScan.audit #[child]
+#guard !PortScan.audit #[child,producer (.function "child" 0)]
+#guard !PortScan.audit #[child,producer (.worker default "child")]
+#guard !PortScan.audit #[{child with name := "main"}]
 
 end Accord.Tests.FrameSound

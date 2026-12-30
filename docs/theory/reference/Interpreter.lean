@@ -1,6 +1,5 @@
-import Accord.Proof.SourceSound
+import Accord.Proof.PortEntry
 import Accord.Proof.ElementMatch
-import Accord.Proof.NameSound
 
 open Accord
 #print axioms Run.releaseChildren_exact
@@ -23,6 +22,12 @@ open Accord
 #print axioms Acceptance.Paired.call_names
 #print axioms Acceptance.Paired.ready_iff
 #print axioms Acceptance.Paired.main_names
+#print axioms PortScan.ready
+#print axioms PortScan.input_counts
+#print axioms PortScan.prepare_invoke
+#print axioms PortScan.prepare_apply
+#print axioms PortScan.runSource_names
+#print axioms PortScan.runSource_failed_names
 #print axioms Acceptance.procedure_sound
 #print axioms Acceptance.runSource_sound
 #print axioms Acceptance.runSource_failure

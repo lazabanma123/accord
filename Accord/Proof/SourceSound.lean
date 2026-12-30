@@ -6,7 +6,7 @@ namespace Accord.Acceptance
 open Run
 
 variable {code : CheckedProcedures} {p : Procedure} {s t : Frame} {depth : Nat}
-    {src : String} {traceEvents : Bool} {fuel : Nat} {heapLimit : Option Nat} {grants : List String}
+    {src : SourceText} {traceEvents : Bool} {fuel : Nat} {heapLimit : Option Nat} {grants : List String}
     {out : Output} {err : String}
 
 theorem Sound.ok (h : Sound code (129-depth) depth p s)

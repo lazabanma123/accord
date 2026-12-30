@@ -1,5 +1,6 @@
 import Accord.Interpreter
 import Accord.Source
+import Accord.Proof.PortEntry
 import Tests.RuntimeChecks
 
 /-! 对最终 Procedure 复查资源投影。按程序统计，同名的库过程在不同程序中分别计入。
@@ -57,12 +58,19 @@ private structure Counts where
   returns : Nat := 0
   loops : Nat := 0
   replay : Nat := 0
+  callsWithNames : Nat := 0
+  emptyEntries : Nat := 0
 
 private def Counts.total (s : Counts) := s.direct + s.returns + s.loops + s.replay
 
 private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO Counts := do
   let mut s := init
+  unless PortScan.audit ps do
+    let problem := (ps.find? fun p => !PortScan.checkOne ps p).map (·.name)
+    throw (IO.userError s!"{file}/{problem.getD "?"}: call port mismatch")
   for p in ps do
+    unless (PortScan.names p.code).isEmpty do s := {s with callsWithNames := s.callsWithNames + 1}
+    if PortScan.usesEmpty ps p.name then s := {s with emptyEntries := s.emptyEntries + 1}
     unless p.code.allOps (fun op => (mapping op).2 == !op.effects.isEmpty) do
       throw (IO.userError s!"{file}/{p.name}: unexpected instruction mapping")
     s := {s with seen := collect s.seen p.code}
@@ -266,6 +274,9 @@ def main : IO Unit := do
         sample name ps
         probes := probes + 1
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
+  IO.println s!"port audit: procedures={tally.total} with-call-names={tally.callsWithNames} empty-entries={tally.emptyEntries}"
+  unless tally.callsWithNames > 0 && tally.emptyEntries > accepted do
+    throw (IO.userError "缺少带资源交接的调用或空帧函数入口")
   IO.println s!"checked={accepted} rejected={rejected} procedures={tally.total} direct={tally.direct} returns={tally.returns} loops={tally.loops} replay={tally.replay} probes={probes}"
   unless accepted == 90 && rejected == 41 && probes == 16 && tally.seen.length == 30 do
     throw (IO.userError "样例覆盖变化，请与 CheckC11 的清单核对")

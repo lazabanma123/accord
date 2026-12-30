@@ -47,6 +47,7 @@ inductive Route (ps : Array Procedure) (d : Nat) (sub : ChildProof) (f : Frame) 
   | invoke {p : Procedure} {caller child : Frame}
       (pick : ps.find? (·.name == t.text) = some p)
       (room : d < 128)
+      (modes : args.map Prod.fst = p.modes)
       (entry : enter f args (Cross p args outputs) = .ok (caller,child))
       (mixed : MixedInputs f child args (Cross p args outputs))
       (call : Routed ps d f (.invoke t args target outputs slots) p
@@ -60,6 +61,7 @@ inductive Route (ps : Array Procedure) (d : Nat) (sub : ChildProof) (f : Frame) 
   | apply {p : Procedure} {name : String} {caller start : Frame}
       (pick : ps.find? (·.name == name) = some p)
       (room : d < 128)
+      (empty : start.env = SHITalgebra.Owner.empty ∧ start.vacant = [])
       (call : Routed ps d f (.apply t n) p start (restore caller))
       (checked : sub p start)
       (handoff : ∀ done g, executeCode ps (d+1) p.code start = .ok done →
@@ -81,6 +83,12 @@ private theorem blocked {op e} (reject : ∀ run, executeOp ps d run f op = .err
 
 private theorem syntax_none {p : Procedure} {child : Frame} (plain : child.exec.syntaxHost = none) :
     syntaxCall? p child = .ok none := by simp only [syntaxCall?,plain]; rfl
+
+private theorem modes_eq {ms ns : List Passing} (same : (ms == ns) = true) : ms = ns := by
+  letI : LawfulBEq Passing := {
+    rfl := by intro m; cases m <;> rfl
+    eq_of_beq := by intro m n hit; cases m <;> cases n <;> first | rfl | contradiction }
+  exact beq_iff_eq.mp same
 
 theorem invoke_step {t args target outputs slots} (h : Tracked root f) (next : Children ps d sub) :
     let op := Op.invoke t args target outputs slots
@@ -144,7 +152,8 @@ theorem invoke_step {t args target outputs slots} (h : Tracked root f) (next : C
         change Cross p args outputs = true at cross
         change child.heap = _
         rw [mixed.heap,ite_eq_left cross,same]
-      refine ⟨.invoke pick room entered mixed route cert ?_,?_⟩
+      refine ⟨.invoke pick room (modes_eq (Bool.and_eq_true_iff.mp fit).1)
+        entered mixed route cert ?_,?_⟩
       · intro done g ran res
         obtain ⟨b,pass,eq,_,backward⟩ := landed done g ran res
         exact ⟨b,pass,eq,backward⟩
@@ -240,7 +249,9 @@ theorem apply_step {t n} (h : Tracked root f) (next : Children ps d sub) :
               rw [same]
               exact ⟨h.same rfl rfl rfl rfl (child.runtime.trans h.runtime.symm) rfl,
                 finish_cleared child.toWithin fin,⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
-            refine ⟨.apply pick room route cert (fun done g hit ret => (returned done g hit ret).2),?_⟩
+            have empty : start.env = SHITalgebra.Owner.empty ∧ start.vacant = [] := by
+              rw [shape]; exact ⟨rfl,rfl⟩
+            refine ⟨.apply pick room empty route cert (fun done g hit ret => (returned done g hit ret).2),?_⟩
             intro g ok
             unfold Acceptance.step at ok
             rw [route] at ok

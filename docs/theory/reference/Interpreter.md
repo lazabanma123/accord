@@ -39,6 +39,16 @@
 - [调用前提](../../../Accord/Proof/CallDemand.lean)来自通过的 E 回放。先消费实参，再接收结果，所以返回值能复用刚交出的名字。不能覆盖保留的共享名，也不能把两列结果交给同一名字。[类型比较](../../../Accord/Proof/TypeEquality.lean)保证返回布局比较通过就有逐列类型相等。
 - `Paired.main_names` 从空主帧出发。只要查到的前缀里没有 `port`，就能直接推出每个名字的对应。E 无名时无实槽也无占位。E 有名时有一个实槽或恰好一份占位，两者互斥。
 
+### 怎样核对端口前提
+
+[PortScan.ready](../../../Accord/Proof/PortScan.lean) 把任意长的执行前缀归结到有限的指令树。只枚举直接调用涉及的名字，按名字记录差额。分支只合并能继续执行的出口。循环测试须保留差额，回边和跳出循环也须与循环入口对齐。提前返回的路径不必加入后续语句。这给出充分条件，未通过核对时仍需分析具体路径。
+
+[PortScan.audit](../../../Accord/Proof/PortEntry.lean) 按形参权限检查每个过程，分别考虑有无默认堆端口。`input_counts` 从 `enter` 的实参装入结果推出这份初值，包含占位只出现一次的证明。`main` 以及 `function`、`worker` 指令显式提到的目标还按空帧核对。`prepare_invoke` 和 `prepare_apply` 将核对结果交给子过程证明。闭包情形要能确认选中的目标在空帧核对范围内。
+
+若 `checkProgram` 的实际产物通过核对，`runSource_names` 和 `runSource_failed_names` 分别给出成功路径和已执行的失败前缀上的 `Ready`。缺入口时没有执行路径。核对只在证明和专项测试中使用，普通编译和运行均不执行它。
+
+[人工指令反例](../../../Tests/FrameSound.lean)在投影中登记列 6、借读、再注销，E 可以闭合。第六个形参带来该列时端口核对通过。改为空入口，实际帧中从未出现过列 6，就会被端口核对拒绝。这个反例没有假设前端会生成这段指令。
+
 ## 追踪一个容器元素
 
 [Paired.locate](../../../Accord/Proof/StepSite.lean) 用 `pre ++ op :: post` 指定一次实际执行位置。同一条循环指令可以反复出现。每次都能取出它前后的真实帧、资源游标和这一段回放，包含交接前后两个安全前缀。扣费和弹出条件没有资源动作，仍保留在实际路径中。
@@ -57,16 +67,17 @@
 
 ## 验证边界
 
-`Paired` 保证同一执行路径、指令切分与上述不变量。它没有断言每一时刻物理堆与 E 的槽表逐项相等。比如端口可以暂时移交证明责任，两个共享名字可以指向同一物理槽。中断前缀可以持有活对象，不承诺中断回滚。尚未证明降级生成的每条路径都满足 `Ready`。名字对应也不能单独推出载荷相等、任意别名下的访问权限正确或运行永不报错。前端相对源码规范的语义保持、L2 宿主、真实外部调用、并行调度和 C11 生成正确性仍需独立论证。
+`Paired` 保证同一执行路径、指令切分与上述不变量。它没有断言每一时刻物理堆与 E 的槽表逐项相等。比如端口可以暂时移交证明责任，两个共享名字可以指向同一物理槽。中断前缀可以持有活对象，不承诺中断回滚。尚未证明所有降级结果自动通过端口核对，也未证明任意动态闭包值的来源。名字对应也不能单独推出载荷相等、任意别名下的访问权限正确或运行永不报错。前端相对源码规范的语义保持、L2 宿主、真实外部调用、并行调度和 C11 生成正确性仍需独立论证。
 
 ## 复查
 
 ```sh
 lake build
 lake env lean docs/theory/reference/Interpreter.lean
+lake env lean --run Tests/Checks/CheckProjection.lean
 lake exe accord --heap-limit 1 Tests/fixtures/return-activation.ac
 lake exe accord --heap-limit 1 Tests/fixtures/iter-control.ac
 lake exe accord --heap-limit 0 Tests/fixtures/iter-control.ac
 ```
 
-[回归](../../../Tests/FrameSound.lean)随默认构建运行，含端口交出和接回、重复占位、结果覆盖共享名、等长异型返回列。公理检查应只列出 `propext`、`Classical.choice`、`Quot.sound` 的子集。三个解释结果依次为 42、42、−1。
+[回归](../../../Tests/FrameSound.lean)随默认构建运行，含端口交出和接回、重复占位、结果覆盖共享名、等长异型返回列。公理检查应只列出 `propext`、`Classical.choice`、`Quot.sound` 的子集。`CheckProjection` 报告受检过程数、有资源名字交接的过程数和空帧入口数。每份程序中的过程分别计数。三个解释结果依次为 42、42、−1。

@@ -26,6 +26,10 @@ def Bound (a b : Frame) (i : Nat) (arg : Arg) : Prop :=
 
 private abbrev State := List Value × Frame × List Site × Std.Legacy.Range
 
+/-- 形参按 1、2、… 写入。空列只记一次，默认堆的 0 号名字没有空列。 -/
+def Placeholders (f : Frame) : Prop :=
+  0 ∉ f.vacant ∧ ∀ k ∈ f.vacant, f.vacant.count k = 1
+
 private structure Layout (base child : Frame) (i : Nat) : Prop where
   heap : child.heap = base.heap
   trees : child.trees = base.trees
@@ -35,6 +39,7 @@ private structure Layout (base child : Frame) (i : Nat) : Prop where
   width : child.width = base.width
   outside : ∀ k, i < k → child.env k = none ∧ k ∉ child.vacant
   root : child.env 0 = base.env 0
+  placeholders : Placeholders child
 
 private structure Filled (a base child : Frame) (args : List Arg) (i : Nat) (seen : List Site)
     : Prop extends Layout base child i where
@@ -104,7 +109,7 @@ private theorem scalar (v : Value) (h : Filled a base b xs xs.length seen) (plai
       (xs ++ [(m,x)]) (xs.length+1) seen := by
   apply add h
   · exact ⟨h.heap,h.trees,h.pending,h.exec,h.released,h.width,
-      fun i hi => h.outside i (by omega),h.root⟩
+      fun i hi => h.outside i (by omega),h.root,h.placeholders⟩
   · exact fun _ _ => ⟨rfl,Iff.rfl⟩
   · simpa [Bound,plain] using h.outside (xs.length+1) (by omega)
   · simp [site,plain]
@@ -116,9 +121,16 @@ private theorem inactive (h : Filled a base b xs xs.length seen)
       (xs ++ [(m,x)]) (xs.length+1) seen := by
   have vac : x ∈ a.vacant := by simpa using vac
   apply add h
-  · refine ⟨h.heap,h.trees,h.pending,h.exec,h.released,h.width,?_,h.root⟩
-    intro i hi
-    simp [h.outside i (by omega),show i ≠ xs.length+1 by omega]
+  · refine ⟨h.heap,h.trees,h.pending,h.exec,h.released,h.width,?_,h.root,?_⟩
+    · intro i hi
+      simp [h.outside i (by omega),show i ≠ xs.length+1 by omega]
+    · refine ⟨by simp [h.placeholders.1],?_⟩
+      intro k mem
+      have fresh := (h.outside (xs.length+1) (by omega)).2
+      rcases List.mem_cons.mp mem with rfl | rest
+      · simp [List.count_eq_zero_of_not_mem fresh]
+      have ne : xs.length+1 ≠ k := by rintro rfl; contradiction
+      simp [ne,h.placeholders.2 k rest]
   · intro j hj
     simp [show j ≠ xs.length+1 by omega]
   · simp [Bound,heap,vac,(h.outside (xs.length+1) (by omega)).1]
@@ -132,7 +144,7 @@ private theorem active (h : Filled a base b xs xs.length seen)
       (xs ++ [(m,x)]) (xs.length+1) ((s,m)::seen) := by
   have vac : x ∉ a.vacant := by simpa using vac
   apply add h
-  · refine ⟨h.heap,h.trees,h.pending,h.exec,h.released,h.width,?_,?_⟩
+  · refine ⟨h.heap,h.trees,h.pending,h.exec,h.released,h.width,?_,?_,h.placeholders⟩
     · intro i hi
       simp [put,h.outside i (by omega),show i ≠ xs.length+1 by omega]
     · simp [put,h.root]
@@ -162,6 +174,7 @@ structure MixedInputs (a b : Frame) (args : List Arg) (cross : Bool) : Prop wher
   width : b.width = if cross then max a.width (args.length+1) else 0
   outside : ∀ k, args.length < k → b.env k = none ∧ k ∉ b.vacant
   root : b.env 0 = if cross then some 0 else none
+  placeholders : Placeholders b
 
 theorem enter_mixed {a caller child : Frame} {args : List Arg} {cross : Bool}
     (ok : enter a args cross = .ok (caller,child)) :
@@ -175,7 +188,7 @@ theorem enter_mixed {a caller child : Frame} {args : List Arg} {cross : Bool}
     obtain ⟨r,fold,eq⟩ := Physical.bind_ok more
     cases eq
     have h := Input.fill (a := a) (pre := []) (stop := args.length) fold
-      (by simp) rfl (base := _) ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl,by simp [Owner.empty,put] <;> omega,rfl⟩,
+      (by simp) rfl (base := _) ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl,by simp [Owner.empty,put] <;> omega,rfl,by simp [Placeholders]⟩,
         by simp,rfl,by simp⟩ (by
       rintro ⟨m,x⟩ xs p tail next hp t hit
       dsimp only at hit
@@ -189,7 +202,8 @@ theorem enter_mixed {a caller child : Frame} {args : List Arg} {cross : Bool}
         | exact Input.inactive hp (by assumption) (by assumption)
         | exact Input.active hp (by assumption) (by assumption) (by assumption) (by assumption)
         | exact Input.scalar _ hp (by assumption))
-    exact ⟨same,h.slots ▸ h.separate,h.argsOk,h.heap,h.trees,h.pending,h.exec,h.released,h.width,h.outside,h.root⟩
+    exact ⟨same,h.slots ▸ h.separate,h.argsOk,h.heap,h.trees,h.pending,h.exec,h.released,h.width,
+      h.outside,h.root,h.placeholders⟩
 
 namespace MixedInputs
 variable {a b : Frame} {args : List Arg} {cross : Bool}
