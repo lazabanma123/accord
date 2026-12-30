@@ -27,10 +27,11 @@ private def mapping : Op → String × Bool
   | .drop => ("drop",false)
   | .function .. => ("function",false)
   | .apply .. => ("apply",false)
-  | .invoke _ args .. => ("invoke",args.any (·.1.heap))
+  | .invoke _ args target fields _ =>
+    ("invoke",args.any (·.1.heap) || target.isSome || (fields.getD []).any (·.2.resource))
   | .ret => ("ret",false)
-  | .seal .. => ("seal",false)
-  | .openCell .. => ("openCell",false)
+  | .seal _ fields => ("seal",fields.any (·.2.resource))
+  | .openCell _ fields _ => ("openCell",fields.any (·.2.resource))
   | .inactive .. => ("inactive",false)
   | .gather .. => ("gather",false)
   | .host .. => ("host",false)
@@ -38,6 +39,7 @@ private def mapping : Op → String × Bool
   | .launch .. => ("launch",false)
   | .available => ("available",false)
   | .storage .. => ("storage",false)
+  | .elements (.append _ _ ty) _ | .elements (.take _ _ ty _) _ => ("elements",ty.resource)
   | .elements .. => ("elements",false)
 
 private def collectOps (seen : List String) (ops : List Op) :=

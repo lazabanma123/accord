@@ -168,7 +168,7 @@ private def predicate (site : Token) (allowed : Predicates) (ops : List Op) : Ch
       let b :: a :: rest := stack | throw "LIR: 比较缺少值"
       let some test := compare? cmp a b | throw (t.error "LIR: 谓词只支持标量比较")
       stack := .test test :: rest
-    | .invoke t args none none =>
+    | .invoke t args none none _ =>
       let some p := allowed.lookup t.text | throw (t.error "LIR: 需要已验证的 total fn")
       unless args.all (·.1 == .value) do throw (t.error "LIR: 谓词只接收值")
       let q ← p.instantiate (stack.take args.length).reverse

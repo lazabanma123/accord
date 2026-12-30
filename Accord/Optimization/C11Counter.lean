@@ -27,10 +27,10 @@ private def condition : List Op → Option Fact
 -- 都可能绕开普通 set。即使位于分支或嵌套循环中也必须检查。
 private def preserves (i : Nat) : Op → Bool
   | .set x => i != x
-  | .invoke _ args _ out =>
+  | .invoke _ args _ out _ =>
     !args.contains (.update,i) && out.all (fun fs => fs.all (fun field => field.1 != i))
-  | .openCell _ fs | .gather fs => fs.all fun field => field.1 != i
-  | .elements (.get _ x _) _ | .elements (.take _ x _) _ => x != i
+  | .openCell _ fs _ | .gather fs => fs.all fun field => field.1 != i
+  | .elements (.get _ x _) _ | .elements (.take _ x _ _) _ => x != i
   | .elements .. | .get .. | .host .. | .acquire .. | .push .. | .binary .. | .text .. | .floating ..
   | .convert .. | .function .. | .worker .. | .launch .. | .inactive .. | .apply ..
   | .seal .. | .port .. | .pack .. | .field .. | .drop | .available | .storage ..

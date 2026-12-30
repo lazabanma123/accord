@@ -103,16 +103,16 @@ private def block (specs : Specs) (start : State) (ops : List Op) : Check State 
     | .ret =>
       let (x,r) ← s.pop
       s := {r with result := some x}
-    | .invoke t args target fields => s ← call specs s t args target fields
+    | .invoke t args target fields _ => s ← call specs s t args target fields
     | .drop | .mem (.create ..) _ | .mem (.write ..) _ | .fresh .. | .acquire .. =>
       s := (← s.pop).2
     | .mem (.read _) _ | .available | .worker .. => s := s.unknown
     | .function _ n => s := s.unknown n
-    | .elements (.get _ id _) _ | .elements (.take _ id _) _ =>
+    | .elements (.get _ id _) _ | .elements (.take _ id _ _) _ =>
       let (v,r) := s.fresh
       s := {r with vars := r.vars.insert id v}
     | .elements .. | .seal .. => pure ()
-    | .openCell _ fields =>
+    | .openCell _ fields _ =>
       for (id,ty) in fields do
         if !ty.resource then
           let (v,r) := s.fresh

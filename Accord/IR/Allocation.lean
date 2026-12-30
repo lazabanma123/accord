@@ -84,13 +84,13 @@ private def step (ctx : Context) (s : State) (op : Op) : Check State := do
     f := f.remove x
     if !ctx.strict then f := {f with edges := f.edges.filter (·.2 != x)}
   | .inactive ids => for x in ids do f := f.remove x
-  | .invoke t args dst fields => f ← invoke ctx f t args dst fields
+  | .invoke t args dst fields _ => f ← invoke ctx f t args dst fields
   | .gather fields => return {s with outputs := fields.map Prod.fst}
   | .elements (.append root x ty) _ =>
     if ty.resource then
       removable ctx f x "移入缓冲区"
       f := (f.inheritFrom f x root).remove x
-  | .elements (.take root x ty) _ =>
+  | .elements (.take root x ty _) _ =>
     if ty.resource then f := f.inheritFrom f root x
   | .elements (.relocate src dst) _ => f := f.inheritFrom f src dst
   | .seal root fields =>
@@ -98,7 +98,7 @@ private def step (ctx : Context) (s : State) (op : Op) : Check State := do
       if ty.resource then
         removable ctx f x "打包字段"
         f := (f.inheritFrom f x root).remove x
-  | .openCell root fields =>
+  | .openCell root fields _ =>
     for (x,ty) in fields do
       if ty.resource then f := f.inheritFrom f root x
   | _ => pure ()
@@ -178,7 +178,7 @@ private def scan (ctx : Context) (s : State) (head : Option State) : Code → Ch
 -- 写回参数可以推进游标。若函数可能换掉整个对象，调用者须先收回旧子块。
 private def preserves (ctx : Context) (id : Nat) : Bool :=
   ctx.proc.code.allOps fun op => match op with
-    | .mem (.move x _) _ | .mem (.free x) _ | .openCell x _ => x != id
+    | .mem (.move x _) _ | .mem (.free x) _ | .openCell x _ _ => x != id
     | .seal _ fields => !fields.any (·.1 == id)
     | .invoke t args .. =>
       let replaced := ((ctx.summaries.lookup t.text).getD {}).replaced

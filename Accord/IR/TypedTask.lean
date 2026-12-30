@@ -86,10 +86,8 @@ def start (f g : Func) (ms workerModes : List Passing) : Check Procedure := do
     if a == .shared && first.isNone then first := some i
     args := args.push (a,if a.heap then i else 0)
   let dst := if g.result.resource then some (out+1) else none
-  ops := ops.push (.invoke g.name args.toList dst (g.outputs.map fun _ => ids))
+  ops := ops.push (.invoke g.name args.toList dst (g.outputs.map fun _ => ids) (ResultPorts.owners ids))
   if dst.isNone && g.outputs.isNone then ops := ops.push (.set (out+1))
-  for (id,ty) in ids do
-    if ty.resource then ops := ops ++ #[.port (.create id id 0),.port (.free id)]
   ops := ops ++ #[.push 0,.acquire out out f.name.text,.seal out ids,.launch out first,
                    .push 0,.ret,.port (.free out)]
   for a in ms, i in [1:out] do
@@ -100,9 +98,7 @@ def start (f g : Func) (ms workerModes : List Passing) : Check Procedure := do
 def takeResult (f : Func) : Procedure := Id.run do
   let ids := fields f 2
   let mut ops := #[host f [.taken] true,Op.port (.create 0 0 0),.port (.create 1 1 0)]
-  for (id,ty) in ids do
-    if ty.resource then ops := ops.push (.port (.create id id 0))
-  ops := ops ++ #[.openCell 1 ids,.mem (.free 1) f.name.text]
+  ops := ops ++ #[.openCell 1 ids (ResultPorts.owners ids),.mem (.free 1) f.name.text]
   if f.outputs.isSome then ops := ops.push (.gather ids)
   let dst := if f.result.resource then some 2 else none
   ops := ops.push (if dst.isSome || f.outputs.isSome then .push 0 else .get 2)

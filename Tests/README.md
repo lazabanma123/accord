@@ -42,7 +42,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 修改目录前缀后的增量检查与恢复 | `lake env lean --run Tests/Checks/CheckIncremental.lean` |
 | `parent!` 来源、自动归还、提前返回与跨模块调用 | `lake env lean --run Tests/Checks/CheckParentRelease.lean` |
 | 计数池、弱句柄、释放轨迹与私有字段 | `lake env lean --run Tests/Checks/CheckCounted.lean` |
-| 最终过程与资源投影 | `lake env lean --run Tests/Checks/CheckProjection.lean` |
+| 最终过程与资源投影 | `lake env lean --run Tests/Checks/CheckProjection.lean` 核对指令映射。[解释器回归](Interpreter.lean)另检查 `Vec(Owned(i32))` 的实际交接、缺失和多余的槽号、跨两层重复转借 |
 | 解释结果、Clang 输出与资源清理 | `lake env lean --run Tests/Checks/CheckC11.lean` |
 | 外部调用和适配器记录 | `lake env lean --run Tests/Checks/CheckHost.lean` |
 | 循环计数器的溢出检查 | `lake env lean --run Tests/Checks/CheckCounter.lean` |

@@ -41,7 +41,7 @@ private def uniform (mode : Passing) (l : CellLayout) : Code → Bool
 
 -- 端口形状和操作都要匹配。名字只用于和 C 发射器相同的查找。
 def call? (ps : Array Procedure) : Op → Option Key
-  | .invoke t ((mode, owner) :: args) none outputs => do
+  | .invoke t ((mode, owner) :: args) none outputs _ => do
     guard ((mode == .shared || mode == .owned) && outputs.all values)
     guard (args.all fun a => a.1 == .value || a.1 == .update)
     let p ← ps.find? (·.name == t.text)

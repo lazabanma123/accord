@@ -542,7 +542,7 @@ private def elements (p : Procedure) (op : ElementOp) (l : CellLayout) : Emit Un
   unless l.elements matches .slots do
     match op with
     | .append x y _ => return ← denseStore l s!"ac_dense_push(r{x}, {layout})" y
-    | .take x y _ => return ← denseLoad p y l s!"ac_dense_take(r{x}, {layout})"
+    | .take x y _ _ => return ← denseLoad p y l s!"ac_dense_take(r{x}, {layout})"
     | .get x y i =>
       return ← denseLoad p y l (atIndex x i)
     | .set x i y =>
@@ -550,7 +550,7 @@ private def elements (p : Procedure) (op : ElementOp) (l : CellLayout) : Emit Un
     | .relocate .. | .swapLast .. => pure ()
   match op with
   | .append x y ty => line s!"ac_append(r{x}, {slot y ty}, {layout});"
-  | .take x y ty =>
+  | .take x y ty _ =>
     let name ← freshName
     line s!"ac_slot {name} = ac_take(r{x}, {layout});"
     store p y ty.resource (name ++ (if ty.resource then ".r" else ".v"))
@@ -636,7 +636,7 @@ private def ops (ps : Array Procedure) (p : Procedure) (xs : List Op) (exiting :
       let i ← resolve ps name
       push (.fnRef i ps[i]!.arity (← takeArgs count))
     | .apply t n => applyFn ps t n
-    | .invoke t args dst outputs => invoke ps p t args dst outputs
+    | .invoke t args dst outputs _ => invoke ps p t args dst outputs
     | .ret =>
       let x ← value
       if p.output.isNone && !bundle p then line s!"answer = {x};"
@@ -720,7 +720,7 @@ private def ops (ps : Array Procedure) (p : Procedure) (xs : List Op) (exiting :
       let items := String.intercalate ", " (fields.map (fun (id,ty) => slot id ty))
       let data := if fields.isEmpty then "NULL" else "(ac_slot[]){" ++ items ++ "}"
       line s!"ac_seal(r{root}, {data}, {fields.length});"
-    | .openCell root fields =>
+    | .openCell root fields _ =>
       requireGeneral
       let name ← scratch fields.length
       line s!"ac_open(r{root}, {name}, {fields.length});"
@@ -867,7 +867,7 @@ private def signature (p : Procedure) (idx : Nat) (general : Bool) (variant : Ac
 private def startTask (ps : Array Procedure) (idx : Nat) (p : Procedure) (xs : List Op) :
     Emit Unit := do
   requireGeneral
-  let [.invoke t args dst outputs] := xs.filter (· matches .invoke ..)
+  let [.invoke t args dst outputs _] := xs.filter (· matches .invoke ..)
     | fail "TASK: 缺少唯一的工作函数"
   let [.seal root fields] := xs.filter (· matches .seal ..)
     | fail "TASK: 缺少唯一的结果布局"
@@ -925,7 +925,7 @@ private def procedure (ps : Array Procedure) (idx : Nat) (p : Procedure) : Emit 
         fail "TASK: 未绑定静态任务入口"
       if s.model == "#typedStart" then return ← startTask ps idx p xs
       unless p.name.startsWith "#task.result:" && p.modes == [.taken] && s.sync &&
-          xs.any (· matches .openCell 1 _) do fail "TASK: 结果端口错误"
+          xs.any (· matches .openCell 1 _ _) do fail "TASK: 结果端口错误"
       -- 等待后由原来的 openCell、free 与返回计划移出结果。
       line "ac_drop(ac_task_wait(r1));"
       plan := .seq (.block xs) tail
@@ -1049,7 +1049,7 @@ private def entry (id : Nat) (general process io : Bool) :=
 -- function/apply 可能在生成时静态消去，真正构造或应用闭包时由 asValue/applyFn 拒绝。
 private def freestandingOp (byteOps : List (String × ByteView.Action)) : Op → Bool
   | .push .. | .get .. | .set .. | .binary .. | .convert .. | .field ..
-  | .function .. | .apply .. | .invoke _ _ none none | .port .. | .drop | .ret => true
+  | .function .. | .apply .. | .invoke _ _ none none _ | .port .. | .drop | .ret => true
   | .host spec none => (byteOps.lookup spec.symbol).any (fun op => !(op matches .visit ..))
   | _ => false
 

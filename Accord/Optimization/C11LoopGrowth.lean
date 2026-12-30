@@ -79,11 +79,11 @@ def certify (ps : Array Procedure) (test : List Op) (body : Code) : Option Plan 
   let s ← LoopBound.refine? ps cond inner
   guard (start == s.index && ![s.index, s.limit, s.length].contains pass)
   let [ [.get _, .get _, .invoke get [(.shared, _), (.value, _), (.value, _)] none
-          (some [(tag,_), (payload,_), (empty,_)])],
+          (some [(tag,_), (payload,_), (empty,_)]) _],
         [.push 0, .set tmp], [.get flag, .push 0, .binary _ .eq _],
         [.get value, .push delta, .binary _ .add r, .set next],
         [.get _, .get arg, .invoke set [(.owned, _), (.update, _), (.value, _), (.value, _)]
-          none none, .push 0, .binary _ .eq _],
+          none none _, .push 0, .binary _ .eq _],
         [.get _, .push 1, .binary _ .add _, .set _] ] ← continuing inner | none
   -- refine? 已固定长度、上下界、读写下标与回边。还须保护外层计数和返回载荷。
   guard (![tag, payload, empty, tmp, next].contains pass &&

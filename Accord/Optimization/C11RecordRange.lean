@@ -129,12 +129,12 @@ private def run (u : Update) (pair : Option Pair) (extra : Option Envelope := no
 private def update (ps : Array Procedure) (k : LoopView.Key) (s : LoopBound.Scan)
     (pass : Nat) (inner : Code) : Option Update := do
   let [.get _, .get _, .invoke get [(.shared,_),(.value,_),(.value,_)] none
-      (some [(tag,_),(payload,_),(empty,_)])] :: [.push 0,.set tmp] ::
+      (some [(tag,_),(payload,_),(empty,_)]) _] :: [.push 0,.set tmp] ::
       [.get flag,.push 0,.binary _ .eq _] :: xs ← LoopGrowth.continuing inner | none
   let [.get _,.push 1,.binary _ .add _,.set _] :: rev := xs.reverse | none
   let body := rev.reverse
   let before := body.takeWhile fun block => !(block.any (· matches .invoke ..))
-  let [.get _,.get arg,.invoke set [(.owned,_),(.update,_),(.value,_),(.value,_)] none none,
+  let [.get _,.get arg,.invoke set [(.owned,_),(.update,_),(.value,_),(.value,_)] none none _,
        .push 0,.binary _ .eq _] :: afterSet := body.drop before.length | none
   let protectedIds := [pass,s.index,s.limit,s.length,tag,empty,tmp]
   guard (tag == flag && !protectedIds.contains payload && ![tag,empty,tmp].contains pass)

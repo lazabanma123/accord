@@ -43,7 +43,7 @@ private def invoke (ps : Array Procedure) (s : Frame) (t : Token) (args : List (
 
 def step (ctx : Scan) (s : Frame) (op : Op) : Check Frame := do
   match op with
-  | .invoke t args dst fields => invoke ctx.procs s t args dst fields
+  | .invoke t args dst fields _ => invoke ctx.procs s t args dst fields
   | .elements (.append _ x ty) _ =>
     if ty.resource then writable s x "移入缓冲区"
     return s
@@ -51,7 +51,7 @@ def step (ctx : Scan) (s : Frame) (op : Op) : Check Frame := do
     for (x,ty) in fields do
       if ty.resource then writable s x "移入 Owned"
     return s
-  | .openCell x _ => writable s x "解构 Owned"; return s
+  | .openCell x _ _ => writable s x "解构 Owned"; return s
   | .gather fields => return {s with outputs := fields.map Prod.fst}
   | .inactive ids => return {s with links := s.links.filter (!ids.contains ·.1)}
   | .mem (.move x y) label =>

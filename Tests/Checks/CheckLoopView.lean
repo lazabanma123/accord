@@ -50,7 +50,7 @@ private def eligible (callee : Code) (tail : Code := .block []) : Bool :=
   let p : Procedure := {
     name := "f", modes := [.shared], arity := 1, widths := [1]
     output := none, code := callee, warnings := #[] }
-  let call := Op.invoke {text := "f", line := 1, col := 1} [(.shared, 2)] none none
+  let call := Op.invoke {text := "f", line := 1, col := 1} [(.shared, 2)] none none []
   (C11.LoopView.certify #[p] [.push 1] (.seq (.block [call]) tail)).isSome
 
 #guard eligible (block 4)

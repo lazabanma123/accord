@@ -79,8 +79,8 @@ private def respects (params : List Passing) (readonly : List Nat) (op : Op) : B
   | .mem (.write x _) _ | .mem (.free x) _ | .mem (.move x _) _ | .set x => writable x
   | .elements (.append _ x ty) _ => !ty.resource || writable x
   | .seal _ fields => fields.all fun (x,ty) => !ty.resource || writable x
-  | .openCell id _ => writable id
-  | .invoke _ args _ _ => args.all fun (mode,x) => !mode.exclusive || writable x
+  | .openCell id _ _ => writable id
+  | .invoke _ args .. => args.all fun (mode,x) => !mode.exclusive || writable x
   | _ => true
 
 -- 只有真正的释放执行清理。port 归还给调用者时仍由外层负责。
@@ -122,7 +122,7 @@ private def releaseCode (c : Context) (frees : List Owner.Instr) :
         args := args.push (.value,0)
     unless c.modes.lookup method.text == some (args.toList.map Prod.fst) do
       throw (method.error "RELEASE: 清理方法必须接管全部资源字段")
-    let call := inputs.push (.invoke method args.toList none none)
+    let call := inputs.push (.invoke method args.toList none none [])
     let active := call.push .drop
     if tags.isEmpty then
       ops := ops ++ active
@@ -382,8 +382,8 @@ private def invoke (c : Context) (t : Token) (f : Func) (ops : List Op)
   unless fields.map (·.map Prod.snd) == f.outputs do
     throw (t.error "TYPE: 复合返回值须整体绑定")
   let mut ctx := c
-  -- 输入的投影取自 invoke 本身。返回槽号在分配目标时确定。
-  let mut summary : Array Op := #[]
+  -- invoke 统一投影输入与返回。槽号只按资源列顺序保存，不重复记录目标名。
+  let mut slots : Array Nat := #[]
   for (mode,id) in args do
     match mode with
     | .taken =>
@@ -396,9 +396,10 @@ private def invoke (c : Context) (t : Token) (f : Func) (ops : List Op)
   if f.result.resource then
     let name := {t with text := s!"#ret{ctx.nextId}"}
     let (bound,id) ← ctx.bind name f.result
-    let ev := Event.alloc id ctx.freeSlot 0 .value 0
+    let slot := ctx.freeSlot
+    let ev := Event.alloc id slot 0 .value 0
     ctx ← bound.advance t ev
-    summary := summary.push (.port ev.instr)
+    slots := slots.push slot
     target := some id
     token := some name
   let mut dests := #[]
@@ -406,12 +407,13 @@ private def invoke (c : Context) (t : Token) (f : Func) (ops : List Op)
     let (next,id) ← ctx.bind x ty
     ctx := next
     if ty.resource then
-      let ev := Event.alloc id ctx.freeSlot 0 .value 0
+      let slot := ctx.freeSlot
+      let ev := Event.alloc id slot 0 .value 0
       ctx ← ctx.advance t ev
-      summary := summary.push (.port ev.instr)
+      slots := slots.push slot
     dests := dests.push (id,ty)
   let outputs := fields.map fun _ => dests.toList
-  return (ctx,ops ++ [.invoke t args target outputs] ++ summary.toList,token)
+  return (ctx,ops ++ [.invoke t args target outputs slots.toList],token)
 
 private def projectField (fs : Module) (key : Token) (ty : Ty) (code : List Op) :
     Check (Ty × List Op) := do
@@ -860,23 +862,20 @@ structure Block where
 
 instance : Inhabited Block := ⟨⟨.block [],true,#[],1,.start,{}⟩⟩
 
--- 外层 E 只记录根。子字段通过与函数参数相同的端口移出，不能在此释放。
+-- 先创建根，再由 seal 移交子字段。分配失败前，子字段仍由原帧负责。
 private def sealCell (fs : Module) (base : Context) (dst : Token) (storage : Option Token)
     (ty : Ty) (fields : List (Token × Ty)) : Check (Context × List Op) := do
   let (size,alignment) ← Expand.ownedLayout fs dst ty
   if size == 0 then throw (dst.error "LAYOUT: 空载荷")
   let mut c := base
   let mut ids := #[]
-  let mut ports := #[]
   for (x,a) in fields do
     let b ← c.lookup x
     requireTy x a b.ty
     ids := ids.push (b.id,a)
     if a.resource then
-      let some (st,[.free id]) := c.state.unwind [b.id]
-        | throw (x.error "RESOURCE: 字段不能移入 Owned")
-      c := {c with state := st, moved := (id,dst) :: c.moved}
-      ports := ports.push (Op.port (.free id))
+      -- 先让已移交的名字可重新绑定，实际槽保留到 seal。
+      c := {c with moved := (b.id,dst) :: c.moved}
   let (bound,id) ← c.bind dst (.cell ty)
   let (out,ops) ← match storage with
     | none => do
@@ -890,7 +889,13 @@ private def sealCell (fs : Module) (base : Context) (dst : Token) (storage : Opt
       pure ({out with moved := (b.id,dst) :: out.moved},
         [Op.mem (.read b.id) b.label,.push 0,.storage (.initialize b.id size alignment),
           .mem (.write b.id 0) b.label,.mem (.move b.id id) s!"{b.label} -> {dst.text}"])
-  return (out,ports.toList ++ ops ++ [.seal id ids.toList])
+  let mut state := out.state
+  for (x,_) in fields, (field,a) in ids do
+    if a.resource then
+      let some (st,[.free _]) := state.unwind [field]
+        | throw (x.error "RESOURCE: 字段不能移入 Owned")
+      state := st
+  return ({out with state},ops ++ [.seal id ids.toList])
 
 -- 解构先交回全部字段，再清理已经搬空的外壳。
 private def openCell (fs : Module) (base : Context) (src : Token) (ty : Ty)
@@ -900,19 +905,19 @@ private def openCell (fs : Module) (base : Context) (src : Token) (ty : Ty)
   discard (Expand.ownedLayout fs src ty)
   let mut c := base
   let mut ids := #[]
-  let mut ports := #[]
+  let mut slots : Array Nat := #[]
   for (k,a) in fields do
     let (bound,id) ← c.bind k a
     c := bound
     ids := ids.push (id,a)
     if a.resource then
-      let ev := Event.alloc id c.freeSlot 0 .value 0
-      c ← c.advance k ev
-      ports := ports.push (Op.port ev.instr)
+      let slot := c.freeSlot
+      c ← c.advance k (.alloc id slot 0 .value 0)
+      slots := slots.push slot
   let some (st,[.free id]) := c.state.unwind [parent.id]
     | throw (src.error "RESOURCE: 无法解构 Owned")
   let out := {c with state := st, moved := (id,src) :: c.moved}
-  return (out,ports.toList ++ [.openCell id ids.toList,.mem (.free id) parent.label])
+  return (out,[.openCell id ids.toList slots.toList,.mem (.free id) parent.label])
 
 -- 编译期已经选定元素类型。插入/取出资源沿用 seal/open 的端口契约。
 def elementLayout (fs : Module) (t : Token) (a : Ty) : Check CellLayout := do
@@ -960,7 +965,7 @@ private def elementWrite (fs : Module) (c : Context) (k x y : Token) :
   if !a.ty.resource then return (c,ops)
   let some (st,[.free id]) := c.state.unwind [a.id]
     | throw (y.error "RESOURCE: 无法移入缓冲区")
-  return ({c with state := st, moved := (id,y) :: c.moved},.port (.free id) :: ops)
+  return ({c with state := st, moved := (id,y) :: c.moved},ops)
 
 private def elementRead (fs : Module) (c : Context) (t : Token) (ann : Option Ty)
     (args : Array Expr) : Check (Context × List Op) := do
@@ -976,10 +981,10 @@ private def elementRead (fs : Module) (c : Context) (t : Token) (ann : Option Ty
     let index ← c.lookup i
     requireTy i (.integer .usize) index.ty
     return (bound,[read,.elements (.get b.id id index.id) w,.drop])
-  let ops := [read,Op.elements (.take b.id id ty) w,.mem (.write b.id 0) b.label]
+  let slot := if ty.resource then bound.freeSlot else 0
+  let ops := [read,Op.elements (.take b.id id ty slot) w,.mem (.write b.id 0) b.label]
   if !ty.resource then return (bound,ops)
-  let ev := Event.alloc id bound.freeSlot 0 .value 0
-  return (← bound.advance t ev,.port ev.instr :: ops)
+  return (← bound.advance t (.alloc id slot 0 .value 0),ops)
 
 -- 只记录本地分配需求。接收资源本身不要求新增分配能力。
 partial def usesHeap (stmts : Array Stmt) : Bool := stmts.any fun
@@ -1404,10 +1409,14 @@ private def lowerClause (fs : Module) (modes : Modes) (f : Func) (cl : Clause)
 structure CheckedProcedures where
   items : Array Procedure
   projected : ∀ p ∈ items, p.code.project.check = true
+  handoffs : ∀ p ∈ items, p.code.allOps Op.hintsFit = true
 
 def checkProcedures (ps : Array Procedure) : Check CheckedProcedures := do
   if h : ps.all (fun p => p.code.project.check) then
-    return ⟨ps,Array.all_eq_true_iff_forall_mem.mp h⟩
+    if ports : ps.all (fun p => p.code.allOps Op.hintsFit) then
+      return ⟨ps,Array.all_eq_true_iff_forall_mem.mp h,Array.all_eq_true_iff_forall_mem.mp ports⟩
+    let name := (ps.find? (fun p => !p.code.allOps Op.hintsFit)).map (·.name) |>.getD "?"
+    throw s!"E: {name} 的交接槽号与资源列不匹配"
   let name := (ps.find? (fun p => !p.code.project.check)).map (·.name) |>.getD "?"
   throw s!"E: {name} 的最终资源投影未通过检查"
 

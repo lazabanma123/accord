@@ -30,12 +30,12 @@ private def accessor (p : Procedure) (write : Bool) : Bool :=
 
 -- value 的编号是占位符。用紧邻调用的两条入栈指令恢复来源。
 private def source (ps : Array Procedure) (index : Nat) : List Op → Option Nat
-  | [.get len, .get i, .invoke t [(.shared, _), (.value, _), (.value, _)] none _] => do
+  | [.get len, .get i, .invoke t [(.shared, _), (.value, _), (.value, _)] none _ _] => do
     guard (i == index)
     let p ← ps.find? (·.name == t.text)
     guard (accessor p false)
     return len
-  | [.get i, .get _, .invoke t [(.owned, _), (.update, len), (.value, _), (.value, _)] none _] => do
+  | [.get i, .get _, .invoke t [(.owned, _), (.update, len), (.value, _), (.value, _)] none _ _] => do
     guard (i == index)
     let p ← ps.find? (·.name == t.text)
     guard (accessor p true)
@@ -52,7 +52,7 @@ private def blockOK (ps : Array Procedure) (s : Scan) (xs : List Op) : Bool := I
   for op in xs do
     match op with
     | .set x => if s.protects x then return false
-    | .invoke _ _ _ outputs =>
+    | .invoke _ _ _ outputs _ =>
       if outputs.any (·.any fun f => s.protects f.1) then return false
       if source ps s.index (prev.reverse ++ [op]) != some s.length then return false
     | .gather fs => if fs.any (fun f => s.protects f.1) then return false

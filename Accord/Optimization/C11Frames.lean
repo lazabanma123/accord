@@ -11,18 +11,18 @@ private def visitOp {m : Type → Type} [Monad m] (v : Nat → m Nat) (op : Op) 
   match op with
   | .get id => return .get (← v id)
   | .set id => return .set (← v id)
-  | .invoke t args dst outs =>
+  | .invoke t args dst outs slots =>
     let args ← args.mapM fun (mode,id) => do
       if mode == .update then return (mode, ← v id)
       return (mode,id)
-    return .invoke t args dst (← outs.mapM fields)
+    return .invoke t args dst (← outs.mapM fields) slots
   | .gather xs => return .gather (← fields xs)
   | .seal r xs => return .seal r (← fields xs)
-  | .openCell r xs => return .openCell r (← fields xs)
+  | .openCell r xs slots => return .openCell r (← fields xs) slots
   | .elements e l =>
     let e ← match e with
       | .append x y ty => pure (ElementOp.append x (← field y ty) ty)
-      | .take x y ty => pure (ElementOp.take x (← field y ty) ty)
+      | .take x y ty slot => pure (ElementOp.take x (← field y ty) ty slot)
       | .get x y i => pure (ElementOp.get x (← v y) (← v i))
       | .set x i y => pure (ElementOp.set x (← v i) (← v y))
       | .swapLast x i => pure (ElementOp.swapLast x (← v i))

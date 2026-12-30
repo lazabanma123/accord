@@ -564,7 +564,15 @@ private def discarded : List Accord.Op := [.fresh 1 1 "old",.mem (.free 1) "old"
 #guard acceptsOps discarded
 #guard !acceptsOps (discarded ++ [.duplicate 1 2 1 "old" "new",.mem (.free 2) "new"])
 #guard ([Passing.shared,.owned,.taken]).all fun mode =>
-  !acceptsOps (discarded ++ [.invoke {text := "f",line := 1,col := 1} [(mode,1)] none none])
+  !acceptsOps (discarded ++ [.invoke {text := "f",line := 1,col := 1} [(mode,1)] none none []])
+
+-- 如果只做 zip，就可能丢掉尾部的资源列，错误地通过空投影。
+private def receive (slots : List Nat) : Accord.Op :=
+  .invoke {text := "f",line := 1,col := 1} [] none (some [(1,.bool),(2,.ownedI32)]) slots
+#guard acceptsOps [receive [1],.mem (.free 2) "result"]
+#guard !acceptsOps [receive []]
+#guard !acceptsOps [receive [1,2],.mem (.free 2) "result"]
+#guard !acceptsOps [.fresh 1 1 "root",.openCell 1 [(2,.ownedI32)] [],.mem (.free 1) "root"]
 
 -- 循环首轮与回边不重复收取循环节点本身的预算。
 private def countdown : Code :=
@@ -589,16 +597,28 @@ example : (Control.exit .again : Code).project ≠ (Control.exit .stop : Code).p
 -- 不把标签、值栈或分支条件当作 E 的输出，也不把这个判据用于复用整份程序。
 deriving instance BEq for Owner.Instr
 
+private def columns (fields : List (Nat × Ty)) := (fields.filter (·.2.resource)).map Prod.fst
+
+private def arrivals (ids slots : List Nat) (tail : List Owner.Instr) :=
+  (ids.zip slots).foldr (fun (id,slot) acc => .create id slot 0 :: acc) tail
+
 def raw (ops : List Accord.Op) : List Owner.Instr :=
   ops.foldr (fun op acc => match op with
     | .mem i _ | .port i => i :: acc
     | .acquire x slot _ | .vacant x slot | .fresh x slot _ => .create x slot 0 :: acc
     | .duplicate src x slot .. => .read src :: .create x slot 0 :: acc
-    | .invoke _ args .. => args.foldr (fun (mode,x) tail => match mode with
+    | .seal _ fields => fields.foldr (fun (id,ty) tail =>
+        if ty.resource then .free id :: tail else tail) acc
+    | .openCell _ fields slots => arrivals (columns fields) slots acc
+    | .elements (.append _ id ty) _ => if ty.resource then .free id :: acc else acc
+    | .elements (.take _ id ty slot) _ => if ty.resource then .create id slot 0 :: acc else acc
+    | .invoke _ args target outputs slots =>
+      let ids := target.toList ++ columns (outputs.getD [])
+      args.foldr (fun (mode,x) tail => match mode with
       | .shared => .read x :: tail
       | .owned => .write x 0 :: tail
       | .taken => .free x :: tail
-      | _ => tail) acc
+      | _ => tail) (arrivals ids slots acc)
     | _ => acc) []
 
 def agrees : Code → Projection → Bool
@@ -996,7 +1016,7 @@ def reread : Check Frame := do
 #guard reread.toOption.any fun out => out.released.contains 1 && out.heap.data 1 == some 11
 
 -- 移入 Owned 再取出，同样会腾空并复用槽 1。
-#guard (executeCode #[] 1 (.block [.seal 2 [(1,.ownedI32)],.openCell 2 [(1,.ownedI32)]])
+#guard (executeCode #[] 1 (.block [.seal 2 [(1,.ownedI32)],.openCell 2 [(1,.ownedI32)] [1]])
     (pairFrame parent 1 3)).toOption.any fun b =>
   b.env 1 == some 1 && b.heap.data 1 == some 11 && b.released.contains 1 &&
     !b.released.contains 3 && fails (leave parent {b with
@@ -2820,6 +2840,16 @@ def small := include_str "../examples/vec.ac"
 def owned := include_str "../examples/vec-owned.ac"
 def escapes := include_str "../examples/invalid/vec-arena-escape.ac"
 def moved := include_str "../examples/invalid/vec-moved.ac"
+
+-- 用真实特化后的操作数核对交接，防止移动端口后只保留整块读写。
+#guard (checkSource owned).toOption.any fun ps =>
+  ps.all (fun p => Architecture.agrees p.code p.code.project) &&
+  ps.any (fun p => !p.code.allOps fun op => match op with
+    | .elements (.append _ id ty) _ => !ty.resource || op.effects != [.free id]
+    | _ => true) &&
+  ps.any (fun p => !p.code.allOps fun op => match op with
+    | .elements (.take _ id ty slot) _ => !ty.resource || op.effects != [.create id slot 0]
+    | _ => true)
 
 -- 配额只计活槽。新旧两块必须能短暂共存。
 #guard runs small 0 (-1) 0

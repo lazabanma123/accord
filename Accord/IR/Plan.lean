@@ -74,10 +74,10 @@ structure CellLayout where
   elements : ElementRepr := .slots
   deriving Inhabited
 
--- 只记录元素交接。整块的读写和叶资源的移交端口仍走 E。
+-- 元素交接由本指令投影，整块读写单独检查。取出普通值时 slot 为 0。
 inductive ElementOp where
   | append (block item : Nat) (ty : Ty)
-  | take (block item : Nat) (ty : Ty)
+  | take (block item : Nat) (ty : Ty) (slot : Nat)
   | get (block item index : Nat)
   | set (block index item : Nat)
   | swapLast (block index : Nat)
@@ -140,9 +140,9 @@ inductive Op where
   | inactive (ids : List Nat)
   | apply (t : Token) (arity : Nat)
   | invoke (t : Token) (args : List (Passing × Nat)) (target : Option Nat)
-      (outputs : Option (List (Nat × Ty)))
+      (outputs : Option (List (Nat × Ty))) (slots : List Nat)
   | seal (root : Nat) (fields : List (Nat × Ty))
-  | openCell (root : Nat) (fields : List (Nat × Ty))
+  | openCell (root : Nat) (fields : List (Nat × Ty)) (slots : List Nat)
   | gather (fields : List (Nat × Ty))
   | port (i : Owner.Instr)
   | pack (count : Nat)
@@ -167,14 +167,38 @@ def Passing.effect : Passing × Nat → Option Owner.Instr
   | (.taken, x) => some (.free x)
   | (.value, _) | (.update, _) => none
 
+-- 接收名来自实际结果列，槽号仅给 E 提示。提示不参与值执行。
+def ResultPorts.owners (fields : List (Nat × Ty)) : List Nat :=
+  fields.filterMap fun (id,ty) => if ty.resource then some id else none
+
+def ResultPorts.targets (target : Option Nat) (outputs : Option (List (Nat × Ty))) : List Nat :=
+  target.toList ++ ResultPorts.owners (outputs.getD [])
+
+def ResultPorts.creates (ids slots : List Nat) : List Owner.Instr :=
+  List.zipWith (fun id slot => .create id slot 0) ids slots
+
+-- zipWith 可能截断，故最终过程必须逐条核对接收名和提示的数量。
+def Op.hintsFit : Op → Bool
+  | .invoke _ _ target outputs slots =>
+    (ResultPorts.targets target outputs).length == slots.length
+  | .openCell _ fields slots => (ResultPorts.owners fields).length == slots.length
+  | .elements (.take _ _ ty slot) _ => ty.resource == (slot != 0)
+  | _ => true
+
 -- 一个计算操作可以要求多个有序动作。复制必须先读仍存活的源，才可创建目标。
 def Op.effects : Op → List Owner.Instr
   | .mem i _ | .port i => [i]
   | .acquire x slot _ | .vacant x slot | .fresh x slot _ => [.create x slot 0]
   | .duplicate src x slot .. => [.read src, .create x slot 0]
-  | .invoke _ args .. => args.filterMap Passing.effect
+  | .invoke _ args target outputs slots =>
+    args.filterMap Passing.effect ++
+      ResultPorts.creates (ResultPorts.targets target outputs) slots
+  | .seal _ fields => (ResultPorts.owners fields).map Owner.Instr.free
+  | .openCell _ fields slots => ResultPorts.creates (ResultPorts.owners fields) slots
+  | .elements (.append _ id ty) _ => if ty.resource then [.free id] else []
+  | .elements (.take _ id ty slot) _ => if ty.resource then [.create id slot 0] else []
   | .host .. | .text .. | .push .. | .get .. | .set .. | .binary .. | .floating .. | .convert .. | .function .. |
-    .worker .. | .launch .. | .inactive .. | .apply .. | .seal .. | .openCell .. |
+    .worker .. | .launch .. | .inactive .. | .apply .. |
     .gather .. | .pack .. | .field .. | .drop | .available | .storage .. | .elements .. | .ret => []
 
 def Control.project : Code → Projection

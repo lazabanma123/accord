@@ -33,7 +33,7 @@ private def callbackStep (ps : Array Procedure) (p : Procedure) (input : Nat)
   | .apply _ 1 =>
     guard (p.modes == [.value,.value])
     return (.dynamic,tail)
-  | .invoke t args none none =>
+  | .invoke t args none none _ =>
     let expected := p.modes.zipIdx.map fun (mode,i) =>
       (mode, if mode == .value then 0 else i + 1)
     guard (args == expected)

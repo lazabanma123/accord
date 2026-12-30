@@ -453,7 +453,7 @@ private def elements (f : Frame) (op : ElementOp) (l : CellLayout) : Check Frame
     let r ← sealCell {f with trees := f.trees.erase slot} block [(item,ty)]
     let some #[part] := r.trees[slot]? | throw "BUFFER: 缺少移入的元素"
     return note {r with trees := r.trees.insert slot (xs.push part)} s!"Buffer push index={xs.size}"
-  | .take _ item ty =>
+  | .take _ item ty _ =>
     let some part := xs.back? | throw "BOUNDS: 空缓冲区"
     let rest := xs.pop
     let r ← openCell {f with trees := f.trees.insert slot #[part]} block [(item,ty)]
@@ -706,13 +706,13 @@ def executeOp (ps : Array Procedure) (depth : Nat) (call : Code → Frame → Ch
     f ← launch f h (input.filter fun id => !f.vacant.contains id)
   | .acquire x _ label => f ← memory f (.create x (freeSlot f) 0) label
   | .seal root fields => f ← sealCell f root fields
-  | .openCell root fields => f ← openCell f root fields
+  | .openCell root fields _ => f ← openCell f root fields
   | .mem i label =>
     if let .free x := i then f ← releaseChildren f x label
     f ← memory f i label
   | .port _ => pure ()
   | .gather fields => f := {f with bundle := some fields}
-  | .invoke t args target outputs =>
+  | .invoke t args target outputs _ =>
     let some p := ps.find? (·.name == t.text) | throw (t.error "函数不存在")
     unless args.map Prod.fst == p.modes && target.isSome == p.output.isSome do
       throw (t.error "RESOURCE: 调用点与函数契约不一致")
