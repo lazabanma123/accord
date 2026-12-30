@@ -109,7 +109,7 @@ theorem block (next : Route.Children ps d sub) (h : Tracked root f)
     obtain ⟨route,keep⟩ := inspect_step op ht next
     exact .clock h budget (.one ht route ok (ih (keep m ok) more))
 
-private theorem condition {c} (next : Route.Children ps d sub) (h : Tracked root f)
+theorem condition {c} (next : Route.Children ps d sub) (h : Tracked root f)
     (ran : Drive.testCond tick popCond (step ps d) ops f = .ok (c,g)) :
     Walk ps d sub root f ops g := by
   unfold Drive.testCond at ran

@@ -126,6 +126,9 @@ open Accord
 #print axioms Active.Fits.choose
 #print axioms Active.received
 #print axioms Active.transition
+#print axioms Active.Fits.stabilize
+#print axioms Active.condition
+#print axioms Active.iteration
 #print axioms Active.visit
 #print axioms Active.allowed_before
 #print axioms Active.delivered

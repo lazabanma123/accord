@@ -65,7 +65,7 @@ private theorem inserted (top : OnStack f (.literal n))
   simp
 
 theorem advance_facts (h : Fits s f) (ok : step ps d f op = .ok g)
-    (ch : Changes f g (writes op) other) : Knows g (constants s op) := by
+    (ch : Changes f g (touched op) other) : Knows g (constants s op) := by
   have rest := h.certain.keep ch
   cases op <;> try exact rest
   case set x =>

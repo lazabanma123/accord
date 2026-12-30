@@ -7,13 +7,13 @@ open Run Run.Physical Acceptance
 
 variable {table : Table} {s : State} {a f g : Frame} {op : Op}
     {ps : Array Procedure} {d : Nat} {sub : ChildProof} {name : String}
-    {limit : List Nat} {c : Code}
+    {c : Code}
 
 theorem allowed_before (next : Route.Children ps d sub) (offer : Offers table ps d sub)
     (start : Tracked a f) (site : Before ps d c f op g)
-    (fits : Starts s f c) (pass : Good table name (scan table limit s c)) :
+    (fits : Starts s f c) (pass : Good table name (scan table s c)) :
     Allowed table g op := by
-  induction site generalizing s limit with
+  induction site generalizing s with
   | clock clk _ ih => exact ih (start.clock clk) (fits.clock clk) pass
   | block eq run clk =>
     rw [eq,scan] at pass
@@ -41,16 +41,14 @@ theorem allowed_before (next : Route.Children ps d sub) (offer : Offers table ps
       rw [Bool.eq_false_iff.mpr eq] at h
       exact ih (start.test cond) (h.starts _) (separated pass).2
   | test clk _ ih =>
-    obtain ⟨test,_,_,_⟩ := loop_checks pass
-    exact ih (limit := []) (start.clock clk) ((blank fits).clock clk) (block_check test)
+    exact ih (start.clock clk) (Fits.clock fits clk) (block_check (loop_checks pass).1)
   | body cond _ ih =>
-    obtain ⟨test,cap,good,_⟩ := loop_checks pass
-    obtain ⟨valid,before⟩ := through_test next offer start cond fits test cap
-    exact ih valid (before.starts _) good
-  | again cond body back _ ih =>
-    obtain ⟨test,cap,good,bounded⟩ := loop_checks pass
-    obtain ⟨valid,before⟩ := through_test next offer start cond fits test cap
-    have seen := trace next offer valid body (before.starts _) good
-    exact ih (Walk.trace next valid body).last (jump seen back bounded) pass
+    obtain ⟨valid,before⟩ := condition next start cond fits
+    exact ih valid (before.starts _) (loop_checks pass).2
+  | again cond body _ _ ih =>
+    obtain ⟨valid,before⟩ := condition next start cond fits
+    have walk := Walk.trace next valid body
+    obtain ⟨_,_,run⟩ := body
+    exact ih walk.last (iteration walk run.path before) pass
 
 end Accord.Active

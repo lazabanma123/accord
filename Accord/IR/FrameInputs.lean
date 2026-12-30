@@ -31,6 +31,14 @@ def writes : Op → List Nat
   | .elements (.take _ x t _) _ => columns [(x,t)]
   | _ => []
 
+-- 普通结果列使新变量可用，写回参数则可能覆盖已经记录的整数。
+def updates (args : List (Passing × Nat)) :=
+  args.filterMap fun (m,x) => if m == .update then some x else none
+
+def touched : Op → List Nat
+  | op@(.invoke _ args ..) => updates args ++ writes op
+  | op => writes op
+
 def require (s : State) : Op → Bool
   | .invoke _ args target fields _ =>
     (!(fields.isSome || target.isSome || args.any (·.1.heap)) || s.heap) &&

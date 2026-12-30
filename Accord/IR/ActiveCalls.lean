@@ -9,7 +9,6 @@ structure Report where
   post : State
   calls : List Call := []
   results : List Row := []
-  closed : Bool := true
   -- 只合并实际 return 处的可能空列，不拿分支汇合后的状态判断返回值。
   exits : List Nat := []
 
@@ -20,54 +19,55 @@ def block (table : Table) : State → List Op → Report
     {r with calls := calls s op ++ r.calls}
 
 def combine (x y : Report) (post : State) : Report :=
-  ⟨post,x.calls ++ y.calls,x.results ++ y.results,x.closed && y.closed,x.exits ++ y.exits⟩
+  ⟨post,x.calls ++ y.calls,x.results ++ y.results,x.exits ++ y.exits⟩
 
 def join (x y : State) : State :=
-  {holes := (x.possible ++ y.possible).eraseDups}
+  {holes := (x.holes ++ y.holes).eraseDups, cases := (x.cases ++ y.cases).eraseDups}
 
 def targets : Op → List Nat
   | .mem (.move _ y) _ | .duplicate _ y .. => [y]
   | op => added [] op
 
-def allTargets : Code → List Nat
-  | .block ops => ops.flatMap targets
-  | .seq a b | .branch a b => allTargets a ++ allTargets b
-  | .loop test b => test.flatMap targets ++ allTargets b
+def collect (keys : Op → List Nat) : Code → List Nat
+  | .block ops => ops.flatMap keys
+  | .seq a b | .branch a b => collect keys a ++ collect keys b
+  | .loop test body => test.flatMap keys ++ collect keys body
   | .exit _ => []
 
-def bound (s : State) (test : List Op) (body : Code) :=
-  (s.possible ++ allTargets (.loop test body)).eraseDups
+-- 不枚举循环次数。写回或重新赋值的标签不能沿用，可能新增占位的列
+-- 统一进入上界。其余列保留来自同一行的条件，包括循环外的枚举标签。
+def stable (s : State) (c : Code) : State :=
+  let out := collect FrameInputs.touched c
+  {holes := (s.holes ++ collect targets c).eraseDups
+   facts := keep out s.facts
+   cases := (s.cases.map fun row => {row with facts := keep out row.facts}).eraseDups}
 
-def within (s : State) (limit : List Nat) := s.possible.all limit.contains
-
-def scan (table : Table) (limit : List Nat) (s : State) : Code → Report
+def scan (table : Table) (s : State) : Code → Report
   | .block ops => block table s ops
   | .exit .returned => { post := s, results := [s.row], exits := s.possible }
-  | .exit _ => { post := s, closed := within s limit }
+  | .exit _ => { post := s }
   | .seq a b =>
-    let x := scan table limit s a
-    let y := scan table limit x.post b
+    let x := scan table s a
+    let y := scan table x.post b
     combine x y y.post
   | .branch a b =>
-    let x := scan table limit (choose s true) a
-    let y := scan table limit (choose s false) b
+    let x := scan table (choose s true) a
+    let y := scan table (choose s false) b
     combine x y (join x.post y.post)
-  | .loop test body =>
-    let xs := bound s test body
-    let r := block table {holes := xs} test
-    let c := scan table xs {holes := xs} body
-    {post := {holes := xs}, calls := r.calls ++ c.calls, results := c.results, exits := c.exits,
-     closed := c.closed && within r.post xs && within c.post xs}
+  | loop@(.loop test body) =>
+    let round := stable s loop
+    let r := block table round test
+    let c := scan table round body
+    {post := round, calls := r.calls ++ c.calls, results := c.results, exits := c.exits}
 
 def report (table : Table) (p : Procedure) :=
-  scan table [] (table.start p.name) p.code
+  scan table (table.start p.name) p.code
 
 def validate (table : Table) (p : Procedure) : Bool :=
   let r := report table p
   let live := !(p.output.any r.exits.contains) ||
     (checked p && !(demand p).any (table.inputs p.name).contains)
-  live &&
-    r.closed && r.calls.all table.entries.contains && r.results.all (table.results p.name).contains
+  live && r.calls.all table.entries.contains && r.results.all (table.results p.name).contains
 
 def generate (ps : Array Procedure) (table : Table) : Table :=
   ps.foldl (fun acc p =>

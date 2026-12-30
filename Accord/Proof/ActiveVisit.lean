@@ -6,13 +6,13 @@ open Run Run.Physical Acceptance
 
 variable {table : Table} {s : State} {a f g : Frame} {xs : List Op}
     {ps : Array Procedure} {d : Nat} {sub : ChildProof} {name : String}
-    {limit : List Nat} {c : Code} {out : Option Exit}
+    {c : Code} {out : Option Exit}
 
 theorem visit (next : Route.Children ps d sub) (offer : Offers table ps d sub)
     (start : Tracked a f) (actual : Drive.Visit tick popCond (step ps d) c f g xs out)
-    (fits : Starts s f c) (pass : Good table name (scan table limit s c)) :
-    Arrives table name limit (scan table limit s c) g out := by
-  induction actual generalizing s limit with
+    (fits : Starts s f c) (pass : Good table name (scan table s c)) :
+    Arrives table name (scan table s c) g out := by
+  induction actual generalizing s with
   | block ok =>
     rw [scan] at pass ⊢
     exact (through_block next offer start ok fits pass.sent).2
@@ -20,7 +20,7 @@ theorem visit (next : Route.Children ps d sub) (offer : Offers table ps d sub)
     have h : Fits _ _ := fits
     cases e
     case returned => exact ⟨⟨_,pass.rows (.head _),h.exportRow⟩,h.possible⟩
-    all_goals exact h.within pass.closed
+    all_goals trivial
   | next clk left clk' _ first last =>
     rw [scan] at pass ⊢
     obtain ⟨x,y⟩ := separated pass
@@ -43,27 +43,22 @@ theorem visit (next : Route.Children ps d sub) (offer : Offers table ps d sub)
     have here : Fits _ _ := fits
     exact merged (.inr (last ((start.test cond).clock clk)
       (((here.choose cond).clock clk).starts _) (separated pass).2))
-  | done cond =>
-    obtain ⟨test,cap,_,_⟩ := loop_checks pass
-    exact (through_test next offer start cond fits test cap).2
-  | stop cond clk _ ih =>
-    obtain ⟨test,cap,good,_⟩ := loop_checks pass
-    obtain ⟨valid,before⟩ := through_test next offer start cond fits test cap
-    exact blank (ih (valid.clock clk) ((before.clock clk).starts _) good)
+  | done cond => exact (condition next start cond fits).2
+  | stop cond clk body _ =>
+    obtain ⟨valid,before⟩ := condition next start cond fits
+    exact iteration (Walk.visit next (valid.clock clk) body) body.path (before.clock clk)
   | ret cond clk _ ih =>
-    obtain ⟨test,cap,good,_⟩ := loop_checks pass
-    obtain ⟨valid,before⟩ := through_test next offer start cond fits test cap
-    exact ih (valid.clock clk) ((before.clock clk).starts _) good
-  | again cond clk body back _ first rest =>
-    obtain ⟨test,cap,good,bounded⟩ := loop_checks pass
-    obtain ⟨valid,before⟩ := through_test next offer start cond fits test cap
-    have seen := first (valid.clock clk) ((before.clock clk).starts _) good
-    exact rest (Walk.visit next (valid.clock clk) body).last (jump seen back bounded) pass
+    obtain ⟨valid,before⟩ := condition next start cond fits
+    exact ih (valid.clock clk) ((before.clock clk).starts _) (loop_checks pass).2
+  | again cond clk body _ _ _ rest =>
+    obtain ⟨valid,before⟩ := condition next start cond fits
+    have walk := Walk.visit next (valid.clock clk) body
+    exact rest walk.last (iteration walk body.path (before.clock clk)) pass
 
 theorem trace (next : Route.Children ps d sub) (offer : Offers table ps d sub)
     (start : Tracked a f) (actual : Drive.Trace tick popCond (step ps d) c f g xs out)
-    (fits : Starts s f c) (pass : Good table name (scan table limit s c)) :
-    Arrives table name limit (scan table limit s c) g out := by
+    (fits : Starts s f c) (pass : Good table name (scan table s c)) :
+    Arrives table name (scan table s c) g out := by
   obtain ⟨_,clk,body⟩ := actual
   exact visit next offer (start.clock clk) body (fits.clock clk) pass
 

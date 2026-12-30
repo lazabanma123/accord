@@ -6,9 +6,6 @@ import Accord.Proof.TypeEquality
 namespace Accord.Run.Entry
 open Physical FrameInputs
 
-def updates (args : List Input.Arg) :=
-  args.filterMap fun (m,x) => if m == .update then some x else none
-
 /-- 一列实际归还时的对应关系。标量写入自己的值，新增的空列必有空源。 -/
 structure Relays (b f g : Frame) (src : Nat) (ty : Ty) (dst : Nat) : Prop where
   value : ¬ty.resource → g.vars[dst]? = b.vars[src]?

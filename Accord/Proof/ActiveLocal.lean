@@ -55,13 +55,12 @@ theorem advance_row (h : Fits s f) (bound : Tracked root f)
   trivial
 
 theorem regular_step (h : Fits s f) (bound : Tracked root f)
-    (route : Route ps d sub f op) (ok : step ps d f op = .ok g)
-    (same : touched op = writes op) : Fits (regular s op) g := by
+    (route : Route ps d sub f op) (ok : step ps d f op = .ok g) :
+    Fits (regular s op) g := by
   obtain ⟨c,hit,known,sub⟩ := h.cases
   have effect := (completed bound route ok).changes
-  rw [same] at effect
   refine ⟨advance_facts h ok effect,?_,advance_mark h.stack ok,advance_row h bound ok,updated_reads h.reads ok⟩
-  refine ⟨{c with facts := keep (writes op) c.facts},List.mem_map.mpr ⟨c,hit,rfl⟩,known.keep effect,?_⟩
+  refine ⟨{c with facts := keep (touched op) c.facts},List.mem_map.mpr ⟨c,hit,rfl⟩,known.keep effect,?_⟩
   change g.vacant ⊆ (added s.possible op ++ s.holes) ++ c.holes
   rw [List.append_assoc]
   intro i m

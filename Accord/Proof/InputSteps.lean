@@ -52,10 +52,6 @@ def Returns (ps : Array Procedure) (d : Nat) (sub : ChildProof) : Prop :=
 
 def stateOf (f : Frame) : ReturnControl.State := ⟨f.stack.length,f.result.isSome⟩
 
-def touched : Op → List Nat
-  | op@(.invoke _ args ..) => updates args ++ writes op
-  | op => writes op
-
 structure Completed (ps : Array Procedure) (d : Nat) (sub : ChildProof)
     (f g : Frame) (op : Op) : Prop where
   state : stateOf g = ReturnControl.advance (stateOf f) op

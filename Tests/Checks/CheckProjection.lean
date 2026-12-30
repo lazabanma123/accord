@@ -203,34 +203,56 @@ private def runtimeSample (src : SourceText) (name : String) : IO Unit := do
       throw (IO.userError s!"{name}: unexpected release counts {counts}")
     IO.println s!"{name}: payload releases {counts}"
 
--- 在读出标签前改写普通值。原来由返回行保证的条件此时已经失效。
-private def overwrite : Code → Code
-  | .block ops => .block (ops.flatMap fun op => match op with
-    | .invoke _ _ _ (some (_::(x,t)::_)) _ => if t.resource then [op] else [op,.push 0,.set x]
-    | _ => [op])
-  | .branch a b => .branch (overwrite a) (overwrite b)
-  | .seq a b => .seq (overwrite a) (overwrite b)
-  | .loop test b => .loop test (overwrite b)
-  | .exit x => .exit x
+-- 写回、循环体和测试三处应分别撤销旧标签。位置来自真实调用的返回列。
+private inductive Damage where
+  | afterLookup | writeback | test | body
+  deriving BEq, Repr
 
-private def spoiled (ps : Array Procedure) :=
-  ps.map fun p => if p.name == "use" then {p with code := overwrite p.code} else p
+private def innerTag : Op → List Nat
+  | .invoke t _ _ (some (_::(x,ty)::_)) _ =>
+    if t.text == "lookup" && !ty.resource then [x] else []
+  | _ => []
+
+private def overwrite (damage : Damage) (x : Nat) : Code → Code
+  | .block ops => .block (ops.flatMap fun op => match damage,op with
+    | .afterLookup,_ => if (innerTag op).contains x then [op,.push 0,.set x] else [op]
+    | .writeback,.invoke t ((.update,_)::rest) target cols slots =>
+      if t.text == "decrease" then [.invoke t ((.update,x)::rest) target cols slots] else [op]
+    | _,_ => [op])
+  | .branch a b => .branch (overwrite damage x a) (overwrite damage x b)
+  | .seq a b => .seq (overwrite damage x a) (overwrite damage x b)
+  | .loop test b =>
+    match damage with
+    | .test => .loop (.push 0 :: .set x :: test) b
+    | .body => .loop test (.seq (.block [.push 0,.set x]) b)
+    | _ => .loop test b
+  | .exit e => .exit e
+
+private def spoiled (ps : Array Procedure) (damage : Damage) :=
+  ps.map fun p =>
+    match p.name, Active.collect innerTag p.code with
+    | "use",[x] => {p with code := overwrite damage x p.code}
+    | _,_ => p
 
 private def activeSamples : IO Unit := do
-  for file in ["active-nested","active-reversed"] do
+  for file in ["active-nested","active-reversed","active-control"] do
     let src ← SourceText.load s!"Tests/fixtures/{file}.ac"
     let ps ← IO.ofExcept (checkSource src)
     let out ← IO.ofExcept (interpret ps true 1000000 none [])
     unless Active.check ps && out.value == 42 && out.events.count "Call pass" == 1 do
       throw (IO.userError s!"{file}: missing active payload")
-    if file == "active-nested" then
-      let bad := spoiled ps
+    let changes : List Damage := match file with
+      | "active-nested" => [.afterLookup]
+      | "active-control" => [.writeback,.test,.body]
+      | _ => []
+    for damage in changes do
+      let bad := spoiled ps damage
       unless (checkProcedures bad).toOption.isSome && !Active.check bad do
-        throw (IO.userError "nested: overwritten tag was trusted or earlier checks changed")
+        throw (IO.userError s!"{file}/{repr damage}: overwritten tag trusted or earlier checks changed")
       let .error err := interpret bad true 1000000 none []
-        | throw (IO.userError "nested: missing inactive owner error")
+        | throw (IO.userError s!"{file}/{repr damage}: missing inactive owner error")
       unless err.contains "被调者遗留非活跃位置" do throw (IO.userError err)
-  IO.println "Active: nested and reversed variants returned 42, stale tag rejected"
+  IO.println "Active: nested, reversed and loop cases returned 42, four changed tags rejected"
 
 private def argumentSamples : IO Unit := do
   for (file,name) in [("active-argument","recover"),("active-exit","plain")] do

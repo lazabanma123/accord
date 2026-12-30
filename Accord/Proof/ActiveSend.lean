@@ -85,8 +85,11 @@ theorem transition (ih : Offers table ps d sub) (h : Fits s f)
     Fits (advance table s op) g := by
   have regularStep := regular_step h bound route ok
   have grant := allowed h pass
-  cases op <;> try exact regularStep rfl
+  cases op <;> try exact regularStep
   case invoke t args target fields slots =>
+    rw [advance]
+    split
+    · exact regularStep
     cases route with
     | basic no => contradiction
     | refused _ reject => unfold step at ok; rw [reject] at ok; contradiction
@@ -103,8 +106,8 @@ theorem transition (ih : Offers table ps d sub) (h : Fits s f)
       obtain ⟨facts,holes⟩ := received leaveOk describes
       rw [(enter_mixed entry).1] at holes
       rw [id] at used
-      refine ⟨by simp [advance,Knows],
-        ⟨receive (fields.getD []) row,List.mem_map.mpr ⟨_,used,rfl⟩,facts,?_⟩,trivial,trivial,by simp [advance,Reads]⟩
+      refine ⟨by simp [Knows],
+        ⟨receive (fields.getD []) row,List.mem_map.mpr ⟨_,used,rfl⟩,facts,?_⟩,trivial,trivial,by simp [Reads]⟩
       intro i mem
       rcases List.mem_append.mp (holes mem) with before|after
       · exact List.mem_append_left _ (List.mem_append.mpr

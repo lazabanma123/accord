@@ -91,7 +91,7 @@ def mark (s : State) : Op → Mark
   | _ => .clear
 
 def constants (s : State) (op : Op) : Facts :=
-  let rest := keep (writes op) s.facts
+  let rest := keep (touched op) s.facts
   match op with
   | .set x => match s.top with
     | .literal n => (x,n) :: rest
@@ -112,16 +112,17 @@ def rowAfter (s : State) (op : Op) : Row :=
 def regular (s : State) (op : Op) : State :=
   { holes := added s.possible op ++ s.holes
     facts := constants s op
-    cases := s.cases.map fun c => {c with facts := keep (writes op) c.facts}
+    cases := s.cases.map fun c => {c with facts := keep (touched op) c.facts}
     top := mark s op
     pushed := recorded s op
     row := rowAfter s op }
 
 def advance (table : Table) (s : State) (op : Op) : State :=
   match op with
-  | .invoke t args _ fields _ =>
-    { holes := returned args ++ s.possible
-      cases := (table.results t.text).map (receive (fields.getD [])) }
+  | op@(.invoke t args _ fields _) =>
+    if (ResultPorts.owners (fields.getD [])).isEmpty then regular s op
+    else { holes := returned args ++ s.possible
+           cases := (table.results t.text).map (receive (fields.getD [])) }
   | _ => regular s op
 
 def consistent (k : Nat) (n : Int) (left : Bool) (c : Case) :=
