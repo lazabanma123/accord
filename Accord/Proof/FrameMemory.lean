@@ -1,21 +1,25 @@
 import Accord.Proof.FrameState
 import Accord.Proof.TreeCleanup
+import Accord.Proof.NameBalance
 
 /-! 解释器的实际槽和腾空记录。创建使用指令给出的实际槽（可以已重新选过），
     只有释放活对象时才推进世代，未激活列只转移其名字。 -/
 namespace Accord.Run
-open SHITalgebra Physical
+open SHITalgebra Physical NameBalance
 
 namespace Tracked
 variable {a f g : Frame}
 
 private theorem ok_bind {α β} (x : α) (k : α → Check β) : (Except.ok x >>= k) = k x := rfl
 
-private theorem logged {test : Prop} [Decidable test] (h : Tracked a f)
-    (pass : pure (f := Check) (if test then compact f else f) = Except.ok g) : Tracked a g := by
+private theorem logged {test : Prop} [Decidable test] {start i}
+    (h : Tracked a f ∧ Delta start f i)
+    (pass : pure (f := Check) (if test then compact f else f) = Except.ok g) :
+    Tracked a g ∧ Delta start g i := by
   cases pass
   split
-  · exact h.snapshot
+  · rw [compact_eq h.1.toWithin]
+    exact ⟨h.1.same rfl rfl rfl rfl rfl rfl,h.2⟩
   · exact h
 
 theorem install (h : Tracked a f) {x s n : Nat}
@@ -67,8 +71,8 @@ def Ready (f : Frame) : Owner.Instr → Prop
   | .free x => ∀ s, f.env x = some s → f.trees[s]? = none
   | _ => True
 
-theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (ready : Ready f i) :
-    Tracked a g := by
+theorem memory_exact {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (ready : Ready f i) :
+    Tracked a g ∧ Delta f g i := by
   cases i with
   | create x s n =>
     by_cases vac : f.vacant.contains x = true
@@ -86,7 +90,8 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (
         cases binding : f.env x <;> cases empty : f.heap.data s <;>
           simp [Owner.evalWith,Owner.lower,Owner.resolve,binding,execute,Heap.step,empty] at ev
         obtain ⟨rfl,rfl⟩ := ev
-        exact h.install (x := x) (s := s) (n := encode n') rfl rfl rfl (fun _ _ => rfl) rfl rfl rfl
+        exact ⟨h.install (x := x) (s := s) (n := encode n') rfl rfl rfl (fun _ _ => rfl) rfl rfl rfl,
+          by apply allocated (s := s) <;> first | rfl | exact binding⟩
   | read x =>
     simp only [Run.memory,pure_bind] at ok
     repeat' first | contradiction | (refine logged ?_ ok; clear ok) | split at ok
@@ -99,12 +104,13 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (
           simp [Owner.evalWith,Owner.lower,Owner.resolve,source,execute,Heap.step,Heap.lookup,
             val,Heap.applyAt] at ev
         obtain ⟨rfl,rfl⟩ := ev
-        exact ⟨⟨h.names,h.data,h.epochs⟩,h.toRecords.same rfl rfl,h.runtime,h.attached⟩
+        exact ⟨⟨⟨h.names,h.data,h.epochs⟩,h.toRecords.same rfl rfl,h.runtime,h.attached⟩,
+          fun i => (Int.add_zero (count f i)).symm⟩
   | free x =>
     by_cases vac : f.vacant.contains x = true
     · simp only [Run.memory,vac,↓reduceIte] at ok
       cases ok
-      exact h.same rfl rfl rfl rfl rfl rfl
+      exact ⟨h.same rfl rfl rfl rfl rfl rfl,NameBalance.vacant_free rfl rfl (by simpa using vac)⟩
     simp only [Run.memory,vac,Bool.false_eq_true,↓reduceIte,pure_bind] at ok
     split at ok
     all_goals try
@@ -121,6 +127,7 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (
           simp [Owner.evalWith,Owner.lower,Owner.resolve,source,execute,Heap.step,Heap.lookup,
             val,Heap.applyAt] at ev
         obtain ⟨rfl,rfl⟩ := ev
+        refine And.intro ?_ (withdrawn rfl rfl source)
         refine h.retireSlot (x := x) (s := s) (by simp [val]) rfl rfl rfl rfl ?_ (by simp) rfl
         intro i
         split
@@ -134,7 +141,11 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (
       split at ok
       · contradiction
       cases ok
-      exact h.same rfl rfl rfl rfl rfl rfl
+      refine ⟨h.same rfl rfl rfl rfl rfl rfl,?_⟩
+      intro i
+      have mem : x ∈ f.vacant := by simpa using vac
+      simp only [count,vacant_add,vacant_drop mem,change]
+      omega
     simp only [Run.memory,dest,vac,Bool.false_eq_true,↓reduceIte,pure_bind] at ok
     split at ok
     all_goals try
@@ -147,6 +158,13 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (
       cases src : f.env x <;> cases dst : f.env y <;>
         simp [Owner.evalWith,Owner.lower,Owner.resolve,src,dst,execute] at ev
       obtain ⟨rfl,rfl⟩ := ev
+      refine ⟨?_,?_⟩
+      case refine_2 =>
+        intro i
+        have lo : Owner.resolve f.env (.move x y) = some (Owner.transfer f.env x y,[]) := by
+          simp [Owner.resolve,src,dst]
+        simp only [count,resolved lo]
+        omega
       have small : x < f.width := by
         apply Nat.lt_of_not_ge
         intro bad
@@ -186,6 +204,7 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (
             simp [Owner.evalWith,Owner.lower,Owner.resolve,src,execute,Heap.step,Heap.lookup,
               val,Heap.applyAt] at ev
           obtain ⟨rfl,rfl⟩ := ev
+          refine And.intro ?_ (fun i => (Int.add_zero (count f i)).symm)
           refine ⟨⟨h.names,?_,h.epochs⟩,h.toRecords.same rfl rfl,h.runtime,?_⟩
           case refine_2 =>
             intro i empty
@@ -201,37 +220,55 @@ theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (
             contradiction
           simp [put,ne,h.data i hi]
 
-theorem children {id label} (h : Tracked a f) (ok : releaseChildren f id label = .ok g) :
-    Tracked a g ∧ Ready g (.free id) := by
+theorem memory {i label} (h : Tracked a f) (ok : Run.memory f i label = .ok g) (ready : Ready f i) :
+    Tracked a g := (h.memory_exact ok ready).1
+
+theorem children_exact {id label} (h : Tracked a f) (ok : releaseChildren f id label = .ok g) :
+    Tracked a g ∧ Ready g (.free id) ∧ Steps f g [] := by
   obtain ⟨_,eq⟩ := releaseChildren_exact f id label
   cases bind : f.env id with
   | none =>
     simp [bind,Stored.objects] at eq
     rw [eq] at ok
     cases ok
-    exact ⟨h.same rfl rfl rfl rfl rfl rfl,by simp [Ready,bind]⟩
+    exact ⟨h.same rfl rfl rfl rfl rfl rfl,by simp [Ready,bind],.same rfl rfl⟩
   | some s =>
     cases parts : f.trees[s]? with
     | none =>
       simp [bind,parts,Stored.objects] at eq
       rw [eq] at ok
       cases ok
-      exact ⟨h.same rfl rfl rfl rfl rfl rfl,by simp only [Ready,bind,Option.some.injEq]; rintro _ rfl; exact parts⟩
+      exact ⟨h.same rfl rfl rfl rfl rfl rfl,by simp only [Ready,bind,Option.some.injEq]; rintro _ rfl; exact parts,.same rfl rfl⟩
     | some xs =>
       simp only [bind,parts,Option.bind_some] at eq
       rw [eq] at ok
       split at ok
       · cases ok
-        exact ⟨h.changeTrees (h.attached.erase s) rfl rfl rfl rfl rfl,by simp [Ready,bind]⟩
+        exact ⟨h.changeTrees (h.attached.erase s) rfl rfl rfl rfl rfl,by simp [Ready,bind],.same rfl rfl⟩
       · contradiction
 
-theorem duplicate {src x fromLabel label} (h : Tracked a f)
-    (ok : Run.duplicate f src x fromLabel label = .ok g) : Tracked a g := by
+theorem children {id label} (h : Tracked a f) (ok : releaseChildren f id label = .ok g) :
+    Tracked a g ∧ Ready g (.free id) :=
+  ⟨(h.children_exact ok).1,(h.children_exact ok).2.1⟩
+
+theorem duplicate_exact {src x fromLabel label} (h : Tracked a f)
+    (ok : Run.duplicate f src x fromLabel label = .ok g) (hint : Nat) :
+    Tracked a g ∧ Steps f g [.read src,.create x hint 0] := by
   unfold Run.duplicate at ok
   split at ok
-  · cases ok; exact h.same rfl rfl rfl rfl rfl rfl
-  obtain ⟨_,read,create⟩ := bind_ok ok
-  exact (h.memory read trivial).memory create trivial
+  · cases ok
+    refine ⟨h.same rfl rfl rfl rfl rfl rfl,?_⟩
+    intro i
+    simp [count,net,change,vacant_add,Int.add_assoc]
+  obtain ⟨r,read,create⟩ := bind_ok ok
+  obtain ⟨hr,held⟩ := h.memory_exact read trivial
+  obtain ⟨hg,made⟩ := hr.memory_exact create trivial
+  have same : Delta r g (.create x hint 0) := made
+  exact ⟨hg,held.single.append same.single⟩
+
+theorem duplicate {src x fromLabel label} (h : Tracked a f)
+    (ok : Run.duplicate f src x fromLabel label = .ok g) : Tracked a g :=
+  (h.duplicate_exact ok 0).1
 
 end Tracked
 end Accord.Run

@@ -1,5 +1,6 @@
 import Accord.Proof.SourceSound
 import Accord.Proof.ElementMatch
+import Accord.Proof.NameSound
 
 open Accord
 #print axioms Run.releaseChildren_exact
@@ -13,6 +14,15 @@ open Accord
 #print axioms Run.BufferProof.objects_perm
 #print axioms Acceptance.Paired.locate
 #print axioms Acceptance.Site.elements
+#print axioms Ty.beq_iff
+#print axioms Ty.beq_list_iff
+#print axioms Run.Tracked.local_exact
+#print axioms NameBalance.instruction
+#print axioms NameBalance.occupancy
+#print axioms Acceptance.Paired.names
+#print axioms Acceptance.Paired.call_names
+#print axioms Acceptance.Paired.ready_iff
+#print axioms Acceptance.Paired.main_names
 #print axioms Acceptance.procedure_sound
 #print axioms Acceptance.runSource_sound
 #print axioms Acceptance.runSource_failure

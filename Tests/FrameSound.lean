@@ -1,4 +1,5 @@
 import Accord.Proof.SourceSound
+import Accord.Proof.NameSound
 
 /-! 对跨帧证明的前提逐个构造可区分样例。手工帧不要求可由源码生成。 -/
 namespace Accord.Tests.FrameSound
@@ -82,5 +83,43 @@ fn main = () -> i32 {
 #guard match runSource compacting false 450 (some 3) with
   | .error e => e.contains "LIMIT:"
   | _ => false
+
+-- E 用不同的提示槽表示同槽共享的两个名字。未激活列也有一项责任。
+open NameBalance
+private def enterNames : List Op :=
+  [0,2,4,5,6,7].map fun i => .port (.create i i 0)
+
+private def suspendName : Op := .port (.free 6)
+private def restoreName : Op := .port (.create 6 19 0)
+
+#guard match Projection.Replay.run {} (enterNames.flatMap Op.effects) with
+  | some (a,_) =>
+    caller.env 2 == caller.env 7 && a.frame.env 2 != a.frame.env 7 &&
+    [0,1,2,3,4,5,6,7].all fun i => count caller i == mark a.frame.env i && offset caller {} enterNames i == 0
+  | none => false
+
+#guard count caller 6 == 1 && count {caller with vacant := [6,6]} 6 == 2 &&
+  count {caller with vacant := [2,6]} 2 == 2
+#guard match Acceptance.step #[] 1 caller suspendName,
+    Projection.Replay.run {} ((enterNames ++ [suspendName]).flatMap Op.effects) with
+  | .ok f, some (a,_) => count f 6 == 1 && mark a.frame.env 6 == 0 &&
+    offset caller {} (enterNames ++ [suspendName]) 6 == 1 &&
+    offset caller {} (enterNames ++ [suspendName,restoreName]) 6 == 0
+  | _,_ => false
+
+-- 先接管 5 再交还给 5 合法，覆盖只读实参或者重复接收 5 均应失败。
+private def handoff (mode : Passing) (again : Bool) : Op :=
+  .invoke default [(.shared,2),(.shared,7),(.owned,6),(mode,5)] none
+    (some (if again then [(5,.ownedI32),(5,.ownedI32)] else [(5,.ownedI32)]))
+    (if again then [17,18] else [17])
+private def acceptHandoff (m : Passing) (again : Bool) :=
+  (Projection.Replay.run {} ((enterNames ++ [handoff m again]).flatMap Op.effects)).isSome
+#guard acceptHandoff .taken false && !acceptHandoff .shared false && !acceptHandoff .taken true
+
+-- 同样的列数不代表返回布局一致，类型比较要深入函数的参数和结果。
+private def deep (x : Ty) : Ty := .arrow [.applied "Pair" [.bool,.cell x]] (.cell (.named "R"))
+#guard ResultPorts.compatible (some [(1,deep .str)]) (some [(17,deep .str)])
+#guard !ResultPorts.compatible (some [(1,deep .str)]) (some [(17,deep .bool)])
+#guard !ResultPorts.compatible (some [(1,.ownedI32)]) (some [(17,.i32)])
 
 end Accord.Tests.FrameSound

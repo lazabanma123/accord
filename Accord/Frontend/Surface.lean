@@ -179,7 +179,28 @@ inductive Ty where
   | named (name : String)
   | applied (ctor : String) (args : List Ty)
   | arrow (params : List Ty) (result : Ty)
-  deriving BEq, Inhabited, Repr
+  deriving Inhabited, Repr
+
+-- 嵌套归纳类型的自动 BEq 对内核不透明。返回列的证明需要检查实际比较。
+mutual
+  def Ty.same : Ty → Ty → Bool
+    | .integer x, .integer y | .overflow x, .overflow y => x == y
+    | .fixedArray x n, .fixedArray y m => x == y && n == m
+    | .f64, .f64 | .str, .str | .bool, .bool | .storage, .storage | .unit, .unit => true
+    | .cell x, .cell y => x.same y
+    | .handle x r, .handle y s => x == y && r == s
+    | .named x, .named y => x == y
+    | .applied x xs, .applied y ys => x == y && Ty.sameList xs ys
+    | .arrow xs x, .arrow ys y => Ty.sameList xs ys && x.same y
+    | _, _ => false
+
+  def Ty.sameList : List Ty → List Ty → Bool
+    | [], [] => true
+    | x :: xs, y :: ys => x.same y && Ty.sameList xs ys
+    | _, _ => false
+end
+
+instance : BEq Ty := ⟨Ty.same⟩
 
 -- 只收录单个名字就能确定的内置类型。Owned、Array 等另有参数语法。
 def Ty.builtin? : String → Option Ty

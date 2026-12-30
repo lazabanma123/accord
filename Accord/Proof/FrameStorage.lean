@@ -129,13 +129,13 @@ theorem elements {op l} (h : Tracked a f) (ok : Run.elements f op l = .ok g) :
     | exact hb.1.same rfl rfl rfl rfl rfl rfl
     | exact hb.1.changeTrees (hb.1.attached.insert hb.2 _) rfl rfl rfl rfl rfl
 
-theorem storage {op} (h : Tracked a f) (ok : storageOp f op = .ok g) :
-    Tracked a g := by
+theorem storage_exact {op} (h : Tracked a f) (ok : storageOp f op = .ok g) :
+    Tracked a g ∧ NameBalance.Steps f g [] := by
   simp only [storageOp] at ok
   split at ok
   · repeat' first | contradiction | split at ok
     cases ok
-    exact h.same rfl rfl rfl rfl rfl rfl
+    exact ⟨h.same rfl rfl rfl rfl rfl rfl,.same rfl rfl⟩
   obtain ⟨⟨v,r⟩,one,rest⟩ := bind_ok ok
   clear ok
   rw [pop_shape one] at rest
@@ -144,13 +144,16 @@ theorem storage {op} (h : Tracked a f) (ok : storageOp f op = .ok g) :
   all_goals
     repeat' first
     | contradiction
-    | (cases rest; exact h.same rfl rfl rfl rfl rfl rfl)
+    | (cases rest; exact ⟨h.same rfl rfl rfl rfl rfl rfl,.same rfl rfl⟩)
     | split at rest
     | (obtain ⟨⟨z,rr⟩,step,k⟩ := bind_ok rest
        clear rest
        first
        | rw [popInt_shape step] at k; dsimp only at k; revert k; intro rest
        | rw [pop_shape step] at k; cases z <;> dsimp only at k <;> revert k <;> intro rest)
-    | (obtain ⟨_,_,k⟩ := bind_ok rest; cases k; exact h.same rfl rfl rfl rfl rfl rfl)
+    | (obtain ⟨_,_,k⟩ := bind_ok rest; cases k; exact ⟨h.same rfl rfl rfl rfl rfl rfl,.same rfl rfl⟩)
+
+theorem storage {op} (h : Tracked a f) (ok : storageOp f op = .ok g) :
+    Tracked a g := (h.storage_exact ok).1
 
 end Accord.Run.Tracked
