@@ -5,11 +5,21 @@ import Accord.IR.TaskSafety
     Executable 的证明不保存表，也不改变解释器与 C 后端的指令。 -/
 namespace Accord.ResourceCheck
 
+/-- 0 是默认堆，创建和释放它不计入额度。投影中的 create/free 还能表示
+    移入和移出，不能据此把普通对象改成免计费的根，反向也一样。 -/
+def reserved : Op → Bool
+  | .seal _ fields | .openCell _ fields _ => !(ResultPorts.owners fields).contains 0
+  | .elements (.append _ x ty) _ | .elements (.take _ x ty _) _ => !ty.resource || x != 0
+  | op@(.invoke ..) => Lower.respects [] [0] op
+  | .mem (.move x y) _ => x != 0 && y != 0
+  | _ => true
+
 structure Certified (ps : Array Procedure) : Prop where
   active : Active.check ps
   clear : ∀ p ∈ ps, (Active.report (Active.infer ps) p).unresolved = []
   operands : OperandSafety.Calls.check ps
   tasks : TaskSafety.check ps
+  roots : ∀ p ∈ ps, p.code.allOps reserved
 
 private def failed (ps : Array Procedure) (accept : Procedure → Bool) :=
   ((ps.find? fun p => !accept p).map (·.name)).getD "?"
@@ -32,6 +42,9 @@ private def confirm (ok : Bool) (why : Unit → String) : Check (PLift (ok = tru
   if pass : ok then .ok ⟨pass⟩ else .error (why ())
 
 def certify (ps : Array Procedure) : Check (PLift (Certified ps)) := do
+  let keeps := fun (p : Procedure) => p.code.allOps reserved
+  let ⟨r⟩ ← confirm (ps.all keeps) fun _ =>
+    s!"RESOURCE_ROOT: {failed ps keeps} 不能用默认堆的 0 号名字移交对象"
   let table := Active.infer ps
   let ⟨a⟩ ← confirm (ps.all (Active.validate table)) fun _ =>
     s!"RESOURCE_RETURN: {failed ps (Active.validate table)} 未能保证资源实参、写回或返回列始终有效"
@@ -42,6 +55,7 @@ def certify (ps : Array Procedure) : Check (PLift (Certified ps)) := do
   let jobs := TaskSafety.infer ps
   let ⟨c⟩ ← confirm (ps.all (TaskSafety.validate jobs)) fun _ =>
     s!"RESOURCE_TASK: {failed ps (TaskSafety.validate jobs)} 未能保证任务等待和输入的借读期限"
-  return ⟨⟨a,fun p mem => List.isEmpty_iff.mp (Array.all_eq_true_iff_forall_mem.mp u p mem),b,c⟩⟩
+  return ⟨⟨a,fun p mem => List.isEmpty_iff.mp (Array.all_eq_true_iff_forall_mem.mp u p mem),
+    b,c,Array.all_eq_true_iff_forall_mem.mp r⟩⟩
 
 end Accord.ResourceCheck

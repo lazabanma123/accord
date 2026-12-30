@@ -13,8 +13,8 @@
 
 1. `start` 给出实际选中的主过程及初始帧。[Entered](../../../Accord/Proof/SafetyEntry.lean)沿直接调用和完整闭包应用递归进入子帧，使用同一组实参及操作数。部分应用只生成函数值。
 2. `frames` 为每个这样的帧给出 `FrameSafe`。它记录入口条件、实际路径、终止或中断时的资源证明。用 `atStep` 可在指令执行前取得[权限、占位、操作数、任务与回放证据](../../../Accord/Proof/SafetyStep.lean)。成功时的后置条件使用同一段回放。
-3. `finished` 在主过程主体完成时给出空资源表和可取得的返回值。它比只检查 `run` 成功时更早。`success` 还给出整数结果、实际事件和预算恢复。
-4. `failure` 区分执行中断与最后的出口检查。[中断归因](../../../Accord/Proof/SafetyFailure.lean)沿直接调用和闭包应用追到实际失败帧。整槽操作只能因为预算条件不满足而停止。容器移交保留动态的布局、值、容量和下标条件。
+3. `finished` 在主过程主体完成时给出空资源表、恢复的分配额度和可取得的返回值。此时还没有检查 `main` 的结果是否为整数。`success` 还给出整数结果和实际事件。
+4. `failure` 区分执行中断与最后的出口检查。[中断归因](../../../Accord/Proof/SafetyFailure.lean)沿直接调用和闭包应用追到实际失败帧。若主体执行完才被拒绝，原因只可能是入口结果类型不对。整槽操作只能因为预算条件不满足而停止。容器移交保留动态的布局、值、容量和下标条件。
 
 ### 如何定位循环内的一步
 
@@ -39,6 +39,17 @@
 [任意长度的混合参数](../../../Accord/Proof/MixedEntry.lean)按实际槽比较，允许两个共享参数借读同一对象。共享堆的调用成功返回时，未交出的活槽保持数据和世代。移交或新建且仍活跃的槽恰有一个接收名。独立堆调用须清空子帧。返回值可以携带已交接的资源，所以共享堆子帧的出口无需物理清空。
 
 [子树清理](../../../Accord/Proof/TreeCleanup.lean) 对照实际工作表。深度为正的每个对象退还一个配额并消耗一步，标量与占位不计入。预算不足会得到 `LIMIT`。根对象另由 `memory` 处理。
+
+### 分配额度为什么会恢复
+
+[Quota.Balance](../../../Accord/Proof/QuotaBase.lean)按实际槽计数。对任何足够大的扫描范围，比较前后两端的剩余额度加上所有活槽和其中的子对象数，再扣掉存在的默认堆根。两个共享名字指向同一槽时只算一份。没有设置限额时，两端均为 `none`。这个量只在证明中使用。
+
+- [整槽操作](../../../Accord/Proof/QuotaMemory.lean)创建对象时扣一份，清理根槽时退一份。默认堆自身免费。
+- [容器交接](../../../Accord/Proof/QuotaObjects.lean)将独立槽移入父槽的子树，或反向移出。独立槽消失时不退额度。[清理](../../../Accord/Proof/QuotaLocal.lean)真正移除子树时才退回其中的对象数。
+- [调用](../../../Accord/Proof/QuotaCalls.lean)共享堆时比较同一份完整物理堆。独立调用从空堆进入，子过程正常归还时重新清空，余额不变。
+- `FrameSafe.conserves` 对 [History](../../../Accord/Proof/SafetyHistory.lean) 中的任意已完成段给出守恒，包含中断前缀。[main_quota](../../../Accord/Proof/QuotaSound.lean)由入口和出口均为空推出余额相等。中断时可以仍有活对象，余额无需等于初始值。
+
+[手写 IR 对照](../../../Tests/Checks/CheckQuota.lean)把已计费的子对象开箱到免计费的 0 号名字。原始投影可以闭合，物理堆也能清空，却少退一份额度。[整表复核](../../../Accord/IR/ResourceCheck.lean)以 `RESOURCE_ROOT` 拒绝这种交接，普通列仍可以接收对象。
 
 ## 名字何时与 E 对应
 
@@ -204,7 +215,7 @@
 
 `Active.validate` 独立复核每个过程。传入的空列及相关实参事实必须有对应的入口行，单个资源结果必须有活跃性证据，所有返回情况都要被表覆盖。候选搜索有步数限制，达到上限仍要通过复核。[delivered 和 before](../../../Accord/Proof/ActiveSound.lean)用实际的执行深度归纳，分别验证子过程已完成时的返回行和调用点之前的状态，无须假设递归必然终止。
 
-[direct_return 和 runSource_chain](../../../Accord/Proof/ActiveFault.lean)把这一复核用于真实调用。当 `checkProgram` 成功时，深度预算内的直接调用能进入，子过程主体完成后也能交回结果。若源码执行中断，沿直接调用和闭包应用可追到预算、条件、闭包的值种类或参数个数、非调用指令，或主过程完成后的结果种类及分配限额检查。
+[direct_return 和 runSource_chain](../../../Accord/Proof/ActiveFault.lean)把这一复核用于真实调用。当 `checkProgram` 成功时，深度预算内的直接调用能进入，子过程主体完成后也能交回结果。若源码执行中断，沿直接调用和闭包应用可追到预算、条件、闭包的值种类或参数个数、非调用指令，或主过程完成后的结果种类及分配限额检查。统一定理再通过额度守恒排除最后一种。
 
 [带标签的实参](../../../Tests/fixtures/active-argument.ac)把 `Option(Owned(i32))` 夹在两个普通整数中，分别传入 `None` 和 `Some(x)`。[实参规则](../../../Accord/IR/ActiveArgs.lean)只记录连续压入的整数或变量。普通值按弹栈后恢复的顺序定位，资源列不占值栈，标量写回从调用者的变量表取得。[stack_order 和 enter_values](../../../Accord/Proof/ActiveScalars.lean)从实际 `popArgs`、`enter` 证明每条已记录事实成立。入口按行把这些事实与空列保存在一起。没有空列的调用共用一条不带整数条件的行。
 
@@ -266,7 +277,7 @@
 
 [独立帧](../../../Accord/Proof/ExitLocal.lean)从空堆执行，出口不交付资源。每个名字的重数为零，所以没有活绑定或占位。无名活槽必须来自入口，入口没有这样的槽，所以所有物理槽为空。树表只附着在活槽上。[等待表](../../../Accord/Proof/TaskSlots.lean)中的任务及其借用的输入也必须存活，这条性质穿过封装、解包、嵌套调用和等待。因此两个表也为空。
 
-[main_empty](../../../Accord/Proof/MainExit.lean)只要求主过程主体已经执行到出口，不假设最终检查成功。[main_finished](../../../Accord/Proof/MainExit.lean)进一步证明此时 `finish` 必定成功。如果解释器在这之后拒绝，[after_main](../../../Accord/Proof/MainExit.lean)将原因限制为入口结果不是整数或分配预算未恢复。堆已清空与预算计数恢复需要分开证明。
+[main_empty](../../../Accord/Proof/MainExit.lean)只要求主过程主体已经执行到出口，不假设最终检查成功。[main_finished](../../../Accord/Proof/MainExit.lean)进一步证明此时 `finish` 必定成功。如果解释器在这之后拒绝，[after_main](../../../Accord/Proof/MainExit.lean)将原因限制为入口结果不是整数或分配预算未恢复。[main_quota](../../../Accord/Proof/QuotaSound.lean)排除了后一种情况。
 
 ## 追踪一个容器元素
 
@@ -310,6 +321,7 @@ lake env lean --run Tests/Checks/CheckOperandSafety.lean
 lake env lean --run Tests/Checks/CheckTaskSafety.lean
 lake env lean --run Tests/Checks/CheckAggregateSafety.lean
 lake env lean --run Tests/Checks/CheckStorageSafety.lean
+lake env lean --run Tests/Checks/CheckQuota.lean
 lake env lean --run Tests/Checks/CheckFrames.lean
 lake exe accord --heap-limit 2 Tests/fixtures/reborrow.ac
 lake exe accord --heap-limit 1 Tests/fixtures/return-activation.ac

@@ -58,7 +58,7 @@ lake exe accord --build demo.exe examples/move.ac
 
 ## 验证边界
 
-[L1 资源可靠性定理](Accord/Proof/Soundness.lean)从 `checkProgram` 成功推出参考解释器中主过程和子调用的资源保证。实际到达的整槽读写和移动能完成，主过程正常结束时资源表清空，中断时已执行的前缀仍然安全。见[证明边界](docs/theory/reference/Interpreter.md)。C11 生成、Clang 和外部实现仍有独立的信任前提。只向 `--host` 传入可信代码。
+[L1 资源可靠性定理](Accord/Proof/Soundness.lean)从 `checkProgram` 成功推出参考解释器中主过程和子调用的资源保证。实际到达的整槽读写和移动能完成，主过程正常结束时资源表清空、分配额度恢复，中断时已执行的前缀仍然安全。见[证明边界](docs/theory/reference/Interpreter.md)。C11 生成、Clang 和外部实现仍有独立的信任前提。只向 `--host` 传入可信代码。
 
 - [解释器与原生对照](Tests/README.md)列出投影、清理和运行结果的复查命令。
 - [Lean 复核记录](docs/theory/reference/Verification.md)说明各组证明的适用范围。

@@ -5,6 +5,13 @@ open Accord
 #print axioms Run.Safety.runSource_sound
 #print axioms Run.Safety.soundness
 #print axioms Run.Safety.Entered.frame_safe
+#print axioms Run.Safety.main_quota
+#print axioms Run.Safety.restores
+#print axioms Run.Safety.Entered.conserved
+#print axioms Run.Safety.Entered.step_balance
+#print axioms Run.Quota.ordinary_step
+#print axioms Run.Quota.transfer
+#print axioms Run.Quota.children
 #print axioms Run.Walk.arguments
 #print axioms Run.Before.arguments
 #print axioms Run.Safety.History.trace
