@@ -113,11 +113,11 @@ private def footer := r#"
 }
 
 fn main = () -> i32 {
-    let a = vec.try_new(u8, 1024);
+    let a = Vec.try_new(u8, 1024);
     match a {
         Err(_) => { return -4; }
         Ok(input) => {
-            let b = vec.try_new(u8, 256);
+            let b = Vec.try_new(u8, 256);
             match b {
                 Err(_) => { return -5; }
                 Ok(out) => { return run(input, out); }

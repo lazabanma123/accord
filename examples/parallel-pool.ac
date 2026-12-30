@@ -23,7 +23,7 @@ fn replace_entry = pool: SlotMap -> old: NodeId -> i32 {
 }
 
 fn worker = seed: i32 -> i32 {
-    let made = slotmap.try_new(1);
+    let made = SlotMap.try_new(1);
     match made {
         Err(_) => { return -1; }
         Ok(pool) => {

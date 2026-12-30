@@ -131,7 +131,7 @@ fn main = () -> i32 {
 import std.collections.vec;
 
 fn main = () -> i32 {
-    let made = vec.try_new(u8, 1);
+    let made = Vec.try_new(u8, 1);
     match made {
         Err(_) => { return -1; }
         Ok(v) => {
@@ -152,9 +152,9 @@ fn main = () -> i32 {
 
 这个程序打印 `42`。`Result(T, E)` 用 `Ok` 和 `Err` 表示成功与失败，`Option(T)` 用 `Some` 和 `None` 表示有值与缺失。构造类型不明确时写注解，例如 `let x: Option(i32) = Some(42);`。
 
-如果函数也返回 `Result` 且错误类型相同，可以写 `let ram = vec.try_new(i32, 4096).try!();`。成功后直接使用 `ram`，失败时返回原错误并清理已取得的局部资源。如果成功值是 `()`，可以像[写入文本](language/string.md)那样直接写 `string.try_append(name, "猫").try!();`。需要区分失败原因或在当前函数恢复时用 `match`。见[连续申请四个缓冲区](../examples/try-bind.ac)。
+如果函数也返回 `Result` 且错误类型相同，可以写 `let ram = Vec.try_new(i32, 4096).try!();`。成功后直接使用 `ram`，失败时返回原错误并清理已取得的局部资源。如果成功值是 `()`，可以像[写入文本](language/string.md)那样直接写 `string.try_append(name, "猫").try!();`。需要区分失败原因或在当前函数恢复时用 `match`。见[连续申请四个缓冲区](../examples/try-bind.ac)。
 
-- `vec.try_new(u8, 4096)` 只预留容量，长度为零。先 `vec.try_push` 初始化，`vec.set(v, i, x)` 只覆盖已有元素并返回 `Bool`。`get` 和 `set` 需要 `Copy`。移动元素用 [`vec.pop`](../examples/vec-owned.ac)。
+- `Vec.try_new(u8, 4096)` 只预留容量，长度为零。先 `vec.try_push` 初始化，`vec.set(v, i, x)` 只覆盖已有元素并返回 `Bool`。`get` 和 `set` 需要 `Copy`。移动元素用 [`vec.pop`](../examples/vec-owned.ac)。
 - 处理文本时可用 `Vec(u8)` 加左闭右开字节区间 `[start, stop)`。跨结构保存位置用下标或 ID，访问时检查范围。当前支持的元素类型见[动态向量](language/README.md#动态向量)。
 - 让 `$src` 指向上面的字节向量示例文件，运行 `& $ac --heap-limit 0 $src`，应打印 `-1`。该参数限制解释器的模型堆。原生分配与释放需要另行测量。
 

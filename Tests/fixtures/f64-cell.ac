@@ -11,7 +11,7 @@ fn scale = item: Cell -> Cell {
 
 fn sample = () -> Result(i32, AllocError) {
     // 直接存 f64，再触发一次扩容，验证非常规位串不会被有符号转换或规范化。
-    let xs = vec.try_new(f64, 1).try!();
+    let xs = Vec.try_new(f64, 1).try!();
     let first = vec.try_push(xs, f64_from_bits(0xffffffffffffffff)).try!();
     let second = vec.try_push(xs, 5e-324).try!();
     let back = vec.pop(xs);
@@ -24,7 +24,7 @@ fn sample = () -> Result(i32, AllocError) {
         Some(old) => { if f64_to_bits(old) != 0xffffffffffffffff { return Ok(9); } }
         None => { return Ok(10); }
     }
-    let rows = vec.try_new(Cell, 1).try!();
+    let rows = Vec.try_new(Cell, 1).try!();
     let a = Cell(1, 1.025e1, 4.0);
     let n = vec.try_push(rows, a).try!();
     let selected = vec.get(rows, 0);

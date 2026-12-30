@@ -7,11 +7,11 @@ struct HashBucket { row: usize, live: Bool }
 impl Copy for HashBucket {}
 struct HashMap(K, V) { buckets: Vec(HashBucket), keys: Vec(K), values: Vec(V), len: usize }
 
-pub fn hashmap.try_new = (K: Type, V: Type, capacity: usize) -> Result(HashMap(K, V), AllocError)
+pub fn HashMap.try_new = (K: Type, V: Type, capacity: usize) -> Result(HashMap(K, V), AllocError)
     restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
-    let buckets = vec.try_new(HashBucket, capacity).try!();
-    let keys = vec.try_new(K, capacity).try!();
-    let values = vec.try_new(V, capacity).try!();
+    let buckets = Vec.try_new(HashBucket, capacity).try!();
+    let keys = Vec.try_new(K, capacity).try!();
+    let values = Vec.try_new(V, capacity).try!();
     let empty = HashBucket(0, false);
     while vec.len(buckets) < capacity {
         let n = vec.try_push(buckets, empty).try!();
@@ -110,7 +110,7 @@ fn hashmap_copy_row = source: ref HashMap(K, V) -> target: mut HashMap(K, V) -> 
 // 只迁移存活项。构造或迁移失败时临时表随作用域清理，旧表仍归调用者。
 fn hashmap_rebuild = source: ref HashMap(K, V) -> capacity: usize -> Result(HashMap(K, V), AllocError)
     restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
-    let target = hashmap.try_new(K, V, capacity).try!();
+    let target = HashMap.try_new(K, V, capacity).try!();
     let cap = hashmap.capacity(source);
     let i: usize = 0;
     while i < cap {

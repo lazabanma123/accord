@@ -64,7 +64,7 @@ private def vectorReads (tool : Toolchain) : IO Unit := IO.FS.withTempDir fun di
   let file := dir / "reads.ac"
   IO.FS.writeFile file "import std.collections.vec;
     fn main = () -> i32 {
-      match vec.try_new(i32, 1) {
+      match Vec.try_new(i32, 1) {
         Err(_) => { return -1; }
         Ok(v) => {
           let put = vec.try_push(v, 7);
@@ -282,7 +282,7 @@ def main (args : List String) : IO Unit := do
       .error "OVERFLOW"),
     -- 清理子对象不回退 Arena 游标，第三次分配走 Err，并跳出循环。
     ("import std.memory.arena; fn main = () -> i32 {
-       let pool = arena.try_new(8);
+       let pool = Arena.try_new(8);
        match pool {
          Ok(p) => {
            let i = 0;

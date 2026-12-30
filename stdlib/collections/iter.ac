@@ -8,12 +8,12 @@ impl Copy for Iterator {}
 struct IterItem(T) { index: usize, value: T }
 impl Copy for IterItem(T) restrict!(Copy, T) {}
 
-pub fn iter.range = (start: usize, stop: usize) -> Iterator {
+pub fn Iterator.range = (start: usize, stop: usize) -> Iterator {
     Iterator(start, stop)
 }
 
-pub fn iter.indices = v: ref Vec(T) -> Iterator {
-    iter.range(0, vec.len(v))
+pub fn Iterator.indices = v: ref Vec(T) -> Iterator {
+    Iterator.range(0, vec.len(v))
 }
 
 impl Iterator {
@@ -58,7 +58,7 @@ impl Iterator {
 
 pub fn iter.fold = (v: ref Vec(T), seed: A, f: (A, T -> A)) -> A
     restrict!(Copy, T) restrict!(Copy, A) {
-    let it = iter.indices(v);
+    let it = Iterator.indices(v);
     let acc = seed;
     while true {
         let next = iter.enumerate(it, v);
@@ -75,8 +75,8 @@ pub fn iter.try_map = (U: Type, v: ref Vec(T), f: (T -> U)) -> Result(Vec(U), Al
     restrict!(Copy, T) restrict!(Copy, U) {
     let cap = vec.len(v);
     if cap == 0 { cap = 1; }
-    let out = vec.try_new(U, cap).try!();
-    let it = iter.indices(v);
+    let out = Vec.try_new(U, cap).try!();
+    let it = Iterator.indices(v);
     while true {
         let next = iter.enumerate(it, v);
         match next {

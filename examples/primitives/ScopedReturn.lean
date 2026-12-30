@@ -186,7 +186,7 @@ def main : IO Unit := do
     let code ← replaceOnce driver "scoped rt;" s!"snapshot rt {pick};"
     verify s!"snapshot {pick}" code "snapshot" expected 1 1
   let failed ← replaceOnce driver "scoped rt;" "early rt;"
-  verify "new failed" (← replaceOnce failed "arena.try_new 4;" "arena.try_new 1;") "early" (-2) 0 0
+  verify "new failed" (← replaceOnce failed "Arena.try_new 4;" "Arena.try_new 1;") "early" (-2) 0 0
   let pair := base ++ "\nfn main =" ++ (← replaceOnce mainBody "run x y" "paired x y")
   verify "two pools" pair "early" 99 2 2
   let shadow ← replaceOnce single "let moved = first;" "let rt = first;"
@@ -205,7 +205,7 @@ fn relay = flag: Bool -> a: mut RcRuntime -> b: mut RcRuntime -> Result (Rc i32)
     verify s!"unmodified {pick}" routed none (-11) 0 2
     verify s!"new {pick}" routed "uncertain" 32 2 2
     let share ← replaceOnce pair "paired x y" s!"routed_share x y {pick}"
-    let room ← replaceOnce share "let b = arena.try_new 4;" "let b = arena.try_new 8;"
+    let room ← replaceOnce share "let b = Arena.try_new 4;" "let b = Arena.try_new 8;"
     verify s!"share {pick}" room "use_copy_here" (if pick == "true" then 12 else 21) 3 3 2
-    let full ← replaceOnce share "let a = arena.try_new 8;" "let a = arena.try_new 4;"
+    let full ← replaceOnce share "let a = Arena.try_new 8;" "let a = Arena.try_new 4;"
     verify s!"share full {pick}" full "use_copy_here" (-2) 2 2

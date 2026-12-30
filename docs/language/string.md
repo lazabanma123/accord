@@ -6,7 +6,7 @@
 import std.text.string;
 
 fn check = () -> Result(i32, AllocError) {
-    let name = string.try_from("a").try!();
+    let name = String.try_from("a").try!();
     string.try_append(name, "猫").try!();
     if string.len(name) == 4 { return Ok(42); }
     Ok(0)
@@ -33,8 +33,8 @@ fn main = () -> i32 {
 | `utf8.valid(data, start, stop)` | 只校验所选区间，接受 NUL，拒绝截断、多余续字节、过长编码、代理项和超出 U+10FFFF 的值 |
 | `string.eq_range(data, start, stop, text)` | 将缓冲区片段与 `Str` 逐字节比较，无须复制或验证区间外的内容 |
 | `string.eq_ascii_ignore_case(data, start, stop, text)` | 只折叠 ASCII 大写字母，其他字节逐个比较 |
-| `string.try_new(capacity)`、`string.try_from(text)` | 建空串或复制静态文本，最小容量为 1，返回 `Result(String, AllocError)` |
-| `string.from_bytes(data)` | 消费向量，校验通过时直接接管并返回 `Some(s)`，其中 `s` 是新字符串，否则清理输入并返回 `None`。需要保留无效输入时请先用 `utf8.valid` |
+| `String.try_new(capacity)`、`String.try_from(text)` | 建空串或复制静态文本，最小容量为 1，返回 `Result(String, AllocError)` |
+| `String.from_bytes(data)` | 消费向量，校验通过时直接接管并返回 `Some(s)`，其中 `s` 是新字符串，否则清理输入并返回 `None`。需要保留无效输入时请先用 `utf8.valid` |
 | `string.len(s)`、`string.get(s, i)` | 借读动态串，分别返回 `usize` 和 `Option(u8)` |
 | `string.try_append(s, text)`、`string.try_append_bytes(out, text)` | 将 `Str` 追加到动态串或字节向量，返回 `Result((), AllocError)`。向量原有内容可以是任意字节 |
 

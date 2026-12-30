@@ -1,7 +1,7 @@
 import std.collections.vec;
 
 fn main = () -> i32 {
-    let r = vec.try_new(Owned(i32), 1);
+    let r = Vec.try_new(Owned(i32), 1);
     match r {
         Ok(v) => {
             let x = heap.new(42);

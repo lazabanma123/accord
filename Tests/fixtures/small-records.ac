@@ -24,7 +24,7 @@ fn check = () -> Result(i32, AllocError) {
     let sum = add_overflow(stamp.raw, 1);
     if sum.overflow == false { return Ok(6); }
     if sum.value != 0 { return Ok(7); }
-    let values = vec.try_new(Point, 1).try!();
+    let values = Vec.try_new(Point, 1).try!();
     let p = Point(0, 42);
     let count = vec.try_push(values, p).try!();
     let old = vec.get(values, 0);

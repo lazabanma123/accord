@@ -4,10 +4,10 @@ import std.concurrency.task;
 fn worker = x: Owned(i32) -> i32 { x.read() }
 
 fn run = () -> Result(i32, AllocError) {
-    let pool = arena.try_new(8).try!();
+    let pool = Arena.try_new(8).try!();
     let x = pool.try_new(42).try!();
     let job = task.spawn_owned(worker, x);
-    let another = arena.try_new(8).try!();
+    let another = Arena.try_new(8).try!();
     let n = task.result(job);
     pool = another;
     Ok(n)

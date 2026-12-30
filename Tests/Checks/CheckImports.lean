@@ -258,7 +258,7 @@ private def methodScopes (src : FilePath) : IO Unit := do
   reject "别名不能访问私有固有方法" file "PRIVATE"
   IO.FS.writeFile file "let v = import!(std.collections.vec);
     fn main = () -> i32 {
-      let made = v.try_new(i32, 2);
+      let made = v.Vec.try_new(i32, 2);
       match made {
         Ok(xs) => { if xs.len() == 0 {return 42;} return 0; }
         Err(_) => {return -1;}

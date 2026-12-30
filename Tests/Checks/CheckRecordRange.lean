@@ -12,7 +12,7 @@ struct Pair { a: u8, b: u8 }
 impl Copy for Pair {}
 
 fn scan = limit: usize -> Result(i32, AllocError) {
-    let xs = vec.try_new(Pair, 2).try!();
+    let xs = Vec.try_new(Pair, 2).try!();
     let first = Pair(2, 2);
     let second = Pair(245, 246);
     let n = vec.try_push(xs, first).try!();

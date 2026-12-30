@@ -92,18 +92,19 @@ private def application (a : Ty) (count : Nat) : Ty := Id.run do
     if left == 0 then break
   return ty
 
--- 同名局部绑定优先。没有接收者时保留模块函数和枚举构造器的原有解析。
+-- 类型关联入口已精确解析。仅剩的 heap 或局部绑定可作为分配器。
 private def allocation? (ctx : Context) (env : Env) (site : Token) (xs : Array (Expr × Ty)) :
     Gen (Option (Expr × Ty)) := do
   let [receiver,"try_new"] := site.text.splitOn "." | return none
+  if (find? ctx.m site.text).isSome then return none
   let atSite := fun n => {site with text := n}
   let (allocator,ty) ← if receiver == "heap" then
       pure (Expr.var (atSite "heap"),Ty.named "HeapAlloc")
     else do
       let some binding := env.lookup receiver | do
-        if (find? ctx.m site.text).isSome || ctx.m.enums.any (·.name.text == receiver) then return none
-        if receiver == "arena" then throw (site.error "IMPORT: 需要 import std.memory.arena;")
-        throw (site.error s!"UNBOUND: 未绑定的分配器 {receiver}")
+        if ctx.m.enums.any (·.name.text == receiver) then return none
+        if receiver == "Arena" then throw (site.error "IMPORT: 需要 import std.memory.arena;")
+        throw (site.error s!"UNBOUND: 未找到类型或分配器 {receiver}")
       pure (Expr.var (atSite receiver),binding.ty)
   unless ctx.m.libraries.contains "memory.owned" do
     throw (site.error "IMPORT: 分配器点调用需要 import std.memory.owned;")
@@ -196,6 +197,8 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
         if asReceiver ctx t v.ty args.size then
           let call := Expr.call {t with text := k, postfixCall := true} (#[Expr.var {t with text := x}] ++ args)
           return ← rewrite ctx job env call expected
+      else if x != "heap" && !ctx.m.interfaces.any (·.name.text == x) then
+        checkAssociatedSpelling ctx t
     -- 这些内部调用只由 std.collections.vec 模板产生。元素布局来自本次特化的 T。
     if job.f.library == some "collections.vec" && t.text.startsWith "element_" then
       let some a := job.types.lookup "T" | throw (t.error "TYPE: 缺少元素类型")
@@ -454,7 +457,7 @@ private def process (ctx : Context) (job : Job) : Gen Func := do
   for (x,a) in f.params do env := (x.text,⟨a,none,none⟩) :: env
   if let some original := job.original then
     -- 等数据类型具化后再核对装箱布局，连只构造空向量的程序也必须通过。
-    if f.library == some "collections.vec" && original.name.text == "vec.try_new" then
+    if f.library == some "collections.vec" && original.name.text == "Vec.try_new" then
       if let some a := job.types.lookup "T" then
         if boxedElement ctx.m a then
           let site := f.instantiatedAt.getD f.name

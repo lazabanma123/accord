@@ -4,9 +4,9 @@ import std.collections.hashmap;
 // 集合复用表的键与查找规则，值恒为 true。
 struct Set(K) { entries: HashMap(K, Bool) }
 
-pub fn set.try_new = (K: Type, capacity: usize) -> Result(Set(K), AllocError)
+pub fn Set.try_new = (K: Type, capacity: usize) -> Result(Set(K), AllocError)
     restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
-    let entries = hashmap.try_new(K, Bool, capacity).try!();
+    let entries = HashMap.try_new(K, Bool, capacity).try!();
     let values = Set(entries);
     Ok(values)
 }

@@ -9,7 +9,7 @@ enum IoError {
 pub fn io.arg = index: i32 -> Result(Vec(u8), IoError) {
     if index < 0 { return Err(InvalidArgument); }
     if index >= process_argc() { return Err(InvalidArgument); }
-    let made = vec.try_new(u8, 32);
+    let made = Vec.try_new(u8, 32);
     match made {
         Err(_) => { return Err(NoBuffer); }
         Ok(bytes) => {
@@ -131,7 +131,7 @@ pub fn io.remove = bytes: ref Vec(u8) -> Result((), IoError) {
 }
 
 pub fn io.read_all = file: mut ProcessFile -> Result(Vec(u8), IoError) {
-    let made = vec.try_new(u8, 256);
+    let made = Vec.try_new(u8, 256);
     match made {
         Err(_) => { return Err(NoBuffer); }
         Ok(bytes) => {

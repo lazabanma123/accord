@@ -54,7 +54,7 @@ def main : IO Unit := do
   verify "refused" (← change observe "let refused = rt.give_back h;"
     "rt.tag = 22; let refused = rt.give_back h;") "early" (-11) 1 1 1 0
   let failed ← change single "value = scoped rt;" "value = early rt;"
-  verify "failed" (← change failed "made = arena.try_new 4;" "made = arena.try_new 1;")
+  verify "failed" (← change failed "made = Arena.try_new 4;" "made = Arena.try_new 1;")
     "early" (-2) 0 0 0 0
   for (flag,expected) in [("true",1),("false",-7)] do
     let path ← change single "value = scoped rt;" s!"value = snapshot rt {flag};"

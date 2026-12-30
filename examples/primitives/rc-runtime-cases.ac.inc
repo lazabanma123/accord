@@ -90,7 +90,7 @@ fn same_tag = a: Arena -> b: Arena -> i32 {
 
 // 下方用例只替换 one 的初始化式或被替换的池，比较检查器的判断。
 fn single = () -> i32 {
-    let made = arena.try_new 4;
+    let made = Arena.try_new 4;
     match made {
         Ok arena => {
             let rt = RcRuntime arena 11 None 0;
@@ -112,7 +112,7 @@ fn branch = a: Arena -> b: Arena -> i32 {
     let one = choose true left right;
     match one {
         Ok h => {
-            let fresh = arena.try_new 4;
+            let fresh = Arena.try_new 4;
             match fresh { Ok pool => { right.tickets = pool; } Err _ => { return -2; } }
             let answer = h.token.read ();
             let rest = left.give_back h;
@@ -129,7 +129,7 @@ fn escape = arena: Arena -> Result (Rc i32) AllocError {
 }
 
 fn main = () -> i32 {
-    let made = arena.try_new 4;
+    let made = Arena.try_new 4;
     match made {
         Ok arena => {
             let handle = escape arena;

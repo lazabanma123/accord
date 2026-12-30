@@ -4,7 +4,7 @@ struct Sample { key: i64, mask: u64, reading: f64, delta: i64 }
 impl Copy for Sample {}
 
 fn exercise = () -> Result(i32, AllocError) {
-    let items = vec.try_new(Sample, 3).try!();
+    let items = Vec.try_new(Sample, 3).try!();
     let first = Sample(-9223372036854775808, 0xffffffffffffffff, -0.0, -1);
     let second = Sample(9223372036854775807, 0, f64_from_bits(0xfff8000000000042), 42);
     let third = Sample(-1, 0x8000000000000000, 5e-324, -9223372036854775808);

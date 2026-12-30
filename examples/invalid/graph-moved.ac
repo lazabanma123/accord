@@ -1,7 +1,7 @@
 import std.experiments.collections.graph;
 
 fn main = () -> i32 {
-    let made = graph.try_new(2);
+    let made = Graph.try_new(2);
     match made {
         Ok(g) => {
             let other = g;

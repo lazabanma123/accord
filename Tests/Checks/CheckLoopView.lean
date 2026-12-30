@@ -64,7 +64,7 @@ private def src := r#"
 import std.collections.vec;
 
 fn test = () -> Result(i32, AllocError) {
-    let xs = vec.try_new(i32, 1).try!();
+    let xs = Vec.try_new(i32, 1).try!();
     let n = vec.try_push(xs, 40).try!();
     let i: usize = 0;
     while i < 2 {
@@ -156,7 +156,7 @@ def test : IO Unit := do
   discard (compare tool ((src.replace "xs, 40" "xs, 41").replace "i = i + 1;" "break;") true)
   discard (compare tool (src.replace "i = i + 1;" "i = i + 1; if i == 1 { continue; }") false)
   -- 不同所有者即使有相同布局也不能共用一份视图。
-  let two := (src.replace "let i: usize" "let ys = vec.try_new(i32, 1).try!();
+  let two := (src.replace "let i: usize" "let ys = Vec.try_new(i32, 1).try!();
     let m = vec.try_push(ys, 42).try!();
     let i: usize").replace "let found =" "let other = vec.get(ys, 0);
         match other { None => { return Ok(9); } Some(y) => {} }

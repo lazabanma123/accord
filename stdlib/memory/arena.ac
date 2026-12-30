@@ -3,7 +3,7 @@ import std.memory.owned;
 // 一份独占的后备存储。释放单个子块不会回退游标。
 struct Arena { backing: Buffer }
 
-pub fn arena.try_new = capacity: usize -> Result(Arena, AllocError) {
+pub fn Arena.try_new = capacity: usize -> Result(Arena, AllocError) {
     if capacity == 0 { return Err(InvalidLayout); }
     match heap.try_allocate(capacity, 64) {
         Ok(block) => {

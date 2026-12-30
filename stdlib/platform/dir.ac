@@ -38,7 +38,7 @@ pub fn dir.next = cursor: mut DirCursor -> Result(Option(DirEntry), IoError) {
     if kind == 0 { return Ok(None); }
     if kind < 1 { return Err(ReadFailed); }
     if kind > 2 { return Err(ReadFailed); }
-    let made = vec.try_new(u8, 32);
+    let made = Vec.try_new(u8, 32);
     match made {
         Err(_) => { return Err(NoBuffer); }
         Ok(name) => {

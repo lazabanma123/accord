@@ -196,7 +196,7 @@ def main : IO Unit := do
         -- 第一次失败后不再求值。此前取得的每个缓冲区都要在相应出口释放。
         for limit in [:5] do
           let out ← IO.ofExcept (interpret ps true (heapLimit := some limit))
-          let calls := out.events.countP (·.startsWith "Call vec.try_new[")
+          let calls := out.events.countP (·.startsWith "Call Vec.try_new[")
           let frees := out.events.countP (fun e => e.startsWith "F " && e != "F heap")
           unless out.value == (if limit < 4 then -1 else 42) &&
               calls == min (limit + 1) 4 && frees == limit do

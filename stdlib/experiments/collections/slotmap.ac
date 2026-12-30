@@ -7,8 +7,8 @@ impl Copy for NodeSlot {}
 // 空闲链用下标加一，零表示链尾。世代用尽的槽永不再入链。
 struct SlotMap { slots: Vec(NodeSlot), free: usize }
 
-pub fn slotmap.try_new = capacity: usize -> Result(SlotMap, AllocError) {
-    let made = vec.try_new(NodeSlot, capacity);
+pub fn SlotMap.try_new = capacity: usize -> Result(SlotMap, AllocError) {
+    let made = Vec.try_new(NodeSlot, capacity);
     match made {
         Ok(slots) => {
             let zero: usize = 0;

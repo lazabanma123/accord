@@ -59,7 +59,7 @@ private def filled (c : Case) (capacity := 2053) (count := 2053) : String :=
     "struct " ++ c.name ++ " { " ++ c.fields ++ " }\nimpl Copy for " ++ c.name ++ " {}\n"
   "import std.collections.vec;\n" ++ decl ++
   "fn exercise = () -> Result(i32, AllocError) {
-    let xs = vec.try_new(" ++ c.name ++ ", " ++ toString capacity ++ ").try!();
+    let xs = Vec.try_new(" ++ c.name ++ ", " ++ toString capacity ++ ").try!();
     let x: " ++ c.name ++ " = " ++ c.init ++ ";
     let i: usize = 0;
     while i < " ++ toString count ++ " {

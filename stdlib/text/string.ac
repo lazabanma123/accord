@@ -72,21 +72,21 @@ pub fn string.try_append_bytes = (out: mut Vec(u8), text: Str) -> Result((), All
     }
 }
 
-pub fn string.try_new = capacity: usize -> Result(String, AllocError) {
+pub fn String.try_new = capacity: usize -> Result(String, AllocError) {
     let size = capacity;
     if size == 0 { size = 1; }
-    let bytes = vec.try_new(u8, size).try!();
+    let bytes = Vec.try_new(u8, size).try!();
     let s = String(bytes);
     Ok(s)
 }
 
-pub fn string.try_from = text: Str -> Result(String, AllocError) {
-    let s = string.try_new(str.len(text)).try!();
+pub fn String.try_from = text: Str -> Result(String, AllocError) {
+    let s = String.try_new(str.len(text)).try!();
     let wrote = string.try_append(s, text).try!();
     Ok(s)
 }
 
-pub fn string.from_bytes = bytes: Vec(u8) -> Option(String) {
+pub fn String.from_bytes = bytes: Vec(u8) -> Option(String) {
     if utf8.valid(bytes, 0, vec.len(bytes)) {
         let s = String(bytes);
         return Some(s);

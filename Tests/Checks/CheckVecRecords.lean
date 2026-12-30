@@ -36,9 +36,9 @@ private def variant := "import std.collections.vec;
 struct Pools { bytes: Vec(u8), nodes: Vec(i32) }
 enum Doc { Tree(Pools), Empty }
 fn run = () -> Result(i32, AllocError) {
-    let docs = vec.try_new(Doc, 2).try!();
-    let b = vec.try_new(u8, 1).try!();
-    let n = vec.try_new(i32, 1).try!();
+    let docs = Vec.try_new(Doc, 2).try!();
+    let b = Vec.try_new(u8, 1).try!();
+    let n = Vec.try_new(i32, 1).try!();
     let pools = Pools(b, n);
     let t: Doc = Tree(pools);
     let first = vec.try_push(docs, t).try!();
@@ -60,7 +60,7 @@ fn main = () -> i32 {
 -- 原有单一 Owned 元素不额外分配包装，替换最后一项也保留旧值。
 private def direct := "import std.collections.vec;
 fn run = () -> Result(i32, AllocError) {
-    let values = vec.try_new(Owned(i32), 1).try!();
+    let values = Vec.try_new(Owned(i32), 1).try!();
     let a = heap.new(17);
     let n = vec.try_push(values, a).try!();
     let b = heap.new(25);
@@ -99,7 +99,7 @@ import std.core.release;
 struct Audio { data: Owned(i32) }
 impl Release for Audio { fn release = self: Audio -> () { () } }
 enum Wrapped { Item(Audio) }
-fn main = () -> i32 { let v = vec.try_new(Wrapped, 1); 0 }" "RELEASE"
+fn main = () -> i32 { let v = Vec.try_new(Wrapped, 1); 0 }" "RELEASE"
   let escape ← IO.FS.readFile "examples/invalid/vec-arena-escape.ac"
   reject ((escape.replace "fn bad = v: mut Vec(Owned(i32))"
     "struct Item { data: Owned(i32) } fn bad = v: mut Vec(Item)").replace

@@ -2559,7 +2559,7 @@ def escape := include_str "../examples/invalid/arena-escape.ac"
 #guard runs pair 2 42 2
 #guard runs pair 1 (-1) 1
 #guard runs pair 0 (-1) 0
-#guard runs (pair.replace "arena.try_new(8)" "arena.try_new(0)") 2 (-1) 0
+#guard runs (pair.replace "Arena.try_new(8)" "Arena.try_new(0)") 2 (-1) 0
 #guard (runSource pair true).toOption.any fun r =>
   let frees := r.events.toList.filter (·.startsWith "F ")
   r.events.contains "Depend slot=2 parent=1" && match frees with
@@ -2573,7 +2573,7 @@ def twoPools := "import std.memory.owned;
 import std.memory.arena;
 
 fn make = a: mut Arena -> Result(Owned(i32), AllocError) {
-    let pool = arena.try_new(4);
+    let pool = Arena.try_new(4);
     match pool {
         Ok(b) => { return a.try_new(42); }
         Err(err) => { return Err(err); }
@@ -2581,7 +2581,7 @@ fn make = a: mut Arena -> Result(Owned(i32), AllocError) {
 }
 
 fn main = () -> i32 {
-    let pool = arena.try_new(4);
+    let pool = Arena.try_new(4);
     match pool {
         Ok(a) => {
             let r = make(a);
@@ -2598,7 +2598,7 @@ fn main = () -> i32 {
   } fn make").replace "Ok(b) => { return a.try_new(42);" "Ok(b) => { return pick(true, a, b);") "ARENA_ESCAPE"
 
 private def withPool (body : String) :=
-  "import std.memory.arena; import std.memory.owned; " ++ mainFn ("let pool = arena.try_new(8);
+  "import std.memory.arena; import std.memory.owned; " ++ mainFn ("let pool = Arena.try_new(8);
     match pool { Ok(poolValue) => {" ++ body ++ "} Err(_) => {return -2;} }")
 
 -- 失败请求不能推进游标。最后一块跳过填充，刚好填到末尾。
@@ -2619,7 +2619,7 @@ def ranges := withPool "
 #guard (runSource ranges true).toOption.any fun r =>
   r.value == 42 && r.events.contains "Arena [0,1)" && r.events.contains "Arena full cursor=1" &&
   r.events.contains "Arena [4,8)"
-#guard runs (ranges.replace "arena.try_new(8)" "arena.try_new(7)") 3 (-3) 2
+#guard runs (ranges.replace "Arena.try_new(8)" "Arena.try_new(7)") 3 (-3) 2
 #guard runs (ranges.replace "Layout(1, 1)" "Layout(1, 3)") 3 (-1) 1
 
 -- 每轮退出归还一个逻辑槽，游标不回退。第三次失败。
@@ -2630,7 +2630,7 @@ def ranges := withPool "
   } return 0;") 2 2 3
 
 #guard rejects (withPool "let r = poolValue.try_new(42);
-  let other = arena.try_new(4);
+  let other = Arena.try_new(4);
   match other { Ok(b) => { poolValue = b; } Err(_) => { return -1; } }
   match r { Ok(x) => { return x.read(); } Err(_) => {return -1;} }") "ARENA_ESCAPE"
 #guard rejects (withPool "let r = poolValue.try_new(42);
@@ -2699,7 +2699,7 @@ def mixed := include_str "../examples/try-new-result.ac"
 #guard runs mixed 1 (-2) 1
 #guard runs mixed 0 (-1) 0
 
--- 只有未绑定的 arena 才是模块名。池实例和默认堆都走普通 Allocator 特化。
+-- Arena 是类型，arena 可以是池实例。实例和默认堆都走普通 Allocator 特化。
 #guard runs (mixed.replace "pool" "arena") 3 42 3
 #guard rejects (mixed.replace "pool.try_new" "missing.try_new") "UNBOUND"
 #guard rejects (mixed.replace "std.memory.arena" "std.memory.owned") "IMPORT"
@@ -2756,7 +2756,7 @@ def moved := include_str "../examples/invalid/vec-moved.ac"
 #guard rejects (owned.replace "vec.pop(v)" "vec.get(v, 0)") "COPY"
 
 private def withVec (body : String) (ty := "i32") (n := "1") :=
-  "import std.collections.vec; " ++ mainFn ("let made = vec.try_new(" ++ ty ++ ", " ++ n ++ ");
+  "import std.collections.vec; " ++ mainFn ("let made = Vec.try_new(" ++ ty ++ ", " ++ n ++ ");
     match made {Ok(v) => {" ++ body ++ "} Err(_) => {return -1;}}")
 
 #guard rejects (withVec "v.len = 3; return 0;") "VEC_PRIVATE"
@@ -2764,7 +2764,7 @@ private def withVec (body : String) (ty := "i32") (n := "1") :=
 #guard rejects (withVec "let forged: Vec(i32) = Vec(v.buffer, 3); return 0;") "VEC_PRIVATE"
 #guard rejects (withVec "let r = vec.try_push(v, true); return 0;") "TYPE"
 #guard rejects (withVec "let r = vec.pop(i32, v); return 0;") "ARITY"
-#guard rejects ("import std.collections.vec; " ++ mainFn "let r = vec.try_new(1); 0") "ARITY"
+#guard rejects ("import std.collections.vec; " ++ mainFn "let r = Vec.try_new(1); 0") "ARITY"
 #guard runs ((withVec "if vec.len(v) == 0 {return num(T(42));} return 0;").replace "fn main"
   "struct T { n: i32 } impl Copy for T {} fn num = x: T -> i32 { x.n } fn main") 1 42 1
 #guard rejects (withVec "let r: Option(u8) = vec.pop(v); return 0;") "TYPE"
@@ -2786,7 +2786,7 @@ match popped { Some(x) => {return x;} None => {return -4;} }" "i32" "4") 1 42 1
   "u64") 1 42 1
 #guard runs "import std.collections.vec;
 fn main = () -> i32 {
-  let made = vec.try_new(i32, 1);
+  let made = Vec.try_new(i32, 1);
   match made {
     Ok(v) => {
       let i = 0;
@@ -2813,7 +2813,7 @@ fn main = () -> i32 {
 #guard runs "import std.collections.vec;
 fn count = T: Type -> v: ref Vec(T) -> usize { vec.len(v) }
 fn main = () -> i32 {
-  let m = vec.try_new(i32, 1);
+  let m = Vec.try_new(i32, 1);
   match m {
     Ok(v) => {if count(i32, v) == 0 {return 42;} return -1;}
     Err(_) => {return 0;}
@@ -2822,10 +2822,10 @@ fn main = () -> i32 {
 #guard runs "import std.memory.arena;
 import std.collections.vec;
 fn main = () -> i32 {
-  let r = arena.try_new(16);
+  let r = Arena.try_new(16);
   match r {
     Ok(a) => {
-      let m = vec.try_new(Owned(i32), 1);
+      let m = Vec.try_new(Owned(i32), 1);
       match m {Ok(v) => {
         let o = a.try_new(42);
         match o { Ok(x) => {
@@ -2845,7 +2845,7 @@ private def points := "import std.collections.vec;
 struct Point { x: i32, y: i32, z: i32 } impl Copy for Point {}
 
 fn main = () -> i32 {
-    let r = vec.try_new(Point, 1);
+    let r = Vec.try_new(Point, 1);
     match r {
         Ok(v) => {
             let p = Point(7, 14, 21);
@@ -3072,7 +3072,7 @@ fn test = g: Graph -> a: NodeId -> b: NodeId -> i32 {
 }
 
 fn main = () -> i32 {
-    let made = graph.try_new(1);
+    let made = Graph.try_new(1);
     match made {
         Ok(g) => {
             let first = graph.try_add(g, 35);
@@ -3095,7 +3095,7 @@ fn main = () -> i32 {
 -- 复用两个空槽后再扩容，失败时保留两个新值。
 private def freeChain := "import std.experiments.collections.slotmap;
 fn main = () -> i32 {
-    let made = slotmap.try_new(2);
+    let made = SlotMap.try_new(2);
     match made {
         Ok(map) => {
             let first = slotmap.try_insert(map, 5);
@@ -3125,7 +3125,7 @@ fn main = () -> i32 {
 -- 节点扩容失败后，已有节点和边都应保持有效。
 private def failed := "import std.experiments.collections.graph;
 fn main = () -> i32 {
-    let made = graph.try_new(1);
+    let made = Graph.try_new(1);
     match made {
         Ok(g) => {
             let added = graph.try_add(g, 42);
@@ -3150,7 +3150,7 @@ private def nearLimit :=
   let seeded := (source.replace "NodeSlot(1, true, value, 0)" "NodeSlot(4294967294, true, value, 0)").replace
     "NodeId(length - 1, 1)" "NodeId(length - 1, 4294967294)"
   (seeded ++ "fn main = () -> i32 {
-    let made = slotmap.try_new(2);
+    let made = SlotMap.try_new(2);
     match made {
         Ok(map) => {
             let a = map.try_insert(1);
@@ -4029,6 +4029,16 @@ private def alternate := counter.replace "fn main" "interface Alternate { fn mea
   impl Alternate for Counter { fn measure = c: ref Counter -> i32 { c.value } }
   fn main"
 #guard result counter == some 42
+#guard rejects (counter.replace "fn Counter.new" "fn counter.new") "请使用 Counter"
+#guard rejects (counter.replace "Counter.new(20)" "counter.new(20)") "请使用 Counter.new"
+#guard rejects (counter.replace "Counter.new(20)" "Counter.New(20)") "请使用 Counter.new"
+#guard result "struct Box { n:i32 }
+  fn Box.try_new = n:i32 -> Box { Box(n) }
+  impl Box { fn try_new = b:ref Box -> i32 { b.n } }
+  fn main = () -> i32 { let b = Box.try_new(42); b.try_new() }" == some 42
+#guard result "struct box { n:i32 }
+  fn box.new = n:i32 -> box { box(n) }
+  fn main = () -> i32 { let x = box.new(42); x.n }" == some 42
 #guard rejects alternate "AMBIGUOUS:"
 #guard result (alternate.replace "c.measure()" "Measure.measure(c)") == some 42
 #guard result (alternate.replace "c.measure()" "Alternate.measure(c)") == some 21
@@ -4062,6 +4072,8 @@ private def lateSelf := "interface P { fn join: i32 -> Self -> i32; }
 
 private def mixed := include_str "../examples/collection-methods.ac"
 #guard Aggregates.runs mixed 5 42 5
+#guard rejects (mixed.replace "Vec.try_new" "vec.try_new") "请使用 Vec.try_new"
+#guard rejects (mixed.replace "HashMap.try_new" "Hashmap.try_new") "请使用 HashMap.try_new"
 #guard (List.range 5).all fun n => Aggregates.runs mixed n (-1) n
 #guard rejects (mixed.replace "std.collections.iter" "std.collections.vec") "METHOD:"
 #guard result (mixed.replace "ys.fold(0," "Foldable.fold(ys, 0,") == some 42
@@ -4100,7 +4112,7 @@ fn main = () -> i32 {
 }" == some 42
 #guard result "import std.collections.iter;
   fn run = () -> Result(i32, AllocError) {
-    let v = vec.try_new(i32, 1).try!();
+    let v = Vec.try_new(i32, 1).try!();
     let n = v.try_push(0).try!();
     { let update = fn x: i32 -> () { v.set(0, x); }; update(42); }
     Ok(v.fold(0, fn (a: i32, x: i32) -> i32 { a + x }))

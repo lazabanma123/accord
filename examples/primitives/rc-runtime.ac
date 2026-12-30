@@ -134,8 +134,8 @@ fn run = a: Arena -> b: Arena -> i32 {
 }
 
 fn main = () -> i32 {
-    let a = arena.try_new(8);
-    let b = arena.try_new(4);
+    let a = Arena.try_new(8);
+    let b = Arena.try_new(4);
     match a {
         Ok(x) => {
             match b {

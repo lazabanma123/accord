@@ -19,7 +19,7 @@ pub fn fs.write_file = (path: ref Vec(u8), bytes: ref Vec(u8)) -> Result((), IoE
 // 保留平台枚举顺序。条目和名称随结果移交，失败时释放已经收集的条目。
 pub fn fs.list = path: ref Vec(u8) -> Result(Vec(DirEntry), IoError) {
     let cursor = dir.open(path).try!();
-    let made = vec.try_new(DirEntry, 8);
+    let made = Vec.try_new(DirEntry, 8);
     match made {
         Err(_) => { return Err(NoBuffer); }
         Ok(entries) => {

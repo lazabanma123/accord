@@ -103,7 +103,7 @@ fn check = bytes: mut Vec(u8) -> Result(i32, AllocError) {
 }
 
 fn main = () -> i32 {
-    let made = vec.try_new(u8, 1);
+    let made = Vec.try_new(u8, 1);
     match made {
         Err(e) => { match e { OutOfMemory => { return -1; } InvalidLayout => { return 34; } } }
         Ok(bytes) => {

@@ -3,7 +3,7 @@ import std.text.string;
 import std.text.utf8;
 
 fn check_utf8 = () -> Result(Bool, AllocError) {
-    let data = vec.try_new(u8, 4).try!();
+    let data = Vec.try_new(u8, 4).try!();
     let a = vec.try_push(data, 0xf4).try!();
     let b = vec.try_push(data, 0x8f).try!();
     let c = vec.try_push(data, 0xbf).try!();
@@ -38,13 +38,13 @@ fn check_utf8 = () -> Result(Bool, AllocError) {
     vec.set(data, 1, 0);
     if utf8.valid(data, 1, 2) == false { return Ok(false); }
     if utf8.valid(data, 0, 2) { return Ok(false); }
-    let bad = string.from_bytes(data);
+    let bad = String.from_bytes(data);
     match bad { None => { return Ok(true); } Some(_) => { return Ok(false); } }
 }
 
 // --heap-limit 1 让“猫”的首个字节写入成功，第二个字节扩容失败。
 fn probe = () -> Result(i32, AllocError) {
-    let s = string.try_new(2).try!();
+    let s = String.try_new(2).try!();
     let first = string.try_append(s, "a").try!();
     let more = string.try_append(s, "猫");
     match more {
@@ -72,7 +72,7 @@ fn run = () -> Result(i32, AllocError) {
     if status != 0 { return Ok(status); }
     let ok = check_utf8().try!();
     if ok == false { return Ok(1); }
-    let data = vec.try_new(u8, 1).try!();
+    let data = Vec.try_new(u8, 1).try!();
     let wrote = string.try_append_bytes(data, "GET /猫").try!();
     if string.eq_range(data, 0, 4, "GET ") == false { return Ok(2); }
     if string.eq_range(data, 0, 4, "Get ") { return Ok(3); }
@@ -83,7 +83,7 @@ fn run = () -> Result(i32, AllocError) {
     if string.eq_range(data, 7, 4, "") { return Ok(7); }
     if string.eq_range(data, 9, 9, "") { return Ok(8); }
     if string.eq_range(data, 8, 8, "") == false { return Ok(9); }
-    let valid = string.from_bytes(data);
+    let valid = String.from_bytes(data);
     match valid {
         None => { return Ok(10); }
         Some(text) => {
@@ -95,14 +95,14 @@ fn run = () -> Result(i32, AllocError) {
             match past { None => {} Some(_) => { return Ok(14); } }
         }
     }
-    let empty = string.try_from("").try!();
+    let empty = String.try_from("").try!();
     if string.len(empty) != 0 { return Ok(15); }
     let original = "é";
     let alias = original;
     if str.len(original) != 2 { return Ok(23); }
     let missing = str.get(alias, 2);
     match missing { Some(_) => { return Ok(24); } None => {} }
-    let s = string.try_from(alias).try!();
+    let s = String.try_from(alias).try!();
     if string.len(s) != 2 { return Ok(16); }
     Ok(42)
 }

@@ -7,5 +7,5 @@ fn read = source: ref Owned(i32) -> (acc: i32, i: usize) -> i32 {
 fn main = () -> i32 {
     let a = heap.new(7);
     let visit = read(a);
-    iter.fold_range(iter.range(0, 6), 0, visit)
+    iter.fold_range(Iterator.range(0, 6), 0, visit)
 }

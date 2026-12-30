@@ -1,6 +1,6 @@
 import std.memory.arena;
 fn main = () -> i32 {
-    match arena.try_new(8) {
+    match Arena.try_new(8) {
         Ok(pool) => {
             match pool.try_new(35) {
                 Ok(x) => {

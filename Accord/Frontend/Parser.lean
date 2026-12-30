@@ -403,7 +403,10 @@ mutual
     let receiver ← peek
     if receiver.text == "heap" && (← peek 2).text != "try_new" then
       return ← storageMatch p nested
-    if (← peek 1).text != "." || (← peek 2).text != "try_new" then
+    -- 允许 match v.Vec.try_new(...)，只前瞻路径，不消费词元。
+    let mut last := 0
+    while (← peek (last + 1)).text == "." do last := last + 2
+    if last == 0 || (← peek last).text != "try_new" then
       let src ← name
       return .cases p src (← matchArms nested)
     let call ← expr
@@ -690,7 +693,8 @@ private def validateOwners (m : Module) (library : Option String) : Except Strin
   for f in m.funcs do
     let isMember := f.method.isSome
     let [headName,member] := f.name.text.splitOn "." | continue
-    if !isMember && library.map Stdlib.stem == some headName then continue
+    -- try_new 保留给类型构造和分配器接收者，不能借标准库模块前缀声明。
+    if !isMember && member != "try_new" && library.map Stdlib.stem == some headName then continue
     let (owner,args) ← if isMember then do
         match f.receiver? with
         | some (.named n) => pure (n,[])
@@ -699,7 +703,11 @@ private def validateOwners (m : Module) (library : Option String) : Except Strin
       else pure (headName,[])
     let ps := ((m.records.find? (·.name.text == owner)).map RecordDef.parameters).orElse fun _ =>
       (m.enums.find? (·.name.text == owner)).map EnumDef.parameters
-    let some ps := ps | throw (f.name.error s!"METHOD: {owner} 必须在本模块定义，跨模块扩展请实现接口")
+    let some ps := ps | do
+      let types := m.records.map (·.name.text) ++ m.enums.map (·.name.text)
+      if let some correct := types.find? (·.toLower == owner.toLower) then
+        throw (f.name.error s!"METHOD: 类型名区分大小写，请使用 {correct}")
+      throw (f.name.error s!"METHOD: {owner} 必须在本模块定义，跨模块扩展请实现接口")
     if isMember && ps.map (fun t => Ty.named t.text) != args then
       throw (f.name.error s!"METHOD: impl 应使用 {owner} 声明中的类型形参")
     if !isMember && m.enums.any (fun d => d.name.text == owner && d.variants.any (·.1.text == member)) then

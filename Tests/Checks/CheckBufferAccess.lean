@@ -25,7 +25,7 @@ private def writeBack (x : Nat) := Op.mem (.write x 0) "buf"
 private def exampleSrc := r#"
 import std.collections.vec;
 fn exercise = () -> Result(i32, AllocError) {
-    let rows = vec.try_new(i64, 1).try!();
+    let rows = Vec.try_new(i64, 1).try!();
     let n = vec.try_push(rows, -13).try!();
     let saved = vec.get(rows, 0);
     if vec.set(rows, 1, 88) { return Ok(1); }

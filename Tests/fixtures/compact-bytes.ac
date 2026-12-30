@@ -5,12 +5,12 @@ impl Copy for Odd {}
 
 // 覆盖 u8 的每个值，检查多次扩容后相邻字节、末项和长度是否完整。
 fn exercise = () -> Result(i32, AllocError) {
-    let invalid = vec.try_new(f64, 18446744073709551615);
+    let invalid = Vec.try_new(f64, 18446744073709551615);
     match invalid {
         Err(e) => { match e { InvalidLayout => {} OutOfMemory => { return Ok(1); } } }
         Ok(_) => { return Ok(2); }
     }
-    let xs = vec.try_new(u8, 3).try!();
+    let xs = Vec.try_new(u8, 3).try!();
     let i: usize = 0;
     while i < 256 {
         let x = as_overflow(u8, i);
@@ -32,7 +32,7 @@ fn exercise = () -> Result(i32, AllocError) {
     }
     if vec.len(xs) != 0 { return Ok(8); }
     // 首个 value 的偏移为 1。11 字节步长下，交换不能读写相邻元素。
-    let records = vec.try_new(Odd, 3).try!();
+    let records = Vec.try_new(Odd, 3).try!();
     let a = Odd(255, -9223372036854775808, -1);
     let b = Odd(1, 9223372036854775807, -32768);
     let na = vec.try_push(records, a).try!();

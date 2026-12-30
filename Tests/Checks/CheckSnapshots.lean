@@ -12,7 +12,7 @@ struct Row { a: i32, b: u32, c: f64, d: i32, e: i64, f: i32, g: i32 }
 impl Copy for Row {}
 
 fn exercise = () -> Result(i32, AllocError) {
-    let rows = vec.try_new(Row, 1).try!();
+    let rows = Vec.try_new(Row, 1).try!();
     let first = Row(-2147483648, 4294967295, -0.0, -1, -7, 3, 42);
     let n = vec.try_push(rows, first).try!();
     let saved = vec.get(rows, 0);

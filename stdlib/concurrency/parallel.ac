@@ -63,7 +63,7 @@ fn parallel_try_map = name: Identifier -> T: Type -> U: Type -> work: Identifier
             let batch_stop = vec.len(batch_input);
             let batch_capacity = batch_stop;
             if batch_capacity == 0 { batch_capacity = 1; }
-            let batch_out = vec.try_new(#U, batch_capacity).try!();
+            let batch_out = Vec.try_new(#U, batch_capacity).try!();
             let batch_i: usize = 0;
             while batch_i < batch_stop {
                 let batch_j = batch_i + 1;

@@ -2,12 +2,12 @@ import std.collections.iter;
 import std.collections.hashmap;
 
 fn run = () -> Result(i32, AllocError) {
-    let xs = vec.try_new(i32, 2).try!();
+    let xs = Vec.try_new(i32, 2).try!();
     let n = xs.try_push(10).try!();
     let m = xs.try_push(11).try!();
     let ys = xs.try_map(i32, fn x: i32 -> i32 { x * 2 }).try!();
     let sum = ys.fold(0, fn (acc: i32, x: i32) -> i32 { acc + x });
-    let scores = hashmap.try_new(i32, i32, 4).try!();
+    let scores = HashMap.try_new(i32, i32, 4).try!();
     let key = xs.get(1);
     match key {
         Some(k) => {

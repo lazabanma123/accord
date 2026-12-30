@@ -5,11 +5,11 @@ struct Machine {
 }
 
 fn machine = () -> Result(Machine, AllocError) {
-    let request = vec.try_new(i32, 4096);
+    let request = Vec.try_new(i32, 4096);
     let ram = request.try!();
-    let screen = vec.try_new(i32, 2048).try!();
-    let regs = vec.try_new(i32, 16).try!();
-    let stack = vec.try_new(i32, 16).try!();
+    let screen = Vec.try_new(i32, 2048).try!();
+    let regs = Vec.try_new(i32, 16).try!();
+    let stack = Vec.try_new(i32, 16).try!();
     let vm = Machine(ram, screen, regs, stack);
     Ok(vm)
 }

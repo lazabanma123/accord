@@ -7,7 +7,7 @@ fn maybe_swap = (x: mut Owned(i32), y: mut Owned(i32), flip: Bool) -> () {
 }
 
 fn make = flip: Bool -> Result(i32, AllocError) {
-    let pool = arena.try_new(4);
+    let pool = Arena.try_new(4);
     match pool {
         Ok(p) => {
             let r = p.try_new(7);

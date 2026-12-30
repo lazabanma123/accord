@@ -2,7 +2,7 @@ import std.memory.arena;
 import std.collections.vec;
 
 fn bad = v: mut Vec(Owned(i32)) -> () {
-    let r = arena.try_new(16);
+    let r = Arena.try_new(16);
     match r {
         Ok(a) => {
             let o = a.try_new(42);

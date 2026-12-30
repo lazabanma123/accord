@@ -26,7 +26,7 @@ fn expect_score = map: ref HashMap(Label, Score) -> key: Label -> points: i32 ->
 }
 
 fn exercise_map = () -> Result(i32, AllocError) {
-    let map = hashmap.try_new(Label, Score, 4).try!();
+    let map = HashMap.try_new(Label, Score, 4).try!();
     let a = Label(1, 0);
     let b = Label(2, 0);
     let c = Label(3, 0);
@@ -101,7 +101,7 @@ fn exercise_map = () -> Result(i32, AllocError) {
 }
 
 fn exercise_set = () -> Result(i32, AllocError) {
-    let ids = set.try_new(i32, 1).try!();
+    let ids = Set.try_new(i32, 1).try!();
     let first = set.try_insert(ids, -1).try!();
     if first == false { return Ok(-48); }
     let duplicate = set.try_insert(ids, -1).try!();
@@ -126,7 +126,7 @@ fn exercise_set = () -> Result(i32, AllocError) {
 }
 
 fn main = () -> i32 {
-    let empty = hashmap.try_new(i32, i32, 0);
+    let empty = HashMap.try_new(i32, i32, 0);
     match empty {
         Ok(_) => { return -37; }
         Err(e) => { match e { InvalidLayout => {} OutOfMemory => { return -38; } } }

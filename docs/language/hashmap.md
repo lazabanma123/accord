@@ -6,7 +6,7 @@
 import std.collections.hashmap;
 
 fn lookup = () -> Result(i32, AllocError) {
-    let scores = hashmap.try_new(i32, i32, 4).try!();
+    let scores = HashMap.try_new(i32, i32, 4).try!();
     let added = hashmap.try_insert(scores, 7, 42).try!();
     let value = hashmap.get(scores, 7);
     match value {
@@ -31,7 +31,7 @@ fn main = () -> i32 {
 
 | 操作 | 结果 |
 | --- | --- |
-| `hashmap.try_new(K, V, n)`、`set.try_new(K, n)` | 构造容量为 n 的容器，返回 `Result`。零容量返回 `Err(InvalidLayout)`。 |
+| `HashMap.try_new(K, V, n)`、`Set.try_new(K, n)` | 构造容量为 n 的容器，返回 `Result`。零容量返回 `Err(InvalidLayout)`。 |
 | `hashmap.len(m)`、`set.len(s)` | 当前键数。 |
 | `hashmap.capacity(m)`、`set.capacity(s)` | 无需扩容时能容纳的键总数。 |
 | `hashmap.try_insert(m, key, value)` | 新增返回 `Ok(true)`。已有等价键时保留原键，覆写值并返回 `Ok(false)`。 |

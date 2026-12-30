@@ -9,7 +9,7 @@ impl Copy for Wide {}
 struct Parcel { payload: Owned(i32), id: i32 }
 
 fn exercise = () -> Result(i32, AllocError) {
-    let values = vec.try_new(Nested, 1).try!();
+    let values = Vec.try_new(Nested, 1).try!();
     let one = Nested(Tag(-32768), 0xffffffffffffffff);
     let two = Nested(Tag(32767), 42);
     let a = vec.try_push(values, one).try!();
@@ -26,12 +26,12 @@ fn exercise = () -> Result(i32, AllocError) {
         }
         None => { return Ok(6); }
     }
-    let wide = vec.try_new(Wide, 1).try!();
+    let wide = Vec.try_new(Wide, 1).try!();
     let record = Wide(0, 1, 2, 3, -128);
     let width = vec.try_push(wide, record).try!();
     let item = vec.pop(wide);
     match item { Some(w) => { if w.e != (-128) { return Ok(10); } } None => { return Ok(11); } }
-    let packets = vec.try_new(Parcel, 1).try!();
+    let packets = Vec.try_new(Parcel, 1).try!();
     let p = heap.new(17);
     let q = heap.new(25);
     let first = Parcel(p, 1);

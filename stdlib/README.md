@@ -2,7 +2,7 @@
 
 路径从 `stdlib/` 起算，以 `std` 开头，目录和文件名用点连接，省略 `.ac`。例如 [Vec](collections/vec.ac) 在 `collections/` 下，程序写 `import std.collections.vec;`。下表省略 `std.` 前缀。[语言手册](../docs/language/README.md#标准库)给出用法和限制。
 
-用 `vec.try_new(i32, 4)` 创建向量，再用 `xs.try_push(1)` 和 `xs.len()` 操作它。需要 `xs.fold(...)` 或 `xs.try_map(...)` 时导入 `std.collections.iter`。多参数集合操作请在一对括号内给齐实参。见[方法调用规则](../docs/language/README.md#方法调用)和[集合示例](../examples/collection-methods.ac)。
+用 `Vec.try_new(i32, 4)` 创建向量，再用 `xs.try_push(1)` 和 `xs.len()` 操作它。需要 `xs.fold(...)` 或 `xs.try_map(...)` 时导入 `std.collections.iter`。多参数集合操作请在一对括号内给齐实参。见[方法调用规则](../docs/language/README.md#方法调用)和[集合示例](../examples/collection-methods.ac)。
 
 ## 基础与平台
 

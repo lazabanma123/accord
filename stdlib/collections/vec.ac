@@ -5,7 +5,7 @@ import std.core.option;
 // 元素仅占用 [0,len)。原始块和长度一起移交，外部不能单独改写字段。
 struct Vec(T) { buffer: Buffer, len: usize }
 
-pub fn vec.try_new = (T: Type, capacity: usize) -> Result(Vec(T), AllocError) {
+pub fn Vec.try_new = (T: Type, capacity: usize) -> Result(Vec(T), AllocError) {
     let stride: usize = element_stride();
     let limit: usize = element_limit();
     if capacity == 0 { return Err(InvalidLayout); }

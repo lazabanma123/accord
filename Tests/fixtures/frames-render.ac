@@ -78,9 +78,9 @@ fn render = (nodes: ref Vec(Cell), text: ref Vec(u8), out: mut Vec(u8), id: usiz
 }
 
 fn demo = () -> Result(i32, AllocError) {
-    let nodes = vec.try_new(Cell, 96).try!();
-    let text = vec.try_new(u8, 1).try!();
-    let out = vec.try_new(u8, 194).try!();
+    let nodes = Vec.try_new(Cell, 96).try!();
+    let text = Vec.try_new(u8, 1).try!();
+    let out = Vec.try_new(u8, 194).try!();
     let id: usize = 0;
     let n = 0;
     while n < 96 {

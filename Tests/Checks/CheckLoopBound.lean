@@ -74,7 +74,7 @@ private def src := r#"
 import std.collections.vec;
 
 fn scan = limit: usize -> Result(i32, AllocError) {
-    let xs = vec.try_new(i32, 2).try!();
+    let xs = Vec.try_new(i32, 2).try!();
     let a = vec.try_push(xs, 7).try!();
     let b = vec.try_push(xs, 41).try!();
     let i: usize = 0;

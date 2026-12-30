@@ -4,7 +4,7 @@ struct Row { a: i32, b: u32, c: f64, d: i32, e: i64, f: i32, g: i32 }
 impl Copy for Row {}
 
 fn churn = () -> Result(i32, AllocError) {
-    let rows = vec.try_new(Row, 1).try!();
+    let rows = Vec.try_new(Row, 1).try!();
     let n = vec.try_push(rows, Row(0, 1, 2.5, 3, 4, 5, 6)).try!();
     let i: i32 = 0;
     while i < 1000000 {

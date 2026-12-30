@@ -188,7 +188,7 @@ private def generate (prepare : Prepare) (snapshot : Module) (g : Generator) (ar
                     result := .named "SyntaxValue", body := init ++ body}
   let m := {m with target := snapshot.target, funcs := m.funcs.push f}
   -- 只引入生成器实际调用的 Vec 库，不导入目标程序的函数和 FFI。
-  let usesVec := (scan [] body [] true).names.any (·.startsWith "vec.")
+  let usesVec := (scan [] body [] true).names.any fun n => n.startsWith "Vec." || n.startsWith "vec."
   let libs := if usesVec && snapshot.libraries.contains "collections.vec" then #[{site with text := "collections.vec"}] else #[]
   let (m,next) ← prepare (← Stdlib.attach libs m) limits
   let ps ← compile (← Data.prepare m limits.instances) false

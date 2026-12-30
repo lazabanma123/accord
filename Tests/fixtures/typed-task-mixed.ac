@@ -4,7 +4,7 @@ import std.concurrency.task;
 struct Pair { left: Vec(i32), right: Vec(i32) }
 
 fn single = x: i32 -> Result(Vec(i32), AllocError) {
-    let v = vec.try_new(i32, 1).try!();
+    let v = Vec.try_new(i32, 1).try!();
     let size = vec.try_push(v, x).try!();
     Ok(v)
 }

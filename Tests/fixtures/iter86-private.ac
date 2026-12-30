@@ -1,7 +1,7 @@
 import std.collections.iter;
 
 fn main = () -> i32 {
-    let it = iter.range(2, 5);
+    let it = Iterator.range(2, 5);
     if it.position == 2 { return 42; }
     0
 }

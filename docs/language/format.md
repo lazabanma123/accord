@@ -6,7 +6,7 @@
 import std.text.fmt;
 
 fn run = () -> Result(i32, AllocError) {
-    let bytes = vec.try_new(u8, 20).try!();
+    let bytes = Vec.try_new(u8, 20).try!();
     let n: i64 = -42;
     display(n, bytes).try!();
     let parsed = fmt.parse_i64(bytes, 0, vec.len(bytes));

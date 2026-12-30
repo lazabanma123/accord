@@ -9,7 +9,7 @@ fn shift = by: i32 -> x: i32 -> i32 { x + by }
 fn add_pair = (sum: i32, x: i32) -> i32 { sum + x }
 
 fn calculate = () -> Result(i32, AllocError) {
-    let xs = vec.try_new(i32, 2).try!();
+    let xs = Vec.try_new(i32, 2).try!();
     let first = xs.try_push(10).try!();
     let second = xs.try_push(12).try!();
     let add_ten = shift(10);
@@ -33,14 +33,14 @@ fn main = () -> i32 {
 
 | 调用 | 行为 |
 | --- | --- |
-| `iter.range(start, stop)` | 返回 `Iterator`，依次给出 `[start, stop)` 内的 `usize`。起点大于或等于终点时范围为空。 |
+| `Iterator.range(start, stop)` | 返回 `Iterator`，依次给出 `[start, stop)` 内的 `usize`。起点大于或等于终点时范围为空。 |
 | `iter.next(it)` | 推进游标，返回 `Some(i)`。耗尽后重复调用都返回 `None`。 |
-| `iter.indices(xs)` | 取向量当前长度，等同于 `iter.range(0, vec.len(xs))`。 |
+| `Iterator.indices(xs)` | 取向量当前长度，等同于 `Iterator.range(0, vec.len(xs))`。 |
 | `iter.enumerate(it, xs)` | 推进游标，返回 `Option(IterItem(T))`。匹配到 `Some(item)` 后，通过 `item.index` 和 `item.value` 读取下标与元素副本。 |
 
-`Iterator` 可以复制，每份副本独立前进。用 `iter.range` 或 `iter.indices` 创建游标，位置与上界字段只在模块内可见。游标没有保存向量的借用，`iter.enumerate` 每次都从传入的向量取值。创建游标之后追加的元素不会扩大原范围，尚未访问的位置会读到最新内容。若下一个位置已经越界，枚举返回 `None` 并结束该游标，之后再追加也不会恢复。
+`Iterator` 可以复制，每份副本独立前进。用 `Iterator.range` 或 `Iterator.indices` 创建游标，位置与上界字段只在模块内可见。游标没有保存向量的借用，`iter.enumerate` 每次都从传入的向量取值。创建游标之后追加的元素不会扩大原范围，尚未访问的位置会读到最新内容。若下一个位置已经越界，枚举返回 `None` 并结束该游标，之后再追加也不会恢复。
 
-`iter.indices` 只看长度。枚举、折叠和映射会读取元素，要求输入类型实现 `Copy`。要从向量移出独占资源，可使用 [vec.pop](README.md#动态向量)。
+`Iterator.indices` 只看长度。枚举、折叠和映射会读取元素，要求输入类型实现 `Copy`。要从向量移出独占资源，可使用 [vec.pop](README.md#动态向量)。
 
 ## 用闭包处理一组值
 

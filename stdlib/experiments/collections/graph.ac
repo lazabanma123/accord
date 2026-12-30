@@ -7,11 +7,11 @@ struct GraphEdge {
 impl Copy for GraphEdge {}
 struct Graph { nodes: SlotMap, edges: Vec(GraphEdge) }
 
-pub fn graph.try_new = capacity: usize -> Result(Graph, AllocError) {
-    let made = slotmap.try_new(capacity);
+pub fn Graph.try_new = capacity: usize -> Result(Graph, AllocError) {
+    let made = SlotMap.try_new(capacity);
     match made {
         Ok(nodes) => {
-            let links = vec.try_new(GraphEdge, capacity);
+            let links = Vec.try_new(GraphEdge, capacity);
             match links {
                 Ok(edges) => {
                     let g = Graph(nodes, edges);

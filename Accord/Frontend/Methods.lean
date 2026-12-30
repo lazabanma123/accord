@@ -39,6 +39,15 @@ private def selfPosition (m : Module) (name k : String) (arity : Nat) : Option N
     rest := tail
   failure
 
+-- 只在未绑定的限定名查找失败后建议拼写，绝不按大小写折叠选择目标。
+def checkAssociatedSpelling (ctx : Context) (t : Token) : Gen Unit := do
+  if (find? ctx.m t.text).isSome then return
+  let folded := t.text.toLower
+  let hits := ctx.m.funcs.filter fun f =>
+    f.method.isNone && !f.libraryPrivate && f.name.text.toLower == folded
+  if let #[f] := hits then
+    throw (t.error s!"METHOD: {t.text} 区分大小写，请使用 {f.name.text}")
+
 private structure Candidate where
   impl : Option Implementation
   target : Ty

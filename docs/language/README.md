@@ -123,7 +123,7 @@ fn main = () -> i32 {
 - [std.lang.reflect](../../stdlib/lang/reflect.ac) 与 [std.lang.oop](../../stdlib/lang/oop.ac) 提供[编译期反射、派生和方法转发](#l2-声明生成器)。
 - [std.concurrency.task](../../stdlib/concurrency/task.ac) 提供任务句柄、启动和等待。[std.experiments.concurrency.par](../../stdlib/experiments/concurrency/par.ac) 生成两个任务共享输入的普通函数，见[任务与等待](#任务与等待)。
 - [std.collections.vec](../../stdlib/collections/vec.ac) 提供可扩容的 `Vec(T)`，见[动态向量](#动态向量)。
-- [std.memory.arena](../../stdlib/memory/arena.ac) 导入 `std.memory.owned`，提供固定容量的 `Arena` 和 `arena.try_new`。见[父子一同返回](../../examples/arena.ac)。
+- [std.memory.arena](../../stdlib/memory/arena.ac) 导入 `std.memory.owned`，提供固定容量的 `Arena` 和 `Arena.try_new`。见[父子一同返回](../../examples/arena.ac)。
 - [std.memory.owned](../../stdlib/memory/owned.ac) 导入 std.memory.alloc，提供[可失败的构造函数](#分配与初始化) `try_new`。
 
 未知模块、重复导入、在声明后导入和顶层重名会报 `IMPORT`。当前导入 `std.numeric.int` 时不能在顶层重新定义 `add_overflow`，导入 `std.memory.mem` 时同理不能重新定义 `replace`。局部名字仍可遮蔽。库函数不会自动成为调用方的公开 API。修改库源码后重新构建解释器即可，运行时无需指定库路径。
@@ -347,7 +347,7 @@ fn main = () -> i32 {
 | `impl Counter { … }` | `c.bump(1)` | 固有方法。接收者是第一个运行期参数，可按值移交、用 `ref` 借读或用 `mut` 写回 |
 | `impl Measure for Counter { … }` | `c.measure()` 或 `Measure.measure(c)` | 接口扩展。接口签名中第一个运行期参数须为 `Self` 才能点调用 |
 
-关联函数和固有方法跟随结构体或枚举在同一文件定义。对外调用时公开类型和对应的 `pub fn`。泛型固有方法写在 `impl Box(T)` 内，沿用类型声明的形参。标准库也沿用 `vec.try_new(i32, 4)` 这样的模块限定名。已有的 `vec.len(xs)` 和 `xs.len()` 都能用。
+关联函数和固有方法跟随结构体或枚举在同一文件定义。对外调用时公开类型和对应的 `pub fn`。泛型固有方法写在 `impl Box(T)` 内，沿用类型声明的形参。关联函数的前缀必须和类型声明逐字一致。导入 `std.collections.vec` 后写 `Vec.try_new(i32, 4)`，写成 `vec.try_new` 会报错。若用 `let v = import!(std.collections.vec);` 绑定模块，则写 `v.Vec.try_new(i32, 4)`。已创建的值可写 `xs.len()`，也保留实例方法的库入口 `vec.len(xs)`。
 
 跨模块扩展请定义接口并实现它。普通导入使公开接口在本文件可见。通过模块别名构造的值仍可调用公开固有方法。只通过 `let m = import!(lib);` 绑定模块时，可写 `m.Measure.measure(c)`，不会顺带开放 `c.measure()`。两个可见接口提供同名方法时，显式写接口名选择。导入顺序不决定优先级。
 
@@ -485,7 +485,7 @@ fn main = () -> i32 {
 - `heap.try_new(value)` 选择默认堆，`pool.try_new(value)` 选择绑定到 `pool` 的分配器。两者从初值推导载荷类型，返回 `Result(Owned(T), AllocError)`。也可以用 `try_new(T, allocator, value)` 显式指定类型。整数、`Bool` 和非空的扁平 `Copy` 结构可用，结构中的字段须为整数或 `Bool`。见[分配 Point](../../examples/allocator.ac)。支持 `.read()`、`.write`、移交和显式 `clone`。
 - `Buffer` 是编译器内建的不透明资源类型。需要原始存储时，导入 `std.memory.alloc`，用 `let l = Layout(32, 8);` 和 `let r = allocate(allocator, l);` 得到 `Result(Buffer, AllocError)`。大小按字节计且须为正，对齐须为 2 的幂。错误变体为 `InvalidLayout` 和 `OutOfMemory`。
 - 成功分支里，`buffer_size(block)` 和 `buffer_align(block)` 返回 `usize`。`buffer_byte(block, i)` 在边界内读出新块的零字节。`Buffer` 不支持直接读写类型值或克隆。用 `let item: Owned(i32) = init_buffer(block, 42);` 在同一槽完成初始化，旧名立即失效。直接初始化会检查实际布局，建议优先用能返回错误的 `try_new`。
-- 选择 Arena 时，只需导入 `std.memory.arena`。用 `match arena.try_new(8)` 申请 8 字节的池，匹配到 `Ok(pool)` 后可用 `pool.try_new(42)` 在池内构造对象。局部绑定优先于同名模块。见[混合分配示例](../../examples/try-new-result.ac)。同一实例按对齐顺序分配，失败不推进游标。退出时先清理子对象，整块空间在 Arena 退出时收回。配额分别计入后备块和每个活子块。
+- 选择 Arena 时，只需导入 `std.memory.arena`。用 `match Arena.try_new(8)` 申请 8 字节的池，匹配到 `Ok(pool)` 后可用 `pool.try_new(42)` 在池内构造对象。`Arena` 是类型名，`pool` 是分配器实例，实例也可以命名为 `arena`。见[混合分配示例](../../examples/try-new-result.ac)。同一实例按对齐顺序分配，失败不推进游标。退出时先清理子对象，整块空间在 Arena 退出时收回。配额分别计入后备块和每个活子块。
 - 作用域内可以移动 Arena 或其子对象。要把局部 Arena 分配的值交给调用方，须一同返回原 Arena。若使用调用者提供的 Arena，可以单独返回子对象。见[父子一同返回](../../examples/arena.ac)和[子对象单独逃逸的反例](../../examples/invalid/arena-escape.ac)。
 
 ### 动态向量
@@ -494,7 +494,7 @@ fn main = () -> i32 {
 
 | 调用 | 结果 |
 | --- | --- |
-| `vec.try_new(i32, 1)` | 申请一个元素的容量，返回 `Result(Vec(i32), AllocError)`。容量为零或总字节数超过 `usize` 时返回 `InvalidLayout`。 |
+| `Vec.try_new(i32, 1)` | 申请一个元素的容量，返回 `Result(Vec(i32), AllocError)`。容量为零或总字节数超过 `usize` 时返回 `InvalidLayout`。 |
 | `vec.try_push(v, x)` | 成功时写回向量并返回新长度 `Ok(len)`。扩容失败返回 `Err(OutOfMemory)`，原有元素和容量不变。 |
 | `vec.len(v)`、`vec.capacity(v)` | 读取已构造元素数和可容纳的元素数，单位都是元素。 |
 | `vec.get(v, i)` | 返回 `Some(x)` 或 `None`。只支持可复制的元素，下标须小于长度。 |
@@ -514,14 +514,14 @@ fn main = () -> i32 {
 
 | 调用 | 行为 |
 | --- | --- |
-| `graph.try_new(2)` | 分别为节点和边申请初始容量 2，返回 `Result(Graph, AllocError)`。容量必须为正。 |
+| `Graph.try_new(2)` | 分别为节点和边申请初始容量 2，返回 `Result(Graph, AllocError)`。容量必须为正。 |
 | `graph.try_add(g, 35)` | 优先复用空槽，返回 `Result(NodeId, AllocError)`。 |
 | `graph.get(g, id)` | 返回 `Option(i32)`。越界、空槽和世代不符均返回 `None`。 |
 | `graph.try_connect(g, a, b)` | 新增有向边返回 `Ok(true)`，重复边或无效端点返回 `Ok(false)`，扩容失败返回 `Err`。允许自环。 |
 | `graph.has_edge(g, a, b)`、`graph.edge_count(g)` | 分别查询指定方向的边是否存在，以及边的总数。 |
 | `graph.remove(g, id)` | 成功时返回旧值 `Some(old)` 并清掉关联边。无效 ID 返回 `None`，图保持不变。 |
 
-只需要保存带 ID 的值时，可直接导入 `std.experiments.collections.slotmap`，使用 `slotmap.try_new`、`slotmap.try_insert`、`slotmap.get` 和 `slotmap.remove`。见[复用槽位](../../examples/slotmap.ac)和[删除环中的节点](../../examples/graph.ac)。
+只需要保存带 ID 的值时，可直接导入 `std.experiments.collections.slotmap`，使用 `SlotMap.try_new`、`slotmap.try_insert`、`slotmap.get` 和 `slotmap.remove`。见[复用槽位](../../examples/slotmap.ac)和[删除环中的节点](../../examples/graph.ac)。
 
 ### 共享句柄 Rc
 

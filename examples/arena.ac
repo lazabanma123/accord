@@ -5,7 +5,7 @@ fn pass = x: Owned(i32) -> Owned(i32) { x }
 struct Pair { child: Owned(i32), parent: Arena }
 
 fn build = () -> Result(Pair, AllocError) {
-    let made = arena.try_new(8);
+    let made = Arena.try_new(8);
     match made {
         Ok(pool) => {
             let result = pool.try_new(42);

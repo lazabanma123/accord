@@ -3,7 +3,7 @@ import std.collections.vec;
 
 fn scan = () -> Result(i32, AllocError) {
     let size: usize = 2048;
-    let xs = vec.try_new(usize, size).try!();
+    let xs = Vec.try_new(usize, size).try!();
     let i: usize = 0;
     while i < size {
         let n = vec.try_push(xs, i).try!();

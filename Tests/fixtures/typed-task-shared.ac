@@ -19,8 +19,8 @@ fn weighted = (a: ref Vec(i32), b: ref Vec(i32), start: usize, stop: usize) -> i
 }
 
 fn run = () -> Result(i32, AllocError) {
-    let left = vec.try_new(i32, 2).try!();
-    let right = vec.try_new(i32, 2).try!();
+    let left = Vec.try_new(i32, 2).try!();
+    let right = Vec.try_new(i32, 2).try!();
     let a = vec.try_push(left, 2).try!();
     let b = vec.try_push(left, 3).try!();
     let c = vec.try_push(right, 11).try!();

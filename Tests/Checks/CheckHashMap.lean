@@ -11,7 +11,7 @@ private def reject (src expected : String) : IO Unit := do
 
 private def newMap (k v : String) (decl := "") :=
   "import std.collections.hashmap; " ++ decl ++
-  " fn main = () -> i32 { let map = hashmap.try_new(" ++ k ++ ", " ++ v ++ ", 1); 0 }"
+  " fn main = () -> i32 { let map = HashMap.try_new(" ++ k ++ ", " ++ v ++ ", 1); 0 }"
 
 def main : IO Unit := do
   let src ← IO.FS.readFile "Tests/fixtures/hashmap85.ac"

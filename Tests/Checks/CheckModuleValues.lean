@@ -134,7 +134,7 @@ private def hierarchy (dir : FilePath) : IO Unit := do
     let s = import!(std);
     let get = s.collections.vec.get;
     fn main = () -> i32 {
-        let made = v.try_new(i32, 1);
+        let made = v.Vec.try_new(i32, 1);
         match made {
           Err(_) => { return -1; }
           Ok(xs) => {
@@ -146,6 +146,17 @@ private def hierarchy (dir : FilePath) : IO Unit := do
         }
     }"
   let entry := "fn main = () -> i32 { 42 }"
+  let via := "let v = import!(std.collections.vec);
+    fn main = () -> i32 {
+      match v.Vec.try_new(i32, 1) {
+        Ok(xs) => { if xs.len() == 0 {return 42;} return 0; }
+        Err(_) => {return -1;}
+      }
+    }"
+  accept file "标准库关联函数使用原始类型名" via
+  accept file "限定名不受同名局部变量干扰" (via.replace "match v.Vec" "let Vec = 0; match v.Vec")
+  reject file "不能省略类型名前缀" (via.replace "v.Vec.try_new" "v.try_new")
+  reject file "别名下仍区分类型大小写" (via.replace "v.Vec.try_new" "v.vec.try_new")
   for former in ["rc","counted","runtime","tracing"] do
     let old := "std.experiments.runtime." ++ former
     for header in ["import " ++ old ++ ";", "let m = import!(" ++ old ++ ");"] do

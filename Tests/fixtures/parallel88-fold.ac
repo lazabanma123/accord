@@ -18,7 +18,7 @@ fn append = (acc: i32, digit: i32) -> i32 { acc * 10 + digit }
 parallel_fold!(score, i32, i32, subtotal, append);
 
 fn run = () -> Result(i32, AllocError) {
-    let xs = vec.try_new(i32, 5).try!();
+    let xs = Vec.try_new(i32, 5).try!();
     let width: usize = 2;
     if score(xs, width, 42) != 42 { return Ok(1); }
     let a = vec.try_push(xs, 1).try!();

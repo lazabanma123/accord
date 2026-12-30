@@ -7,7 +7,7 @@ fn produce = (src: ref Vec(i32), index: usize) -> Result(Vec(i32), AllocError) {
     match r {
         None => { return Err(InvalidLayout); }
         Some(n) => {
-            let out = vec.try_new(i32, 1).try!();
+            let out = Vec.try_new(i32, 1).try!();
             let size = vec.try_push(out, add(n, 1)).try!();
             return Ok(out);
         }
@@ -15,7 +15,7 @@ fn produce = (src: ref Vec(i32), index: usize) -> Result(Vec(i32), AllocError) {
 }
 
 fn run = () -> Result(i32, AllocError) {
-    let src = vec.try_new(i32, 1).try!();
+    let src = Vec.try_new(i32, 1).try!();
     let n = vec.try_push(src, 41).try!();
     let zero: usize = 0;
     let one: usize = 1;

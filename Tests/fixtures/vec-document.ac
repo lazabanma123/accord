@@ -3,8 +3,8 @@ import std.collections.vec;
 struct Document { bytes: Vec(u8), nodes: Vec(i32) }
 
 fn document = n: i32 -> Result(Document, AllocError) {
-    let bytes = vec.try_new(u8, 1).try!();
-    let nodes = vec.try_new(i32, 1).try!();
+    let bytes = Vec.try_new(u8, 1).try!();
+    let nodes = Vec.try_new(i32, 1).try!();
     let b = vec.try_push(bytes, 7).try!();
     let a = vec.try_push(nodes, n).try!();
     let d = Document(bytes, nodes);
@@ -23,7 +23,7 @@ fn top = docs: mut Vec(Document) -> i32 {
 }
 
 fn run = () -> Result(i32, AllocError) {
-    let docs = vec.try_new(Document, 1).try!();
+    let docs = Vec.try_new(Document, 1).try!();
     let a = document(10).try!();
     let count = vec.try_push(docs, a).try!();
     let b = document(12).try!();

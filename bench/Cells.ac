@@ -6,7 +6,7 @@ impl Copy for Cell {}
 
 fn scan = () -> Result(i32, AllocError) {
     let size: usize = 1024;
-    let cells = vec.try_new(Cell, size).try!();
+    let cells = Vec.try_new(Cell, size).try!();
     let i: usize = 0;
     while i < size {
         let seed = as_overflow(i64, i);

@@ -23,7 +23,7 @@ fn invalid = xs: ref Vec(i32) -> Bool {
 }
 
 fn run = () -> Result(i32, AllocError) {
-    let xs = vec.try_new(i32, 3).try!();
+    let xs = Vec.try_new(i32, 3).try!();
     let empty = doubled(xs).try!();
     if vec.len(empty) != 0 { return Ok(1); }
     let a = vec.try_push(xs, 2).try!();

@@ -1,7 +1,7 @@
 import std.experiments.collections.slotmap;
 
 fn main = () -> i32 {
-    let m = slotmap.try_new(1);
+    let m = SlotMap.try_new(1);
     match m {
         Ok(map) => {
             let x = slotmap.try_insert(map, 35);
