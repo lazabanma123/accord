@@ -19,20 +19,31 @@ private theorem children (eq : n + (d+1) = 129) :
   exact bound
 
 private theorem send_back (pass : Valid table code.items) (proof : Access.Verified code n d p f)
-    (out : (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g ∧ Evidence (report table p) g) :
-    (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g ∧ Reply table p g :=
+    (out : (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g table.tag ∧ Evidence (report table p) g) :
+    (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g table.tag ∧ Reply table p g :=
   ⟨⟨out.1.1,accounted pass proof.member out.1.2⟩,out.2.1,reply pass proof.member out.2.2⟩
 
 private theorem guard_at (v : Access.Verified code (n+1) d p f) (depth : d ≤ 128)
     (offer : Offers table code.items d (Access.Verified code (128-d) (d+1))) :
     Guard table code.items d p.code f := by
   intro op here site s root g fit packed pass bound ok
-  exact transition (Run.Before.site v depth site).2.2.2 Entry.child_returns offer fit packed pass bound (Run.Before.route v depth site) ok
+  have clean : Unbound here op := by
+    cases op <;> try trivial
+    case invoke t args target fields slots =>
+      intro x fresh
+      obtain ⟨hit,absent⟩ := Bool.and_eq_true_iff.mp fresh
+      apply Before.new_target v depth site ok (List.mem_append_right _ (List.contains_iff_mem.mp hit))
+      intro m
+      have present : args.any (fun | (.taken,y) => y == x | _ => false) :=
+        List.any_eq_true.mpr ⟨_,m,by simp⟩
+      have impossible : (!true) = true := (congrArg Bool.not present).symm.trans absent
+      contradiction
+  exact transition clean (Run.Before.site v depth site).2.2.2 Entry.child_returns offer fit packed pass bound (Run.Before.route v depth site) ok
 
 theorem delivered (pass : Valid table code.items) (eq : budget+d = 129)
     (checked : Access.Verified code n d p f) (inputs : Bound table (table.start p.name) f)
     (empty : f.stack = []) (ok : executeCode code.items d p.code f = .ok g) (depth : d ≤ 128) :
-    (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g ∧ Evidence (report table p) g := by
+    (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g table.tag ∧ Evidence (report table p) g := by
   induction budget generalizing n d p f g with
   | zero => omega
   | succ budget ih =>

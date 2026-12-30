@@ -24,13 +24,19 @@ private theorem Fits.filtered (h : Fits s f) (owns : Nat → Bool) {holes}
   simp only [without]
   cases x : s.top <;> rw [x] at top <;> exact top
 
-theorem Fits.drop_name {x} (h : Fits s f) (gone : x ∉ f.vacant) :
-    Fits (without s (· == x)) f := by
-  have eq : f.vacant = f.vacant.filter fun i => !(i == x) := by
+theorem Fits.forget {owns : Nat → Bool} (h : Fits s f)
+    (gone : ∀ x, owns x → x ∉ f.vacant) : Fits (without s owns) f := by
+  have eq : f.vacant = f.vacant.filter fun i => !(owns i) := by
     symm
     exact List.filter_eq_self.mpr fun i mem => by
-      simp [show i ≠ x from fun e => gone (e ▸ mem)]
-  exact h.filtered (· == x) eq
+      simp [show ¬owns i = true from fun e => gone i e mem]
+  exact h.filtered owns eq
+
+theorem Fits.drop_name {x} (h : Fits s f) (gone : x ∉ f.vacant) :
+    Fits (without s (· == x)) f := by
+  apply h.forget
+  intro i eq
+  rwa [beq_iff_eq.mp eq]
 
 theorem incoming_fits {vacant : List Nat} {back : List Nat} {fresh : List Case} {c : Case}
     (h : Fits s f) (ch : Changes f g (FrameInputs.touched op) vacant)
@@ -56,6 +62,38 @@ theorem incoming_fits {vacant : List Nat} {back : List Nat} {fresh : List Case} 
   exact List.mem_append.mpr ((List.mem_append.mp (holes mem)).imp_left fun before =>
     List.mem_append.mpr ((List.mem_append.mp before).imp_right (fun old => h.possible old)))
 
+theorem open_fits {box fs slots} (h : Fits s f)
+    (ch : Changes f g (touched (.openCell box fs slots)) (Activation.added f.vacant (.openCell box fs slots)))
+    (gaps : g.vacant ⊆ f.vacant ++ extracted table (.openCell box fs slots))
+    (view : ∀ n, table.tag = some n → StoredShape.TagOutput n f g fs) :
+    Fits (advance table s (.openCell box fs slots)) g := by
+  rw [advance]
+  let holes := extracted table (.openCell box fs slots)
+  have coarse := fun {choice} (mem : Case.mk holes [] ∈ openRows choice fs holes) =>
+    incoming_fits (back := []) h ch mem (by simp [Knows]) (by simpa [holes] using gaps)
+  cases tag : table.tag with
+  | none => exact coarse (by simp [openRows])
+  | some n =>
+    cases fs with
+    | nil => exact coarse (by simp [openRows])
+    | cons field rest =>
+      obtain ⟨x,ty⟩ := field
+      by_cases clash : x ∈ rest.map Prod.fst
+      · exact coarse (by simp [openRows,clash])
+      by_cases no : g.vacant ⊆ f.vacant
+      · exact incoming_fits (c := {}) h ch (by simp [openRows,clash]) (by simp [Knows])
+          (by simpa using no)
+      obtain ⟨i,hit,absent⟩ : ∃ i ∈ g.vacant, i ∉ f.vacant := by
+        apply Classical.byContradiction
+        exact fun bad => no (fun i hit => Classical.byContradiction fun missing => bad ⟨i,hit,missing⟩)
+      have found := view n tag rfl clash i hit absent
+      refine incoming_fits (c := ⟨holes,[(x,n)]⟩) h ch ?_ ?_ ?_
+      · simp [openRows,clash,holes]
+      · intro a b mem
+        simp at mem
+        obtain ⟨rfl,rfl⟩ := mem
+        exact found
+      · simpa using gaps
 
 private theorem incoming_row {row : Row} {fs : Fields} {out : List (Nat × Ty)} {t : Token}
     (moved : Relayed b a f out fs) (matchOut : out = b.bundle.getD [])

@@ -115,17 +115,23 @@ private theorem selected (top : OnStack f (.decision k n))
 
 theorem Fits.choose (h : Fits s f) (ok : popCond f = .ok (side,g)) :
     Fits (Active.choose s side) g := by
+  have known : reachable s side := by
+    have top := h.stack
+    cases tag : s.top <;> simp only [reachable,tag] <;> try rfl
+    rw [tag] at top
+    exact selected (c := {facts := s.facts}) top ok h.certain
+  rw [Active.choose,ite_eq_left known]
   obtain ⟨w,m,v,bound⟩ := h.cases
   have top := h.stack
-  have hit : w ∈ (Active.choose s side).cases := by
-    cases tag : s.top <;> rw [tag] at top <;> simp only [Active.choose,tag] <;> try exact m
+  have hit : w ∈ (filtered s side).cases := by
+    cases tag : s.top <;> rw [tag] at top <;> simp only [filtered,tag] <;> try exact m
     exact List.mem_filter.mpr ⟨m,selected top ok v⟩
   have same := ok
   unfold popCond at same
   obtain ⟨⟨_,_⟩,pop,eq⟩ := bind_ok same
   cases eq
   rw [popInt_shape pop]
-  cases mark : s.top <;> simp only [Active.choose,mark] at hit ⊢ <;>
+  cases mark : s.top <;> simp only [filtered,mark] at hit ⊢ <;>
     exact ⟨h.certain,⟨w,hit,v,bound⟩,trivial,
       Exports.restrict h.exportRow (fun _ => rfl) (List.Subset.refl _) rfl,by simp [Reads]⟩
 

@@ -44,7 +44,7 @@ private theorem pack (old : Rest b s f) (tr : Packed f g s x ty v)
     refine ⟨?_,by simpa only [Part,children] using old j ne,by rw [eq]; exact List.Subset.refl _⟩
     intro k d
     by_cases same : k = j
-    · simp [same,content,removed]; exact .nil
+    · simp [same,content,removed]; exact Family.nil
     · simpa only [content,rest k same d] using old k d
 
 private theorem unpack (old : Rest b s f) (tr : Packed g f s x ty v)
@@ -78,7 +78,7 @@ private theorem pack_columns (tr : Columns false s f fields xs g) (old : Rest b 
     (req : Inputs b f fields) : Rest b s g ∧ Family b xs := by
   induction tr with
   | nil => exact ⟨old,.nil⟩
-  | @step m u x ty part rest parts last v quota tail ih =>
+  | @step m u x ty part rest parts last v quota _ tail ih =>
     obtain ⟨keeps,hd,less⟩ := pack (i := rest.length) old v (by
       intro guard own
       apply req
@@ -100,7 +100,7 @@ private theorem unpack_columns (tr : Columns true s f fields xs g) (old : Rest b
     (ok : Family b xs) : Rest b s g ∧ Outputs b f g fields := by
   induction tr with
   | nil => exact ⟨old,by simp [Outputs,ResultPorts.owners]⟩
-  | @step m u x ty part rest parts last v quota tail ih =>
+  | @step m u x ty part rest parts last v quota _ tail ih =>
     obtain ⟨hd,more⟩ := cons.mp ok
     rw [← tail.size] at hd
     obtain ⟨keeps,added⟩ := unpack old v hd
@@ -129,24 +129,24 @@ theorem Trees.sealed (old : Trees b f) (input : Inputs b f fields)
     input
   intro j
   by_cases same : j = s
-  · simpa [content,same] using valid
-  · simpa [content,Std.HashMap.getElem?_insert,Ne.symm same] using keeps j same
+  · simpa [Shape,content,same] using valid
+  · simpa [Shape,content,Std.HashMap.getElem?_insert,Ne.symm same] using keeps j same
 
 theorem Trees.opened (old : Trees b f) (tr : Opened f g box fields) :
     Trees b g ∧ Outputs b f g fields := by
   obtain ⟨s,parts,_,_,hit,removed,cols⟩ := tr
-  have sub : Family b parts.toList := by simpa [content,hit] using old s
+  have sub : Family b parts.toList := by simpa [Shape,content,hit] using old s
   obtain ⟨kept,less⟩ := unpack_columns cols (fun j _ => old.erase s j) sub
   refine ⟨?_,less⟩
   intro j
   by_cases same : j = s
-  · simp [content,same,removed]; exact .nil
+  · simp [content,same,removed]; exact Family.nil
   · exact kept j same
 
 private theorem replace (old : Family b xs) (j : Nat) (v : Value) :
     Family b (xs.set j (.value v)) := by
   induction xs generalizing j with
-  | nil => exact .nil
+  | nil => exact Family.nil
   | cons x xs ih =>
     obtain ⟨hd,tl⟩ := cons.mp old
     cases j
@@ -186,7 +186,7 @@ private theorem extra (old : Trees b f) (all : b = none ∨ b = some 0)
   refine ⟨?_,less⟩
   intro j
   by_cases same : j = s
-  · rw [same,added,last all]; exact ⟨old s,hd⟩
+  · rw [same,added,Shape,last all]; exact ⟨old s,hd⟩
   · exact keeps j same
 
 private theorem removed (old : Trees b f) (all : b = none ∨ b = some 0) (tr : InBlock g f box x ty) :
@@ -194,7 +194,7 @@ private theorem removed (old : Trees b f) (all : b = none ∨ b = some 0) (tr : 
       else g.vacant ⊆ f.vacant) := by
   obtain ⟨s,_,_,_,_,eq,col⟩ := tr
   have inside := old s
-  rw [eq,last all] at inside
+  rw [eq,Shape,last all] at inside
   obtain ⟨keeps,added⟩ := unpack (fun j _ => old j) col inside.2
   constructor
   · intro j
@@ -245,7 +245,7 @@ theorem Trees.elements {op} (old : Trees b f) (input : ElementInputs b f op)
     refine ⟨?_,by simp [ElementOutputs,same]⟩
     intro j
     by_cases first : j = s
-    · simp [content,first,empty]; exact .nil
+    · simp [content,first,empty]; exact Family.nil
     by_cases second : j = t
     · rw [second,← eq]; exact old s
     · simpa only [content,kept j first second] using old j

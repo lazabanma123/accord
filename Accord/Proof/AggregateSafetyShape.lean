@@ -16,7 +16,25 @@ inductive Family (b : Option Nat) : List Stored → Prop where
   | object (children : Family b kids) (tail : Family b xs) :
       Family b (.owned n kids :: xs)
 
-def Trees (b : Option Nat) (f : Frame) := ∀ s, Family b (content f s)
+/-- 出现空列时，兄弟记录的第一列必须给出约定的标量。
+    约束递归施加到子记录，不把尾部当作一条新记录。 -/
+inductive Tagged (n : Int) : List Stored → Prop where
+  | mk (head : Stored.vacant ∈ xs → xs.head? = some (.value (.scalar n)))
+      (sub : ∀ j ys, Stored.owned j ys ∈ xs → Tagged n ys) : Tagged n xs
+
+theorem Tagged.empty {n} : Tagged n [] := ⟨by simp,by simp⟩
+
+def Shape (b : Option Nat) (xs : List Stored) : Option Int → Prop
+  | none => Family b xs
+  | some n => Family b xs ∧ Tagged n xs
+
+theorem Shape.empty {b tag} : Shape b [] tag := by
+  cases tag
+  · exact Family.nil
+  exact ⟨Family.nil,Tagged.empty⟩
+
+def Trees (b : Option Nat) (f : Frame) (tag : Option Int := none) :=
+  ∀ s, Shape b (content f s) tag
 
 def Inputs (b : Option Nat) (f : Frame) (fields : List (Nat × Ty)) :=
   ∀ i ∈ ResultPorts.owners (fields.take (width b fields.length)), i ∉ f.vacant
@@ -24,21 +42,21 @@ def Inputs (b : Option Nat) (f : Frame) (fields : List (Nat × Ty)) :=
 def Outputs (b : Option Nat) (f g : Frame) (fields : List (Nat × Ty)) :=
   g.vacant ⊆ f.vacant ++ ResultPorts.owners (fields.drop (width b fields.length))
 
-variable {b : Option Nat} {f g : Frame}
+variable {tag : Option Int} {b : Option Nat} {f g : Frame}
 
-theorem Trees.of_eq (old : Trees b f) (eq : g.trees = f.trees) : Trees b g := by
+theorem Trees.of_eq (old : Trees b f tag) (eq : g.trees = f.trees) : Trees b g tag := by
   intro s
   simpa only [content,eq] using old s
 
-theorem Trees.erase (old : Trees b f) (s : Nat) :
-    Trees b {f with trees := f.trees.erase s} := by
+theorem Trees.erase (old : Trees b f tag) (s : Nat) :
+    Trees b {f with trees := f.trees.erase s} tag := by
   intro i
   by_cases eq : i = s
-  · simp [content,eq]; exact .nil
+  · simp [content,eq]; exact .empty
   · simpa [content,Std.HashMap.getElem?_erase,Ne.symm eq] using old i
 
-theorem Trees.insert (old : Trees b f) (s : Nat) (ps : Array Stored)
-    (ok : Family b ps.toList) : Trees b {f with trees := f.trees.insert s ps} := by
+theorem Trees.insert (old : Trees b f tag) (s : Nat) (ps : Array Stored)
+    (ok : Shape b ps.toList tag) : Trees b {f with trees := f.trees.insert s ps} tag := by
   intro i
   by_cases eq : i = s
   · simpa [content,eq] using ok

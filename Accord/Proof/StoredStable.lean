@@ -5,26 +5,26 @@ import Accord.Proof.AggregateSafetyShape
 namespace Accord.Run.StoredShape
 open Physical Acceptance
 
-variable {b : Option Nat} {f g : Frame} {ps : Array Procedure} {op : Op}
+variable {tag : Option Int} {b : Option Nat} {f g : Frame} {ps : Array Procedure} {op : Op}
     {d : Nat} {sub : ChildProof}
 
 def notCell : Op → Bool
   | .seal .. | .openCell .. | .elements .. => false
   | _ => true
 
-theorem Trees.empty (eq : f.trees = {}) : Trees b f := by
+theorem Trees.empty (eq : f.trees = {}) : Trees b f tag := by
   intro s
   simp [BufferProof.content,eq]
-  exact .nil
+  exact Shape.empty
 
-theorem Trees.clock (h : Trees b f) (ok : tick f = .ok g) : Trees b g := by
+theorem Trees.clock (h : Trees b f tag) (ok : tick f = .ok g) : Trees b g tag := by
   unfold tick at ok
   split at ok
   · contradiction
   cases ok
   exact h.of_eq rfl
 
-theorem Trees.test {choice} (h : Trees b f) (ok : popCond f = .ok (choice,g)) : Trees b g := by
+theorem Trees.test {choice} (h : Trees b f tag) (ok : popCond f = .ok (choice,g)) : Trees b g tag := by
   unfold popCond at ok
   obtain ⟨⟨_,_⟩,one,eq⟩ := bind_ok ok
   cases eq
@@ -44,8 +44,8 @@ private theorem memoryTrees {i label} (ok : memory f i label = .ok g) : g.trees 
     | (obtain ⟨_,_,k⟩ := bind_ok ok; clear ok; revert k; intro ok)
     | split at ok
 
-private theorem Trees.children {id label} (h : Trees b f) (ok : releaseChildren f id label = .ok g) :
-    Trees b g := by
+private theorem Trees.children {id label} (h : Trees b f tag) (ok : releaseChildren f id label = .ok g) :
+    Trees b g tag := by
   obtain ⟨_,eq⟩ := releaseChildren_exact f id label
   rw [eq] at ok
   split at ok
@@ -96,8 +96,8 @@ private theorem waitTrees {id} (ok : waitTask f id = .ok g) : g.trees = f.trees 
   repeat' first | contradiction | split at rest
   all_goals cases rest; rfl
 
-theorem Trees.basic {run : Evaluator} (old : Trees b f) (plain : ordinary op)
-    (simple : notCell op) (ok : executeOp ps d run f op = .ok g) : Trees b g := by
+theorem Trees.basic {run : Evaluator} (old : Trees b f tag) (plain : ordinary op)
+    (simple : notCell op) (ok : executeOp ps d run f op = .ok g) : Trees b g tag := by
   cases op
   case apply | invoke | «seal» | openCell | elements => contradiction
   case' text k => cases k
@@ -133,28 +133,28 @@ theorem Trees.basic {run : Evaluator} (old : Trees b f) (plain : ordinary op)
     | split at ok
 
 theorem Trees.direct {args cross caller child}
-    (old : Trees b f) (entered : enter f args cross = .ok (caller,child)) (label : String) :
-    Trees b (stamp child label) := by
+    (old : Trees b f tag) (entered : enter f args cross = .ok (caller,child)) (label : String) :
+    Trees b (stamp child label) tag := by
   have h := (enter_mixed entered).2.trees
   cases cross
   · exact Trees.empty h
   exact old.of_eq h
 
 theorem Trees.closure {args n ix} (entered : Route.spread f args n = .ok (g,ix)) :
-    Trees b g := by
+    Trees b g tag := by
   rw [Route.spread_shape entered]
   exact Trees.empty rfl
 
-theorem Trees.returned {child args cross} (caller : Trees b f) (callee : Trees b child)
-    (out : Return.Returned f child g args cross) : Trees b g := by
+theorem Trees.returned {child args cross} (caller : Trees b f tag) (callee : Trees b child tag)
+    (out : Return.Returned f child g args cross) : Trees b g tag := by
   by_cases h : cross = true
   · exact callee.of_eq (out.shared h).treeTable
   exact caller.of_eq (out.isolated h).1.trees
 
-theorem Trees.call (old : Trees b f) (nonlocal : ordinary op = false) (r : Route ps d sub f op)
-    (child : ∀ ⦃p start done⦄, sub p start → Trees b start →
-      executeCode ps (d+1) p.code start = .ok done → Trees b done)
-    (ok : step ps d f op = .ok g) : Trees b g := by
+theorem Trees.call (old : Trees b f tag) (nonlocal : ordinary op = false) (r : Route ps d sub f op)
+    (child : ∀ ⦃p start done⦄, sub p start → Trees b start tag →
+      executeCode ps (d+1) p.code start = .ok done → Trees b done tag)
+    (ok : step ps d f op = .ok g) : Trees b g tag := by
   unfold step at ok
   cases r with
   | basic plain => rw [nonlocal] at plain; contradiction

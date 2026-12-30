@@ -1,6 +1,6 @@
 import Accord.Proof.ActiveLocal
 import Accord.Proof.StoredStable
-import Accord.Proof.AggregateSafetyTransfer
+import Accord.Proof.StoredTag
 
 /-! 同一张静态表限制写入树中的未激活位置。
     树按实际帧继承。开箱和取元素只能暴露允许未激活的列。 -/
@@ -11,20 +11,20 @@ variable {table : Table} {s : State} {f g root : Frame} {op : Op}
     {ps : Array Procedure} {d : Nat} {sub : ChildProof}
 
 def Bound (table : Table) (s : State) (f : Frame) :=
-  Fits s f ∧ Trees table.bound f
+  Fits s f ∧ Trees table.bound f table.tag
 
 theorem Bound.clock (h : Bound table s f) (clk : tick f = .ok g) : Bound table s g :=
   ⟨h.1.clock clk,h.2.clock clk⟩
 
 private theorem append_safe {e label}
-    (fit : Fits s f) (safe : packs table s (.elements e label)) :
+    (fit : Fits s f) (safe : packWidth table s (.elements e label)) :
     ElementInputs table.bound f e := by
   cases e <;> try trivial
   case append _ x t =>
     refine ⟨by simpa using (show table.bound.isNone || table.bound == some 0 from (Bool.and_eq_true_iff.mp safe).1),?_⟩
     intro protects heap gap
-    simp [packs,protects,heap,fit.possible gap] at safe
-  all_goals simpa [packs,ElementInputs] using safe
+    simp [packWidth,protects,heap,fit.possible gap] at safe
+  all_goals simpa [packWidth,ElementInputs] using safe
 
 private theorem expose {e label} (out : ElementOutputs table.bound f g e) :
     g.vacant ⊆ f.vacant ++ extracted table (.elements e label) := by
@@ -37,30 +37,80 @@ private theorem expose {e label} (out : ElementOutputs table.bound f g e) :
   · rename_i h
     simpa [h] using out
 
+private theorem sealTag {n fields} (fit : Fits s f) (ok : tagInput n s fields) :
+    TagInput n f fields := by
+  rintro ⟨i,mem,gap⟩
+  obtain ⟨c,used,known,bound⟩ := fit.cases
+  have yes := List.all_eq_true.mp ok c used
+  have active : (ResultPorts.owners fields).any (s.holes ++ c.holes).contains = true :=
+    List.any_eq_true.mpr ⟨i,mem,List.contains_iff_mem.mpr (bound gap)⟩
+  rw [active] at yes
+  cases fields with
+  | nil => contradiction
+  | cons field rest =>
+    obtain ⟨x,ty⟩ := field
+    simp at yes
+    refine ⟨_,_,_,rfl,yes.1,?_⟩
+    exact yes.2.elim (fun v => fit.certain v) (fun v => known v)
+
+private theorem elementTag {n e label} (fit : Fits s f) (ok : tagSafe n s (.elements e label)) :
+    TagElements f e := by
+  cases e <;> first | trivial | contradiction | skip
+  intro owned gap
+  simp [tagSafe,owned,fit.possible gap] at ok
+
 def StoredStep (table : Table) (f g : Frame) : Op → Prop
   | .invoke .. => True
-  | op@(.openCell ..) | op@(.elements ..) =>
-    Trees table.bound g ∧ g.vacant ⊆ f.vacant ++ extracted table op
-  | _ => Trees table.bound g
+  | op@(.openCell _ fs _) =>
+    Trees table.bound g table.tag ∧ g.vacant ⊆ f.vacant ++ extracted table op ∧
+      ∀ n, table.tag = some n → TagOutput n f g fs
+  | op@(.elements ..) =>
+    Trees table.bound g table.tag ∧ g.vacant ⊆ f.vacant ++ extracted table op
+  | _ => Trees table.bound g table.tag
 
 theorem stored_step (h : Bound table s f) (safe : packs table s op)
     (bound : Tracked root f) (route : Route ps d sub f op)
     (ok : step ps d f op = .ok g) : StoredStep table f g op := by
+  obtain ⟨widthOk,tagOk⟩ := Bool.and_eq_true_iff.mp safe
   cases op <;> try exact h.2.basic (run := executeCode ps (d+1)) rfl rfl ok
   case invoke => trivial
   case «seal» box fields =>
     simp only [step,executeOp,bind_pure] at ok
-    apply h.2.sealed _ (AggregateSafety.sealed ok)
-    intro i m gap
-    simp [packs] at safe
-    exact safe i m (h.1.possible gap)
-  case openCell =>
+    have tr := AggregateSafety.sealed ok
+    have out := h.2.base.sealed (fields := fields) (box := box) (g := g) (by
+      intro i m gap
+      simp [packWidth] at widthOk
+      exact widthOk i m (h.1.possible gap)) tr
+    change Trees table.bound g table.tag
+    cases tag : table.tag
+    · exact out
+    have before := h.2
+    rw [tag] at before tagOk
+    exact out.withTags (before.tags.sealed (sealTag h.1 tagOk) tr)
+  case openCell box fields slots =>
     simp only [step,executeOp,bind_pure] at ok
-    exact h.2.opened (AggregateSafety.opened bound ok)
+    have tr := AggregateSafety.opened bound ok
+    obtain ⟨out,gaps⟩ := h.2.base.opened tr
+    refine ⟨?_,gaps,?_⟩
+    · cases tag : table.tag
+      · exact out
+      have before := h.2
+      rw [tag] at before
+      exact out.withTags (before.tags.opened tr).1
+    · intro n tag
+      have before := h.2
+      rw [tag] at before
+      exact (before.tags.opened tr).2
   case elements =>
     simp only [step,executeOp,bind_pure] at ok
-    obtain ⟨t,v⟩ := h.2.elements (append_safe h.1 safe) (BufferProof.effect bound ok)
-    exact ⟨t,expose (table := table) v⟩
+    have tr := BufferProof.effect bound ok
+    obtain ⟨out,v⟩ := h.2.base.elements (append_safe h.1 widthOk) tr
+    refine ⟨?_,expose (table := table) v⟩
+    cases tag : table.tag
+    · exact out
+    have before := h.2
+    rw [tag] at before tagOk
+    exact out.withTags (before.tags.elements (elementTag h.1 tagOk) tr)
   case apply =>
     unfold step at ok
     cases route with

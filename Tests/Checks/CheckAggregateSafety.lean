@@ -1,4 +1,5 @@
 import Accord.Interpreter
+import Accord.Source
 import Accord.Proof.AggregateSafetyReady
 import Accord.Proof.AggregateSafetyTransfer
 
@@ -7,6 +8,18 @@ import Accord.Proof.AggregateSafetyTransfer
 open Accord Accord.Run StoredShape
 
 private def layout : CellLayout := {size := 8,alignment := 8}
+
+-- 只有每一处空列都与同一标签配对时，开箱后才可以按标签筛选。
+private def tagged : Active.Table := {tag := some 1}
+private def pending : Active.State := {holes := [2],facts := [(1,1)]}
+private def resultFields : Active.Fields := [(1,.i32),(2,.cell .i32)]
+#guard Active.packs tagged pending (.seal 3 resultFields)
+#guard !Active.packs tagged {pending with facts := [(1,0)]} (.seal 3 resultFields)
+#guard !Active.packs tagged pending (.elements (.set 3 1 4) layout)
+#guard !Active.packs tagged pending (.elements (.swapLast 3 1) layout)
+#guard !Active.packs tagged pending (.elements (.append 3 2 (.cell .i32)) layout)
+#guard Active.openRows (some 1) resultFields [2] == [{},⟨[2],[(1,1)]⟩]
+#guard Active.openRows (some 1) (resultFields ++ [(1,.i32)]) [2] == [⟨[2],[]⟩]
 
 private def permitted (op : ElementOp) := Lower.respects [.shared,.shared] [] (.elements op layout)
 #guard permitted (.get 1 3 4)
@@ -110,7 +123,20 @@ private def reject (src reason : String) : IO Unit := do
   let .error message := checkProgram src | throw (IO.userError s!"expected rejection {reason}")
   unless message.contains reason do throw (IO.userError message)
 
+private def boxed : IO Unit := do
+  for name in ["typed-task-result","task-read"] do
+    let src ← SourceText.load s!"Tests/fixtures/{name}.ac"
+    let p ← IO.ofExcept (checkProgram src (grants := ["Thread","IO"]))
+    let ps := p.code.items
+    let t := Active.infer ps
+    unless t.tag == some 1 && !(ps.all (Active.validate {t with tag := some 0})) do
+      throw (IO.userError s!"{name} 未核对装箱标签")
+    if name == "typed-task-result" then
+      let out ← IO.ofExcept (p.run true 1000000)
+      unless out.value == 42 do throw (IO.userError s!"{name} 结果错误 {out.value}")
+
 def main : IO Unit := do
+  boxed
   check aliased [(none,42,1)]
   reject (aliased.replace "a: ref" "a: mut") "ALIAS"
   let docs ← IO.FS.readFile "Tests/fixtures/vec-document.ac"

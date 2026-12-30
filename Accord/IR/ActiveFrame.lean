@@ -22,6 +22,7 @@ abbrev Call := String × Case
 structure Table where
   -- 存储列的保护范围见 StoredShape.width。
   bound : Option Nat := some 0
+  tag : Option Int := none
   -- 返回时仍可能为空的形参，编号从 1 开始。
   writebacks : List (String × Nat) := []
   -- 独占形参写回占位时，同一出口上的整数事实。
@@ -198,7 +199,7 @@ def refreshed (table : Table) (s : State) (op : Op) (t : Token) (args : List (Pa
 
 -- 静态检查每个装入点，用同一上界解释所有取出点。交换元素时只接受
 -- 对任意位置都成立的约束。这里从不按标准库名称或类型名推测存储内容。
-def packs (table : Table) (s : State) : Op → Bool
+def packWidth (table : Table) (s : State) : Op → Bool
   | .seal _ xs => !(ResultPorts.owners (xs.take (Run.StoredShape.width table.bound xs.length))).any s.possible.contains
   | .elements (.append _ x t) _ =>
     (table.bound.isNone || table.bound == some 0) &&
@@ -206,30 +207,69 @@ def packs (table : Table) (s : State) : Op → Bool
   | .elements (.swapLast ..) _ | .elements (.take ..) _ => table.bound.isNone || table.bound == some 0
   | _ => true
 
+-- 只在占位实际可能出现的行上要求首列为同一个标量。
+def tagInput (n : Int) (s : State) (fs : Fields) :=
+  s.cases.all fun c =>
+    !(ResultPorts.owners fs).any (s.holes ++ c.holes).contains ||
+      match fs with
+      | (x,t)::_ => !t.resource && (s.facts ++ c.facts).contains (x,n)
+      | _ => false
+
+def tagSafe (n : Int) (s : State) : Op → Bool
+  | .seal _ fs => tagInput n s fs
+  | .elements (.append _ x t) _ => !t.resource || !s.possible.contains x
+  | .elements (.swapLast ..) _ | .elements (.set ..) _ => false
+  | _ => true
+
+def packs (table : Table) (s : State) (op : Op) :=
+  packWidth table s op && table.tag.all (fun n => tagSafe n s op)
+
 def extracted (table : Table) : Op → List Nat
   | .openCell _ xs _ => ResultPorts.owners (xs.drop (Run.StoredShape.width table.bound xs.length))
   | .elements (.take _ x t _) _ => if table.bound.isSome && t.resource then [x] else []
   | _ => []
 
+-- 循环入口可以把结果名列为可能空置。新列在交接之前还没有绑定。
+-- 若同名实参被消费，则仍保留旧上界，直到有单独的写回证据。
+def freshColumns (args : List (Passing × Nat)) (fs : Fields) (x : Nat) : Bool :=
+  (ResultPorts.owners fs).contains x &&
+    !(args.any fun | (.taken,y) => y == x | _ => false)
+
+def openRows (tag : Option Int) (fs : Fields) (holes : List Nat) : List Case :=
+  match tag,fs with
+  | some n,(x,_)::rest =>
+    if (rest.map Prod.fst).contains x then [{holes}] else [{},⟨holes,[(x,n)]⟩]
+  | _,_ => [{holes}]
+
 def advance (table : Table) (s : State) (op : Op) : State :=
   match op with
   | op@(.invoke t args _ fields _) =>
-    if args.any (fun a => a.1 == .owned) then refreshed table s op t args (fields.getD [])
+    let clean := without s (freshColumns args (fields.getD []))
+    if args.any (fun a => a.1 == .owned) then refreshed table clean op t args (fields.getD [])
     else if (ResultPorts.owners (fields.getD [])).isEmpty then
       {regular s op with holes := writebacks table t.text 1 args ++ s.holes}
-    else incoming s op ((table.results t.text).map (receive (fields.getD []))) (writebacks table t.text 1 args)
+    else incoming clean op ((table.results t.text).map (receive (fields.getD []))) (writebacks table t.text 1 args)
   | op@(.mem (.move x y) _) => if x == y then regular s op else without (regular s op) (· == x)
   | op@(.mem (.free x) _) => without (regular s op) (· == x)
-  | op@(.openCell ..) | op@(.elements ..) =>
-    {regular s op with holes := extracted table op ++ s.holes}
+  | op@(.openCell _ fs _) => incoming s op (openRows table.tag fs (extracted table op)) []
+  | op@(.elements ..) => {regular s op with holes := extracted table op ++ s.holes}
   | _ => regular s op
 
 def consistent (k : Nat) (n : Int) (left : Bool) (c : Case) :=
   c.facts.all fun (x,v) => x != k || (v == n) == left
 
-def choose (s : State) (left : Bool) : State :=
+def reachable (s : State) (left : Bool) : Bool :=
+  match s.top with
+  | .decision x n => consistent x n left {facts := s.facts}
+  | _ => true
+
+def filtered (s : State) (left : Bool) : State :=
   match s.top with
   | .decision x n => {s with cases := s.cases.filter (consistent x n left), top := .clear, pushed := []}
   | _ => {s with top := .clear, pushed := []}
+
+-- 常量标签与分支矛盾时，连从入口继承的空列也不会到达该分支。
+def choose (s : State) (left : Bool) : State :=
+  if reachable s left then filtered s left else {cases := [],exports := []}
 
 end Accord.Active

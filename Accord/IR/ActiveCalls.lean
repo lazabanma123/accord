@@ -115,10 +115,11 @@ def generate (ps : Array Procedure) (table : Table) : Table :=
   ps.foldl (fun acc p =>
     let r := report table p
     { bound := table.bound
+      tag := table.tag
       writebacks := (r.exits.eraseDups.filter (· ≤ p.modes.length)).map (p.name,·) ++ acc.writebacks
       replies := (((r.replies.map (summarize p)).eraseDups.filter fun c => !c.holes.isEmpty).map (p.name,·)) ++ acc.replies
       entries := r.calls.eraseDups ++ acc.entries,
-      rows := (r.results.eraseDups.map (p.name,·)) ++ acc.rows }) {bound := table.bound}
+      rows := (r.results.eraseDups.map (p.name,·)) ++ acc.rows }) {bound := table.bound, tag := table.tag}
 
 def propose (ps : Array Procedure) (s : Table) : Nat → Table
   | 0 => s
@@ -128,9 +129,9 @@ def propose (ps : Array Procedure) (s : Table) : Nat → Table
 
 -- 一轮先传入实参，下一轮才可能回传结果。预算只限制候选搜索，
 -- 到达上限仍要复核全表，绝不把超时当成证明。
-def inferWith (ps : Array Procedure) (bound : Option Nat) :=
+def inferWith (ps : Array Procedure) (bound : Option Nat) (tag : Option Int := none) :=
   let steps := ps.foldl (fun n p => n + 1 + p.modes.countP Passing.heap) 1
-  propose ps {bound} (2*steps)
+  propose ps {bound,tag} (2*steps)
 
 private def cuts : Op → List Nat
   | .openCell _ fields _ => fields.zipIdx.filterMap fun ((_,t),i) =>
@@ -147,7 +148,17 @@ def infer (ps : Array Procedure) : Table := Id.run do
     if n == 0 then continue
     let candidate := inferWith ps (some n)
     if ps.all (fun p => (report candidate p).packed) then return candidate
-  return inferWith ps (some 0)
+  let weak := inferWith ps (some 0)
+  if ps.all (fun p => (report weak p).unresolved.isEmpty) then return weak
+  -- 从已有返回行提议候选。实际装箱、拆箱、追加和修改仍逐处复核。
+  let tags := weak.rows.filterMap fun (_,r) => do
+    let cells ← r
+    if !cells.any Prod.snd then none else (← cells.head?).1
+  for n in tags.eraseDups.take 8 do
+    let candidate := inferWith ps (some 0) (some n)
+    if ps.all (fun p => validate candidate p && (report candidate p).unresolved.isEmpty) then
+      return candidate
+  return weak
 
 def check (ps : Array Procedure) : Bool :=
   let table := infer ps

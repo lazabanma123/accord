@@ -12,6 +12,7 @@ inductive Columns (opening : Bool) (parent : Nat) :
   | nil : Columns opening parent f [] [] f
   | step (part : if opening then Packed g f parent x ty v else Packed f g parent x ty v)
       (quota : f.exec.remaining = g.exec.remaining)
+      (stable : opening → ∀ i, i ≠ x → f.vars[i]? = g.vars[i]?)
       (tail : Columns opening parent g fields vs h) :
       Columns opening parent f ((x,ty)::fields) (v::vs) h
 
@@ -21,7 +22,7 @@ theorem Columns.quota {opening vs} (h : Columns opening s f fields vs g) :
     f.exec.remaining = g.exec.remaining := by
   induction h with
   | nil => rfl
-  | step _ q _ ih => exact q.trans ih
+  | step _ q _ _ ih => exact q.trans ih
 
 theorem Columns.size {opening vs} (h : Columns opening s f fields vs g) :
     fields.length = vs.length := by
@@ -57,7 +58,7 @@ private theorem packFold
     obtain ⟨t,one,rest⟩ := bind_ok ok
     obtain ⟨m,part,rfl,live,q,col⟩ := each x ty u t src one
     obtain ⟨last,ps,eq,tail⟩ := ih live rest
-    exact ⟨last,part :: ps,by simpa using eq,.step col q tail⟩
+    exact ⟨last,part :: ps,by simpa using eq,.step col q (by simp) tail⟩
 
 theorem sealed (ok : sealCell f box fields = .ok g) : Sealed f g box fields := by
   unfold sealCell at ok
@@ -141,7 +142,8 @@ private theorem openFold
     (each : ∀ x ty (z : Frame × Subarray Stored) t part ys, Vacated root z.1 box s →
       Std.Stream.next? z.2 = some (part,ys) → step (x,ty) z = .ok t →
       ∃ m, t = .yield (m,ys) ∧ Vacated root m box s ∧
-        z.1.exec.remaining = m.exec.remaining ∧ Packed m z.1 s x ty part) :
+        z.1.exec.remaining = m.exec.remaining ∧ Packed m z.1 s x ty part ∧
+        ∀ i, i ≠ x → z.1.vars[i]? = m.vars[i]?) :
     Vacated root v.1 box s ∧ Columns true s u.1 fields (suffix u.2) v.1 := by
   induction fields generalizing u with
   | nil =>
@@ -158,7 +160,7 @@ private theorem openFold
     rw [List.forIn_cons] at ok
     obtain ⟨t,one,rest⟩ := bind_ok ok
     obtain ⟨part,ys,next,size⟩ := NameBalance.next_part u.2 (n := fields.length) len
-    obtain ⟨m,rfl,st,q,col⟩ := each x ty u t part ys src next one
+    obtain ⟨m,rfl,st,q,col,same⟩ := each x ty u t part ys src next one
     have tailEnd : ys.stop = ys.array.size := by
       simp only [Std.Stream.next?] at next
       split at next
@@ -166,7 +168,7 @@ private theorem openFold
       · contradiction
     obtain ⟨last,tail⟩ := ih st size tailEnd rest
     rw [peel next]
-    exact ⟨last,.step col q tail⟩
+    exact ⟨last,.step col q (fun _ => same) tail⟩
 
 theorem opened (tracked : Tracked root f) (ok : openCell f box fields = .ok g) :
     Opened f g box fields := by
@@ -201,11 +203,12 @@ theorem opened (tracked : Tracked root f) (ok : openCell f box fields = .ok g) :
        simp at mode)
   case value.isTrue.isFalse =>
     cases one
-    refine ⟨_,rfl,⟨h.tracked.same rfl rfl rfl rfl rfl rfl,h.live,h.empty⟩,rfl,?_⟩
-    exact .scalar _ mode (by simp) rfl ⟨rfl,rfl,fun _ _ => rfl⟩
+    refine ⟨_,rfl,⟨h.tracked.same rfl rfl rfl rfl rfl rfl,h.live,h.empty⟩,rfl,?_,?_⟩
+    · exact .scalar _ mode (by simp) rfl ⟨rfl,rfl,fun _ _ => rfl⟩
+    intro i ne; simp [Std.HashMap.getElem?_insert,Ne.symm ne]
   case vacant.isTrue.isFalse =>
     cases one
-    refine ⟨_,rfl,⟨h.tracked.same rfl rfl rfl rfl rfl rfl,h.live,h.empty⟩,rfl,?_⟩
+    refine ⟨_,rfl,⟨h.tracked.same rfl rfl rfl rfl rfl rfl,h.live,h.empty⟩,rfl,?_,fun _ _ => rfl⟩
     exact .vacant mode (by simp) (by simp) ⟨rfl,rfl,fun _ _ => rfl⟩
   all_goals
     rename_i n kids _ _ _ _ step _
@@ -226,7 +229,7 @@ theorem opened (tracked : Tracked root f) (ok : openCell f box fields = .ok g) :
     have erased := h.tracked.attached _ blank
     refine ⟨_,rfl,⟨h.tracked.install (x := x) (s := freeSlot u) rfl rfl rfl ?_ rfl rfl rfl,
       ?_,?_⟩,rfl,.object (freeSlot u) n mode (by simp [free.2]) rfl (Ne.symm ne) ?_ ?_
-        free.1 blank erased ?_ ?_ ?_ ?_⟩
+        free.1 blank erased ?_ ?_ ?_ ?_,fun _ _ => rfl⟩
     · intro i d; first | rfl | simp [Std.HashMap.getElem?_insert,Ne.symm d]
     · simp [liveSlot,put,other,atRoot,ne,alive]; rfl
     · simp [Std.HashMap.getElem?_insert,Ne.symm ne,h.empty]

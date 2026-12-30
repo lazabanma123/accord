@@ -28,7 +28,7 @@ def Offered (table : Table) (name : String) (f : Frame) :=
 def Offers (table : Table) (ps : Array Procedure) (d : Nat) (sub : ChildProof) :=
   ∀ ⦃p f g⦄, sub p f → Bound table (table.start p.name) f → f.stack = [] →
     executeCode ps (d+1) p.code f = .ok g →
-      (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g ∧
+      (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g table.tag ∧
         Reply table p g
 
 variable {table : Table} {s : State} {f g root : Frame} {op : Op} {ps : Array Procedure}
@@ -64,7 +64,7 @@ private theorem sent {j m x holes} (hit : args[j]? = some (m,x))
       rw [show j+1+base = j+(base+1) by omega,sends]
       split <;> simp [past]
 
-theorem allowed (h : Fits s f) (trees : StoredShape.Trees table.bound f) (pass : calls s op ⊆ table.entries) : Allowed table f op := by
+theorem allowed (h : Fits s f) (trees : StoredShape.Trees table.bound f table.tag) (pass : calls s op ⊆ table.entries) : Allowed table f op := by
   cases op <;> try trivial
   case invoke t args _ _ _ =>
     intro a b cross entry label
@@ -137,7 +137,11 @@ private theorem extract_flow
   simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,same] at closed
   exact (List.mem_append.mp (out gap)).elim (fun m => start m) (fun m => closed m)
 
-theorem transition (unique : Unique f op) (post : Returns ps d sub) (ih : Offers table ps d sub) (input : Bound table s f) (packed : packs table s op)
+def Unbound (f : Frame) : Op → Prop
+  | .invoke _ args _ fields _ => ∀ x, freshColumns args (fields.getD []) x → x ∉ f.vacant
+  | _ => True
+
+theorem transition (empty : Unbound f op) (unique : Unique f op) (post : Returns ps d sub) (ih : Offers table ps d sub) (input : Bound table s f) (packed : packs table s op)
     (pass : calls s op ⊆ table.entries) (bound : Tracked root f)
     (route : Route ps d sub f op) (ok : step ps d f op = .ok g) :
     Bound table (advance table s op) g ∧ Flow table [op] f g := by
@@ -156,12 +160,13 @@ theorem transition (unique : Unique f op) (post : Returns ps d sub) (ih : Offers
       exact regularStep.drop_name (move_out unique (by assumption) bound ok)
     exact regularStep.drop_name (free_out unique bound ok)
   case openCell =>
-    exact ⟨⟨fit_extract h regularStep changes part.2 (fun _ => rfl),part.1⟩,
-      extract_flow (fun _ => rfl) part.2⟩
+    exact ⟨⟨open_fits h changes part.2.1 part.2.2,part.1⟩,
+      extract_flow (fun _ => rfl) part.2.1⟩
   case elements =>
     exact ⟨⟨fit_extract h regularStep changes part.2 (fun _ => rfl),part.1⟩,
       extract_flow (fun _ => rfl) part.2⟩
   case invoke t args target fields slots =>
+    have clean := h.forget (owns := freshColumns args (fields.getD [])) empty
     rw [advance]
     cases route with
     | basic no => contradiction
@@ -193,7 +198,7 @@ theorem transition (unique : Unique f op) (post : Returns ps d sub) (ih : Offers
         exact closed (List.mem_append_right _ last)
       refine ⟨?_,final.of_eq rfl⟩
       split
-      · exact Fits.stamped (refreshed_fits (g := landed) (op := .invoke t args target fields slots) h (enter_mixed entry).1
+      · exact Fits.stamped (refreshed_fits (g := landed) (op := .invoke t args target fields slots) clean (enter_mixed entry).1
           ⟨changes.stable,changes.vacant⟩ leaveOk unique.bound reply id modes used describes) _
       split
       · rename_i empty
@@ -210,7 +215,7 @@ theorem transition (unique : Unique f op) (post : Returns ps d sub) (ih : Offers
           (fun m => (List.mem_append.mp (old m)).imp Or.inr Or.inr)
       obtain ⟨facts,holes⟩ := received leaveOk back describes
       rw [(enter_mixed entry).1] at holes
-      exact incoming_fits h changes (List.mem_map.mpr ⟨_,used,rfl⟩) facts holes
+      exact incoming_fits clean changes (List.mem_map.mpr ⟨_,used,rfl⟩) facts holes
 
 -- 控制流只用到当前已到达位置的单步性质。
 def SafeStep (table : Table) (ps : Array Procedure) (d : Nat) (f : Frame) (op : Op) :=

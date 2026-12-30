@@ -9,7 +9,7 @@ variable {table : Table} {s : State} {a f g : Frame} {xs : List Op}
     {c : Code} {out : Option Exit}
 
 theorem recovered {r : Report} (post : Arrives table name r g out)
-    (back : out = none ∨ out = some .again) : StoredShape.Trees table.bound g := by
+    (back : out = none ∨ out = some .again) : StoredShape.Trees table.bound g table.tag := by
   rcases back with rfl|rfl
   · exact post.2
   · exact post
