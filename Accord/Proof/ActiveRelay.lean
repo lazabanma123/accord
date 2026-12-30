@@ -50,7 +50,7 @@ theorem rename_ready (moved : Relayed b f g xs ys) (bound : Aligned b xs cells) 
         exact facts rest
 
 -- 没有精确返回行时，每个实际新增的占位仍须来自资源字段。
-private theorem any_row (moved : Relayed b f g xs ys) :
+theorem any_row (moved : Relayed b f g xs ys) :
     g.vacant ⊆ f.vacant ++ ResultPorts.owners ys := by
   induction moved with
   | nil => exact fun _ m => List.mem_append_left _ m
@@ -69,7 +69,7 @@ variable {table : Table} {name : String}
 def Returned (table : Table) (name : String) (n : Nat) (b : Frame) :=
   ∀ ⦃i⦄, i ∈ b.vacant → i ≤ n → (name,i) ∈ table.writebacks
 
-private theorem written {i m x} (pos : args[i]? = some (m,x)) (how : m = .owned ∨ m = .shared)
+private theorem written {i m x} (pos : args[i]? = some (m,x)) (how : m = .owned)
     (first : Nat) (mem : (name,i+first) ∈ table.writebacks) :
     x ∈ writebacks table name first args := by
   induction args generalizing first i with
@@ -81,7 +81,7 @@ private theorem written {i m x} (pos : args[i]? = some (m,x)) (how : m = .owned 
       simp at pos
       obtain ⟨rfl,rfl⟩ := pos
       rw [Nat.zero_add] at mem
-      rcases how with rfl|rfl <;> simp (config := {ground := true}) [writebacks,mem]
+      cases how; simp (config := {ground := true}) [writebacks,mem]
     | succ i =>
       rw [show i+1+first = i+(first+1) by omega] at mem
       have yes := ih (by simpa using pos) (first+1) mem
@@ -93,12 +93,12 @@ theorem received (ok : leave a b args output target fields = .ok g)
     let saved := receive (fields.getD []) row
     Knows g saved.facts ∧
       g.vacant ⊆ (writebacks table name 1 args ++ a.vacant) ++ saved.holes := by
-  obtain ⟨_,_,_,_,start,last,sub,moved,vars,vac⟩ := leave_effects ok
+  obtain ⟨_,_,_,_,start,last,sub,moved,_,vars,vac⟩ := leave_effects ok
   have base : start.vacant ⊆ writebacks table name 1 args ++ a.vacant := by
     intro x v
-    rcases sub v with old|⟨j,m,pos,how,gap⟩
+    rcases sub.source v with old|⟨j,pos,gap⟩
     · exact List.mem_append_right _ old
-    exact List.mem_append_left _ (written pos how 1 (back gap (List.getElem?_eq_some_iff.mp pos).choose))
+    exact List.mem_append_left _ (written pos rfl 1 (back gap (List.getElem?_eq_some_iff.mp pos).choose))
   have more (xs : List Nat) : start.vacant ++ xs ⊆ (writebacks table name 1 args ++ a.vacant) ++ xs :=
     fun _ m => List.mem_append.mpr ((List.mem_append.mp m).imp_left fun h => base h)
   rw [vac]

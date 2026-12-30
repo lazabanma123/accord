@@ -152,6 +152,13 @@ open Accord
 #print axioms Active.iteration
 #print axioms Active.visit
 #print axioms Active.allowed_before
+#print axioms Run.Entry.ArgTrace.source
+#print axioms Run.Entry.ArgTrace.counts
+#print axioms Run.Entry.ArgTrace.final
+#print axioms Active.adjusted
+#print axioms Active.refreshed_fits
+#print axioms Active.move_out
+#print axioms Active.free_out
 #print axioms Active.delivered
 #print axioms Run.StoredShape.Trees.sealed
 #print axioms Run.StoredShape.Trees.opened

@@ -1,4 +1,4 @@
-import Accord.Proof.InputLocal
+import Accord.Proof.InputWriteback
 import Accord.Proof.TypeEquality
 
 /-! 成功归还保留调用者的普通变量，补齐所有普通结果列。只有没有目标、
@@ -18,14 +18,10 @@ inductive Relayed (b : Frame) : Frame → Frame → ReturnCheck.Fields → Retur
       Changes m g (columns ys) (ResultPorts.owners ys) →
       Relayed b f g ((x,t)::xs) ((y,t)::ys)
 
-/-- 只有被调方实际留下的占位才能经写回传到调用者。 -/
-def FromArg (a b f : Frame) (args : List Input.Arg) :=
-  ∀ ⦃x⦄, x ∈ f.vacant → x ∈ a.vacant ∨
-    ∃ j m, args[j]? = some (m,x) ∧ (m = .owned ∨ m = .shared) ∧ j+1 ∈ b.vacant
-
 def Receipt (a b g : Frame) (args : List Input.Arg) (xs : ReturnCheck.Fields) :=
-  ∃ f m : Frame, FromArg a b f args ∧
-    Relayed b f m (b.bundle.getD []) xs ∧ g.vars = m.vars ∧ g.vacant = m.vacant
+  ∃ f m : Frame, ArgTrace a b args args.length f ∧
+    Relayed b f m (b.bundle.getD []) xs ∧ Changes f m (columns xs) (ResultPorts.owners xs) ∧
+    g.vars = m.vars ∧ g.vacant = m.vacant
 
 variable {a b f g : Frame} {args : List Input.Arg}
     {output target : Option Nat} {outputs : Option (List (Nat × Ty))}
@@ -79,14 +75,18 @@ private abbrev ArgsState := Frame × List Nat × List Nat × List Nat × Std.Leg
 /-- 取出真实归还循环中正在访问的实参和形参编号。 -/
 private theorem positions {xs : List Input.Arg} {init last : ArgsState}
     {k : Input.Arg → ArgsState → Check (ForInStep ArgsState)} {j : Nat}
-    (P : ArgsState → Prop) (ok : forIn xs init k = .ok last)
+    (P : Nat → ArgsState → Prop) (ok : forIn xs init k = .ok last)
     (len : j + xs.length = args.length) (suffix : args.drop j = xs)
-    (idx : init.2.2.2.2 = [j:args.length]) (base : P init)
+    (idx : init.2.2.2.2 = [j:args.length]) (base : P j init)
     (each : ∀ mode id (p : ArgsState) (i : Nat) tail, Std.Stream.next? p.2.2.2.2 = some (i,tail) →
-      args[i]? = some (mode,id) → P p → ∀ v, k (mode,id) p = .ok v →
-      ∃ u, v = .yield u ∧ u.2.2.2.2 = tail ∧ P u) : P last := by
+      args[i]? = some (mode,id) → P i p → ∀ v, k (mode,id) p = .ok v →
+      ∃ u, v = .yield u ∧ u.2.2.2.2 = tail ∧ P (i+1) u) : P args.length last := by
   induction xs generalizing j init with
-  | nil => rw [List.forIn_nil] at ok; cases ok; exact base
+  | nil =>
+    rw [List.forIn_nil] at ok; cases ok
+    simp only [List.length_nil,Nat.add_zero] at len
+    rw [← len]
+    exact base
   | cons arg xs ih =>
     obtain ⟨mode,id⟩ := arg
     have next : Std.Stream.next? init.2.2.2.2 = some (j,[j+1:args.length]) := by
@@ -123,11 +123,11 @@ theorem leave_effects (ok : leave a b args output target outputs = .ok g) :
   case neg => simp only [leave,layout] at ok; contradiction
   simp only [leave,layout,↓reduceIte] at ok
   obtain ⟨u,one,rest⟩ := bind_ok ok
-  have params := positions (args := args) (j := 0) (fun z =>
+  have params := positions (args := args) (j := 0) (fun j z =>
     Delivered a z.1 [] ∧ Changes a z.1 (updates args) (Activation.returned args) ∧
-      z.2.2.2.1 ⊆ b.vacant ∧ FromArg a b z.1 args)
+      z.2.2.2.1 ⊆ b.vacant ∧ ArgTrace a b args j z.1)
     one (by simp) rfl rfl
-    ⟨.same rfl rfl rfl,.same rfl rfl,List.Subset.refl _,fun _ m => .inl m⟩ (by
+    ⟨.same rfl rfl rfl,.same rfl rfl,List.Subset.refl _,.init rfl rfl⟩ (by
       rintro mode id p i tail next atI ⟨hp,hc,inactive,fromArg⟩ t hit
       have mem := List.mem_of_getElem? atI
       clear ok rest one
@@ -157,12 +157,13 @@ theorem leave_effects (ok : leave a b args output target outputs = .ok g) :
             exact hc.vacant (List.mem_of_mem_erase old)
         · first | exact inactive | exact fun _ m => inactive (List.mem_of_mem_erase m)
         · first
-          | exact fromArg
-          | exact fun _ m => fromArg (List.mem_of_mem_erase m)
-          | intro x m
-            rcases List.mem_cons.mp m with rfl|old
-            · exact .inr ⟨i,_,atI,by simp,inactive (List.contains_iff_mem.mp (by assumption))⟩
-            exact fromArg (List.mem_of_mem_erase old))
+          | exact .value fromArg atI rfl rfl
+          | exact .set fromArg atI (by assumption) rfl rfl
+          | exact .clear fromArg atI rfl rfl rfl
+          | exact .blank fromArg atI (.inl ⟨rfl,inactive (List.contains_iff_mem.mp (by assumption))⟩) rfl rfl
+          | refine .blank fromArg atI (.inr ⟨rfl,?_⟩) rfl rfl
+            apply List.contains_iff_mem.mp
+            simp_all)
   obtain ⟨v,two,last⟩ := bind_ok rest
   clear ok one rest
   have same : ResultPorts.sameTypes (b.bundle.getD []) (outputs.getD []) := by
@@ -202,21 +203,21 @@ theorem leave_effects (ok : leave a b args output target outputs = .ok g) :
   have results := params.1.trans cols.1
   have effect := params.2.1.trans cols.2
   have recv : Receipt a b v.1 args (outputs.getD []) :=
-    ⟨_,_,params.2.2.2,sent,rfl,rfl⟩
-  obtain ⟨initial,z,sub,rel,vr,vc⟩ := recv
+    ⟨_,_,params.2.2.2,sent,cols.2,rfl,rfl⟩
+  obtain ⟨initial,z,sub,rel,stable,vr,vc⟩ := recv
   change Delivered a v.1 (columns (outputs.getD [])) at results
   repeat' first | contradiction | split at last
   · rename_i localCall
     obtain ⟨_,_,done⟩ := bind_ok last
     cases done
     simp only [Bool.not_eq_true',Bool.or_eq_false_iff] at localCall
-    refine ⟨fun _ m => results.vars m,results.result,?_,effect.relocate rfl rfl rfl rfl,⟨_,_,sub,rel,vr,vc⟩⟩
+    refine ⟨fun _ m => results.vars m,results.result,?_,effect.relocate rfl rfl rfl rfl,⟨_,_,sub,rel,stable,vr,vc⟩⟩
     simp [localCall.1.1,localCall.1.2,results.stack]
   all_goals
     obtain ⟨vars,stack,res,vac⟩ := resumed last
     rw [vars,stack,res]
     refine ⟨fun _ m => results.vars m,results.result,?_,effect.relocate rfl rfl vars vac,
-      ⟨_,_,sub,rel,vars.trans vr,vac.trans vc⟩⟩
+      ⟨_,_,sub,rel,stable,vars.trans vr,vac.trans vc⟩⟩
     simp [results.stack]
   all_goals cases output <;> cases outputs <;> simp_all
 

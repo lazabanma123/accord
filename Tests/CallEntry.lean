@@ -480,4 +480,33 @@ private def laterResult (writes : Bool) : Bool :=
 
 #guard laterResult true && laterResult false
 
+-- 同一段独占写回，调用方只在标签为 0 时读取。
+-- 活对象、未激活的良性分支、伪造的标签三者必须能区分。
+private def tagged (live : Bool) (tag : Int) : Array Procedure :=
+  let old := if live then [Op.vacant 2 2] else [.push 42,.fresh 2 2 "x"]
+  let new := if live then [Op.push 42,.fresh 2 2 "x"] else [.vacant 2 2]
+  let left : Code := .block [.mem (.read 2) "payload"]
+  let right : Code := .block [.push 42]
+  let root : Procedure := {(caller .update .owned 2) with
+    code := .seq (.block ([.push 0,.mem (.create 0 0 0) "heap",.push 0,.set 4] ++ old ++
+      [.invoke token [(.update,4),(.owned,2)] none none [],.drop,
+       .get 4,.push 0,.binary token .eq (IntTarget.range {} .i32)]))
+      (.seq (.branch left right) (.seq (.block [.ret,.mem (.free 2) "x",.mem (.free 0) "heap"])
+        (.exit .returned)))}
+  let child : Procedure := {(callee .update .owned) with
+    code := .seq (.block ([.port (.create 0 0 0),.port (.create 2 2 0),.mem (.free 2) "x"] ++ new ++
+      [.push tag,.set 1,.push 0,.ret,.port (.free 2),.port (.free 0)])) (.exit .returned)}
+  #[root,child]
+
+#guard reports (tagged true 0) []
+#guard reports (tagged false 1) []
+#guard reports (tagged false 0) [2]
+#guard let ps := tagged false 1
+       let t := Active.infer ps
+       !ps.all (Active.validate {t with replies := []})
+
+-- 写回目标重复，或者它同时又接收一个结果，旧事实都必须撤销。
+#guard (Active.updateFields [] [(1,1),(2,7)] [] 1 [(.update,5),(.update,5)]).facts == [(5,7)]
+#guard (Active.updateFields [] [(1,1)] [5] 1 [(.update,5)]).facts.isEmpty
+
 end Accord.Tests.CallEntry

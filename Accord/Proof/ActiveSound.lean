@@ -19,20 +19,20 @@ private theorem children (eq : n + (d+1) = 129) :
   exact bound
 
 private theorem send_back (pass : Valid table code.items) (proof : Access.Verified code n d p f)
-    (out : (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g) :
-    (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g :=
-  ⟨⟨out.1.1,accounted pass proof.member out.1.2⟩,out.2⟩
+    (out : (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g ∧ Evidence (report table p) g) :
+    (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g ∧ Reply table p g :=
+  ⟨⟨out.1.1,accounted pass proof.member out.1.2⟩,out.2.1,reply pass proof.member out.2.2⟩
 
 private theorem guard_at (v : Access.Verified code (n+1) d p f) (depth : d ≤ 128)
     (offer : Offers table code.items d (Access.Verified code (128-d) (d+1))) :
     Guard table code.items d p.code f := by
   intro op here site s root g fit packed pass bound ok
-  exact transition Entry.child_returns offer fit packed pass bound (Run.Before.route v depth site) ok
+  exact transition (Run.Before.site v depth site).2.2.2 Entry.child_returns offer fit packed pass bound (Run.Before.route v depth site) ok
 
 theorem delivered (pass : Valid table code.items) (eq : budget+d = 129)
     (checked : Access.Verified code n d p f) (inputs : Bound table (table.start p.name) f)
     (empty : f.stack = []) (ok : executeCode code.items d p.code f = .ok g) (depth : d ≤ 128) :
-    (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g := by
+    (Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) ∧ StoredShape.Trees table.bound g ∧ Evidence (report table p) g := by
   induction budget generalizing n d p f g with
   | zero => omega
   | succ budget ih =>
@@ -55,9 +55,9 @@ theorem delivered (pass : Valid table code.items) (eq : budget+d = 129)
         (guard_at checked depth offer)).1
       have returned := (ReturnControl.end_state member start empty ok).1
       rw [returned] at out
-      obtain ⟨⟨⟨row,mem,evidence⟩,bound⟩,trees⟩ := out
-      refine ⟨⟨⟨row,mem,Encodes.restrict evidence ?_ ?_ ?_⟩,?_⟩,trees.of_eq (by rw [exit])⟩
-      all_goals rw [exit] <;> first | rfl | exact List.Subset.refl _ | exact bound | intro; rfl
+      obtain ⟨⟨⟨row,mem,evidence⟩,bound⟩,trees,c,seen,known,sub⟩ := out
+      refine ⟨⟨⟨row,mem,Encodes.restrict evidence ?_ ?_ ?_⟩,?_⟩,trees.of_eq (by rw [exit]),c,seen,?_,?_⟩
+      all_goals rw [exit] <;> first | rfl | exact List.Subset.refl _ | exact bound | exact sub | exact known | intro; rfl
 
 theorem before (pass : Valid table code.items) (depth : d ≤ 128)
     (checked : Access.Verified code n d p f) (inputs : Bound table (table.start p.name) f)

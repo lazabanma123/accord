@@ -24,6 +24,8 @@ structure Table where
   bound : Option Nat := some 0
   -- 返回时仍可能为空的形参，编号从 1 开始。
   writebacks : List (String × Nat) := []
+  -- 独占形参写回占位时，同一出口上的整数事实。
+  replies : List Call := []
   entries : List Call := []
   rows : List (String × Row) := []
   deriving BEq
@@ -141,22 +143,58 @@ def regular (s : State) (op : Op) : State :=
     pushed := recorded s op
     exports := rowsAfter s op }
 
--- 共享和写回按实参位置投回。相同类型的其他参数不会一起变空。
+-- 只有独占写回可以产生新的占位。共享实参最多恢复原有占位。
 def writebacks (table : Table) (name : String) : Nat → List (Passing × Nat) → List Nat
   | _,[] => []
   | i,(m,x)::rest =>
     let tail := writebacks table name (i+1) rest
-    if (m == .owned || m == .shared) && table.writebacks.contains (name,i) then x :: tail else tail
+    if m == .owned && table.writebacks.contains (name,i) then x :: tail else tail
 
 -- 另一组复合结果到达时，先前的标签只在被写过的位置失效。
 -- 两组返回互相独立。组合过多时放弃旧行关联，保留所有可能空列。
 def incoming (s : State) (op : Op) (fresh : List Case) (back : List Nat) : State :=
-  if s.cases.length * fresh.length ≤ 512 then
+  if s.cases.length * fresh.length ≤ 1024 then
     { holes := back ++ s.holes
       facts := keep (touched op) s.facts
       cases := (s.cases.flatMap fun a => fresh.map fun b =>
         ⟨a.holes ++ b.holes, keep (touched op) a.facts ++ b.facts⟩).eraseDups }
   else { holes := back ++ s.possible, cases := fresh }
+
+def Table.repliesFor (table : Table) (name : String) : List Case :=
+  {} :: table.replies.filterMap fun (t,c) => if name == t then some c else none
+
+-- 同一名字若还出现在共享位置，保留旧上界。
+def touchedOwner (args : List (Passing × Nat)) (k : Nat) :=
+  args.contains (.owned,k) && !args.contains (.shared,k)
+
+-- 仅传播最后一次写回的整数，后续普通返回列也能覆盖同一个名字。
+def updateFields (holes : List Nat) (facts : Facts) (output : List Nat) :
+    Nat → List (Passing × Nat) → Case
+  | _, [] => {}
+  | i,(m,x)::args =>
+    let tail := updateFields holes facts output (i+1) args
+    if m == .update && !output.contains x && !(updates args).contains x then
+      match facts.lookup i with
+      | some v => {tail with facts := (x,v)::tail.facts}
+      | none => tail
+    else if m == .owned && holes.contains i then
+      {tail with holes := x::tail.holes}
+    else tail
+
+def without (s : State) (owns : Nat → Bool) : State :=
+  {s with
+    holes := s.holes.filter fun x => !(owns x)
+    cases := s.cases.map fun c => {c with holes := c.holes.filter fun x => !(owns x)}}
+
+def replyCases (table : Table) (t : Token) (args : List (Passing × Nat)) (fs : Fields) :=
+  ((table.repliesFor t.text).map fun c => updateFields c.holes c.facts (columns fs) 1 args).eraseDups
+
+def refreshed (table : Table) (s : State) (op : Op) (t : Token) (args : List (Passing × Nat)) (fs : Fields) :=
+  let fresh := if (ResultPorts.owners fs).isEmpty then [{}] else (table.results t.text).map (receive fs)
+  let returned := replyCases table t args fs
+  let replies := (returned.flatMap fun a => fresh.map fun b =>
+    ({holes := a.holes ++ b.holes, facts := a.facts ++ b.facts} : Case)).eraseDups
+  incoming (without s (touchedOwner args)) op replies []
 
 -- 静态检查每个装入点，用同一上界解释所有取出点。交换元素时只接受
 -- 对任意位置都成立的约束。这里从不按标准库名称或类型名推测存储内容。
@@ -176,10 +214,12 @@ def extracted (table : Table) : Op → List Nat
 def advance (table : Table) (s : State) (op : Op) : State :=
   match op with
   | op@(.invoke t args _ fields _) =>
-    let holes := writebacks table t.text 1 args
-    if (ResultPorts.owners (fields.getD [])).isEmpty then
-      {regular s op with holes := holes ++ s.holes}
-    else incoming s op ((table.results t.text).map (receive (fields.getD []))) holes
+    if args.any (fun a => a.1 == .owned) then refreshed table s op t args (fields.getD [])
+    else if (ResultPorts.owners (fields.getD [])).isEmpty then
+      {regular s op with holes := writebacks table t.text 1 args ++ s.holes}
+    else incoming s op ((table.results t.text).map (receive (fields.getD []))) (writebacks table t.text 1 args)
+  | op@(.mem (.move x y) _) => if x == y then regular s op else without (regular s op) (· == x)
+  | op@(.mem (.free x) _) => without (regular s op) (· == x)
   | op@(.openCell ..) | op@(.elements ..) =>
     {regular s op with holes := extracted table op ++ s.holes}
   | _ => regular s op

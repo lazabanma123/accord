@@ -17,10 +17,12 @@ def Starts (table : Table) (s : State) (f : Frame) : Code → Prop
   | c@(.loop ..) => Bound table (stable table s c) f
   | _ => Bound table s f
 
+def Evidence (r : Report) (f : Frame) := ∃ c ∈ r.replies, Represents f c
+
 def Arrives (table : Table) (name : String)
     (r : Report) (f : Frame) : Option Exit → Prop
   | none => Bound table r.post f
-  | some .returned => (Offered table name f ∧ f.vacant ⊆ r.exits) ∧ StoredShape.Trees table.bound f
+  | some .returned => (Offered table name f ∧ f.vacant ⊆ r.exits) ∧ StoredShape.Trees table.bound f ∧ Evidence r f
   | some _ => StoredShape.Trees table.bound f
 
 variable {table : Table} {s u : State} {a f g : Frame} {test ops : List Op}
@@ -36,7 +38,7 @@ theorem provisions (ok : Valid table ps) (member : p ∈ ps) :
     Good table p.name (report table p) := by
   have h := ok p member
   simp only [validate,Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨stored,live⟩,_⟩,sent⟩,rows⟩ := h
+  obtain ⟨⟨⟨⟨⟨_,stored⟩,live⟩,_⟩,sent⟩,rows⟩ := h
   refine ⟨?_,?_,?_,stored⟩
   · rcases Bool.or_eq_true_iff.mp live with clear|need
     · left
@@ -55,6 +57,21 @@ theorem accounted (ok : Valid table ps) (member : p ∈ ps)
   intro i m le
   have seen := List.all_eq_true.mp h.1.1.2 i (bound m)
   simpa [Nat.not_lt_of_ge le] using seen
+
+theorem reply (ok : Valid table ps) (member : p ∈ ps)
+    (w : Evidence (report table p) f) : Reply table p f := by
+  obtain ⟨c,m,h⟩ := w
+  have pass := ok p member
+  simp only [validate,Bool.and_eq_true] at pass
+  exact summarized h (List.contains_iff_mem.mp (List.all_eq_true.mp pass.1.1.1.1.1 c m))
+
+theorem Evidence.left (w : Evidence r f) : Evidence (combine r t s) f := by
+  obtain ⟨c,mem,view⟩ := w
+  exact ⟨_,List.mem_append_left _ mem,view⟩
+
+theorem Evidence.right (w : Evidence t f) : Evidence (combine r t s) f := by
+  obtain ⟨c,mem,view⟩ := w
+  exact ⟨_,List.mem_append_right _ mem,view⟩
 
 theorem Bound.choose {side} (h : Bound table s f) (pop : popCond f = .ok (side,g)) :
     Bound table (Active.choose s side) g := ⟨h.1.choose pop,h.2.test pop⟩
@@ -104,9 +121,9 @@ theorem merged (h : Arrives table name r f out ∨ Arrives table name t f out) :
       (fun _ m => List.mem_eraseDups.mpr (List.mem_append_right _ m)),trees⟩
   case some e =>
     cases e <;> try exact h.elim id id
-    rcases h with ⟨⟨row,mem⟩,t⟩|⟨⟨row,mem⟩,t⟩
-    · exact ⟨⟨row,fun _ m => List.mem_append_left _ (mem m)⟩,t⟩
-    exact ⟨⟨row,fun _ m => List.mem_append_right _ (mem m)⟩,t⟩
+    rcases h with ⟨⟨row,mem⟩,trees,w⟩|⟨⟨row,mem⟩,trees,w⟩
+    · exact ⟨⟨row,fun _ m => List.mem_append_left _ (mem m)⟩,trees,w.left⟩
+    exact ⟨⟨row,fun _ m => List.mem_append_right _ (mem m)⟩,trees,w.right⟩
 
 theorem then_last (h : Arrives table name t f out) :
     Arrives table name (combine r t t.post) f out := by
@@ -114,11 +131,11 @@ theorem then_last (h : Arrives table name t f out) :
   · exact h
   case some e =>
     cases e <;> try exact h
-    exact ⟨⟨h.1.1,fun _ m => List.mem_append_right _ (h.1.2 m)⟩,h.2⟩
+    exact ⟨⟨h.1.1,fun _ m => List.mem_append_right _ (h.1.2 m)⟩,h.2.1,h.2.2.right⟩
 
 theorem then_first {e : Exit} (h : Arrives table name r f (some e)) :
     Arrives table name (combine r t t.post) f (some e) := by
   cases e <;> try exact h
-  exact ⟨⟨h.1.1,fun _ m => List.mem_append_left _ (h.1.2 m)⟩,h.2⟩
+  exact ⟨⟨h.1.1,fun _ m => List.mem_append_left _ (h.1.2 m)⟩,h.2.1,h.2.2.left⟩
 
 end Accord.Active

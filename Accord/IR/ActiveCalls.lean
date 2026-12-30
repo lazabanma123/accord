@@ -19,6 +19,7 @@ structure Report where
   calls : List Call := []
   results : List Row := []
   -- 只合并实际 return 处的可能空列，不拿分支汇合后的状态判断返回值。
+  replies : List Case := []
   exits : List Nat := []
   -- 当前分析暂时无法排除占位的读写名。独立于调用和返回的验收。
   unresolved : List Nat := []
@@ -30,7 +31,7 @@ def block (table : Table) : State → List Op → Report
     {r with packed := packs table s op && r.packed, calls := calls s op ++ r.calls, unresolved := uncertain s op ++ r.unresolved}
 
 def combine (x y : Report) (post : State) : Report :=
-  ⟨post,x.packed && y.packed,x.calls ++ y.calls,x.results ++ y.results,x.exits ++ y.exits,
+  ⟨post,x.packed && y.packed,x.calls ++ y.calls,x.results ++ y.results,x.replies ++ y.replies,x.exits ++ y.exits,
     x.unresolved ++ y.unresolved⟩
 
 -- 路径合流时，原来只在某一侧成立的事实随该行移动。
@@ -76,7 +77,7 @@ def stable (table : Table) (s : State) (c : Code) : State :=
 def scan (table : Table) (s : State) : Code → Report
   | .block ops => block table s ops
   -- 出口保留应交回的列，但没有继续执行下一条语句的分支。
-  | .exit .returned => { post := {cases := [], exports := []}, results := s.exports, exits := s.possible }
+  | .exit .returned => { post := {cases := [], exports := []}, results := s.exports, replies := alternatives s, exits := s.possible }
   | .exit _ => { post := {cases := [], exports := []} }
   | .seq a b =>
     let x := scan table s a
@@ -90,24 +91,32 @@ def scan (table : Table) (s : State) : Code → Report
     let round := stable table s loop
     let r := block table round test
     let c := scan table round body
-    {post := round, packed := r.packed && c.packed, calls := r.calls ++ c.calls, results := c.results, exits := c.exits,
+    {post := round, packed := r.packed && c.packed, calls := r.calls ++ c.calls, results := c.results, replies := c.replies, exits := c.exits,
       unresolved := r.unresolved ++ c.unresolved}
 
 def report (table : Table) (p : Procedure) :=
   scan table (table.start p.name) p.code
+
+def summarize (p : Procedure) (c : Case) : Case :=
+  let holes := c.holes.filter fun i => i != 0 && p.modes[i-1]? == some .owned
+  if holes.isEmpty then {} else
+    {holes, facts := c.facts.filter fun (i,_) => i != 0 && p.modes[i-1]? == some .update}
 
 def validate (table : Table) (p : Procedure) : Bool :=
   let r := report table p
   let live := !(p.output.any r.exits.contains) ||
     (checked p && !(demand p).any (table.inputs p.name).contains)
   let back := r.exits.all fun i => p.modes.length < i || table.writebacks.contains (p.name,i)
-  r.packed && live && back && r.calls.all table.entries.contains && r.results.all (table.results p.name).contains
+  let paired := r.replies.all fun c => (table.repliesFor p.name).contains (summarize p c)
+  (paired && r.packed) && live && back && r.calls.all table.entries.contains &&
+    r.results.all (table.results p.name).contains
 
 def generate (ps : Array Procedure) (table : Table) : Table :=
   ps.foldl (fun acc p =>
     let r := report table p
     { bound := table.bound
       writebacks := (r.exits.eraseDups.filter (· ≤ p.modes.length)).map (p.name,·) ++ acc.writebacks
+      replies := (((r.replies.map (summarize p)).eraseDups.filter fun c => !c.holes.isEmpty).map (p.name,·)) ++ acc.replies
       entries := r.calls.eraseDups ++ acc.entries,
       rows := (r.results.eraseDups.map (p.name,·)) ++ acc.rows }) {bound := table.bound}
 

@@ -28,7 +28,7 @@ theorem visit (next : Route.Children ps d sub)
     cases e
     case returned =>
       obtain ⟨row,hit,known⟩ := h.1.exportRow
-      exact ⟨⟨⟨row,pass.rows hit,known⟩,h.1.possible⟩,h.2⟩
+      exact ⟨⟨⟨row,pass.rows hit,known⟩,h.1.possible⟩,h.2,h.1.alternative⟩
     all_goals exact h.2
   | next clk left clk' _ first last =>
     rw [scan] at pass ⊢

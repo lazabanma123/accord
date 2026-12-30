@@ -1,12 +1,18 @@
-import Accord.Proof.ActiveRelay
-import Accord.Proof.ActiveScalars
+import Accord.Proof.ActiveIncoming
 import Accord.Proof.ActiveSource
-import Accord.Proof.ActiveStored
 
 /-! 只给调用约定中实际传递的资源列建立输入条件。
     普通参数、未用的局部编号和无关空列不阻塞调用。 -/
 namespace Accord.Active
 open Run Run.Physical Run.Entry Acceptance
+
+theorem Fits.stamped {s : State} {f : Frame} (fit : Fits s f) (label : String) :
+    Fits s (stamp f label) := by
+  obtain ⟨c,hit,ok,holes⟩ := fit.cases
+  refine ⟨fit.certain,⟨c,hit,ok,holes⟩,?_,
+    Exports.restrict fit.exportRow (fun _ => rfl) (List.Subset.refl _) rfl,fit.reads⟩
+  have top := fit.stack
+  cases x : s.top <;> rw [x] at top <;> exact top
 
 def Covers (table : Table) (name : String) (args : List Input.Arg) (f : Frame) :=
   ∀ ⦃a b cross⦄, enter f args cross = .ok (a,b) →
@@ -22,7 +28,8 @@ def Offered (table : Table) (name : String) (f : Frame) :=
 def Offers (table : Table) (ps : Array Procedure) (d : Nat) (sub : ChildProof) :=
   ∀ ⦃p f g⦄, sub p f → Bound table (table.start p.name) f → f.stack = [] →
     executeCode ps (d+1) p.code f = .ok g →
-      (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g
+      (Offered table p.name g ∧ Returned table p.name p.modes.length g) ∧ StoredShape.Trees table.bound g ∧
+        Reply table p g
 
 variable {table : Table} {s : State} {f g root : Frame} {op : Op} {ps : Array Procedure}
     {d : Nat} {sub : ChildProof} {args : List Input.Arg} {name : String} {p : Procedure}
@@ -82,31 +89,6 @@ theorem allowed (h : Fits s f) (trees : StoredShape.Trees table.bound f) (pass :
     · exact enter_values (b := b) both h.reads entry
     exact sentHere
 
-private theorem incoming_fits {back : List Nat} {fresh : List Case} {c : Case}
-    (h : Fits s f) (ch : Changes f g (FrameInputs.touched op) (Activation.added f.vacant op))
-    (member : c ∈ fresh) (facts : Knows g c.facts)
-    (holes : g.vacant ⊆ back ++ f.vacant ++ c.holes) : Fits (incoming s op fresh back) g := by
-  unfold incoming
-  split
-  · obtain ⟨a,inA,known,old⟩ := h.cases
-    refine ⟨h.certain.keep ch, ⟨_,List.mem_eraseDups.mpr (List.mem_flatMap.mpr
-      ⟨a,inA,List.mem_map.mpr ⟨c,member,rfl⟩⟩),?_,?_⟩,trivial,.unknown,by simp [Reads]⟩
-    · intro i n hit
-      exact (List.mem_append.mp hit).elim (fun m => known.keep ch m) (fun m => facts m)
-    intro i mem
-    rcases List.mem_append.mp (holes mem) with left|right
-    · rcases List.mem_append.mp left with x|x
-      · exact List.mem_append_left _ (List.mem_append_left _ x)
-      rcases List.mem_append.mp (old x) with v|v
-      · exact List.mem_append_left _ (List.mem_append_right _ v)
-      exact List.mem_append_right _ (List.mem_append_left _ v)
-    exact List.mem_append_right _ (List.mem_append_right _ right)
-  refine ⟨by simp [Knows],⟨c,member,facts,?_⟩,trivial,.unknown,by simp [Reads]⟩
-  intro i mem
-  exact List.mem_append.mpr ((List.mem_append.mp (holes mem)).imp_left fun before =>
-    List.mem_append.mpr ((List.mem_append.mp before).imp_right (fun old => h.possible old)))
-
-
 /-- 一串真实指令保持每个对其占位来源封闭的集合。用实际路径组合，
     因此 continue、break 与条件求值不需要单独猜测循环次数。 -/
 def Flow (table : Table) (xs : List Op) (f g : Frame) :=
@@ -155,7 +137,7 @@ private theorem extract_flow
   simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,same] at closed
   exact (List.mem_append.mp (out gap)).elim (fun m => start m) (fun m => closed m)
 
-theorem transition (post : Returns ps d sub) (ih : Offers table ps d sub) (input : Bound table s f) (packed : packs table s op)
+theorem transition (unique : Unique f op) (post : Returns ps d sub) (ih : Offers table ps d sub) (input : Bound table s f) (packed : packs table s op)
     (pass : calls s op ⊆ table.entries) (bound : Tracked root f)
     (route : Route ps d sub f op) (ok : step ps d f op = .ok g) :
     Bound table (advance table s op) g ∧ Flow table [op] f g := by
@@ -165,6 +147,14 @@ theorem transition (post : Returns ps d sub) (ih : Offers table ps d sub) (input
   have grant := allowed h input.2 pass
   have changes := (completed bound route ok).changes
   cases op <;> try exact ⟨⟨regularStep,part⟩,ordinary_flow (fun _ => rfl) changes⟩
+  case mem i label =>
+    refine ⟨⟨?_,part⟩,ordinary_flow (fun _ => rfl) changes⟩
+    cases i <;> try exact regularStep
+    · rw [advance]
+      split
+      · exact regularStep
+      exact regularStep.drop_name (move_out unique (by assumption) bound ok)
+    exact regularStep.drop_name (free_out unique bound ok)
   case openCell =>
     exact ⟨⟨fit_extract h regularStep changes part.2 (fun _ => rfl),part.1⟩,
       extract_flow (fun _ => rfl) part.2⟩
@@ -183,7 +173,7 @@ theorem transition (post : Returns ps d sub) (ih : Offers table ps d sub) (input
       unfold step at ok
       rw [call] at ok
       obtain ⟨done,ran,res⟩ := bind_ok ok
-      obtain ⟨⟨⟨row,used,describes⟩,back⟩,trees⟩ := ih proof (permit entry _)
+      obtain ⟨⟨⟨row,used,describes⟩,back⟩,trees,reply⟩ := ih proof (permit entry _)
         (Access.enter_shape (b := child) entry).2.2 ran
       obtain ⟨landed,leaveOk,rfl,shared⟩ := handoff done g ran res
       have sameTrees := congrArg Frame.trees (enter_mixed entry).1
@@ -202,6 +192,9 @@ theorem transition (post : Returns ps d sub) (ih : Offers table ps d sub) (input
             (fun m => closed (List.mem_append_left _ m)) (fun m => start m)
         exact closed (List.mem_append_right _ last)
       refine ⟨?_,final.of_eq rfl⟩
+      split
+      · exact Fits.stamped (refreshed_fits (g := landed) (op := .invoke t args target fields slots) h (enter_mixed entry).1
+          ⟨changes.stable,changes.vacant⟩ leaveOk unique.bound reply id modes used describes) _
       split
       · rename_i empty
         have noCols : ResultPorts.owners (fields.getD []) = [] := List.isEmpty_iff.mp empty
