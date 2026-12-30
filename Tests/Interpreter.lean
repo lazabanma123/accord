@@ -8,6 +8,7 @@ import Accord.Proof.Replay
 import Accord.IR.Duplicate
 import Accord.Proof.Acceptance
 import Tests.FrameSound
+import Tests.CallEntry
 import Tests.ElementSound
 import Accord.Proof.ReturnSlots
 import Accord.Proof.TaskBridge
@@ -561,11 +562,14 @@ namespace Architecture
 open SHITalgebra
 
 -- 篡改最终过程时，即使目标和清理数都对得上，读取已死的源也不能通过。
-private def acceptsOps (ops : List Accord.Op) : Bool :=
+private def acceptsOps (ops : List Accord.Op) (modes : List Passing := []) : Bool :=
   let main : Accord.Procedure := {
     name := "main",arity := 0,widths := [],modes := [],output := none,warnings := #[]
     code := .seq (.block ([.port (.create 0 0 0)] ++ ops ++ [.port (.free 0)])) (.exit .returned)}
-  (checkProcedures #[main]).toOption.isSome
+  -- 只检查投影。补齐调用目标的签名，避免负例因缺少函数而提前失败。
+  let f : Accord.Procedure := {(default : Accord.Procedure) with
+    name := "f", arity := modes.length, modes, code := .exit .returned}
+  (checkProcedures #[main,f]).toOption.isSome
 
 private def discarded : List Accord.Op := [.fresh 1 1 "old",.mem (.free 1) "old"]
 
@@ -573,7 +577,7 @@ private def discarded : List Accord.Op := [.fresh 1 1 "old",.mem (.free 1) "old"
 #guard acceptsOps discarded
 #guard !acceptsOps (discarded ++ [.duplicate 1 2 1 "old" "new",.mem (.free 2) "new"])
 #guard ([Passing.shared,.owned,.taken]).all fun mode =>
-  !acceptsOps (discarded ++ [.invoke {text := "f",line := 1,col := 1} [(mode,1)] none none []])
+  !acceptsOps (discarded ++ [.invoke {text := "f",line := 1,col := 1} [(mode,1)] none none []]) [mode]
 
 -- 如果只做 zip，就可能丢掉尾部的资源列，错误地通过空投影。
 private def receive (slots : List Nat) : Accord.Op :=

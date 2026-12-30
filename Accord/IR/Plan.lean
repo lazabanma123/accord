@@ -1,5 +1,6 @@
 import Accord.IR.PortScan
 import Accord.IR.Access
+import Accord.IR.CallCheck
 
 namespace Accord
 
@@ -11,14 +12,18 @@ structure CheckedProcedures where
   handoffs : ∀ p ∈ items, p.code.allOps Op.hintsFit = true
   ports : PortScan.audit items = true
   access : ∀ p ∈ items, p.accessOK = true
+  calls : ∀ p ∈ items, p.code.allOps (CallCheck.check items) = true
 
 def checkProcedures (ps : Array Procedure) : Check CheckedProcedures := do
   if h : ps.all (fun p => p.code.project.check) then
     if hints : ps.all (fun p => p.code.allOps Op.hintsFit) then
       if ports : PortScan.audit ps then
         if access : ps.all Procedure.accessOK then
-          return ⟨ps,Array.all_eq_true_iff_forall_mem.mp h,Array.all_eq_true_iff_forall_mem.mp hints,
-            ports,Array.all_eq_true_iff_forall_mem.mp access⟩
+          if calls : ps.all (fun p => p.code.allOps (CallCheck.check ps)) then
+            return ⟨ps,Array.all_eq_true_iff_forall_mem.mp h,Array.all_eq_true_iff_forall_mem.mp hints,
+              ports,Array.all_eq_true_iff_forall_mem.mp access,Array.all_eq_true_iff_forall_mem.mp calls⟩
+          let name := (ps.find? (fun p => !p.code.allOps (CallCheck.check ps))).map (·.name) |>.getD "?"
+          throw s!"CALL: {name} 的直接调用目标、参数契约或独占实参不匹配"
         let name := (ps.find? (fun p => !p.accessOK)).map (·.name) |>.getD "?"
         throw s!"ACCESS: {name} 的资源读写或交接超出形参权限"
       let name := (ps.find? (fun p => !PortScan.checkOne ps p)).map (·.name) |>.getD "?"

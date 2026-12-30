@@ -123,7 +123,11 @@ private def deep (x : Ty) : Ty := .arrow [.applied "Pair" [.bool,.cell x]] (.cel
 
 -- 人工 IR。只有投影登记了 6，空入口并未收到 6。
 -- 同一段指令在含第六个资源形参的子帧中成立。
-private def useSix := Op.invoke default [(.shared,6)] none none []
+private def useSix := Op.invoke {text := "read_six",line := 1,col := 1} [(.shared,6)] none none []
+private def readSix : Procedure := {(default : Procedure) with
+  name := "read_six", arity := 1, modes := [.shared]
+  code := .seq (.block [.port (.create 0 0 0),.port (.create 1 1 0),
+    .mem (.read 1) "input",.ret,.port (.free 1),.port (.free 0)]) (.exit .returned)}
 private def borrowed : Code :=
   .seq (.block [.port (.create 0 0 0),restoreName,useSix,suspendName,.port (.free 0)])
     (.exit .returned)
@@ -157,17 +161,17 @@ private def producer (op : Op) : Procedure :=
 #guard !PortScan.audit #[child,producer (.worker default "child")]
 #guard !PortScan.audit #[{child with name := "main"}]
 
--- 检查实际接受入口，而非单独调用核对器。两条旧检查均通过。
+-- 检查实际接受入口，而非单独调用核对器。投影、提示槽和调用签名都通过。
 private def portRejected (ps : Array Procedure) : Bool :=
-  ps.all (fun p => p.code.project.check && p.code.allOps Op.hintsFit) &&
+  ps.all (fun p => p.code.project.check && p.code.allOps Op.hintsFit && p.code.allOps (CallCheck.check ps)) &&
     match checkProcedures ps with
     | .ok _ => false
     | .error msg => msg.contains "入口资源与调用端口不匹配"
 
-#guard (checkProcedures #[child]).toOption.isSome
-#guard portRejected #[child,producer (.function "child" 0)]
-#guard portRejected #[child,producer (.worker default "child")]
-#guard portRejected #[{child with name := "main"}]
+#guard (checkProcedures #[child,readSix]).toOption.isSome
+#guard portRejected #[child,readSix,producer (.function "child" 0)]
+#guard portRejected #[child,readSix,producer (.worker default "child")]
+#guard portRejected #[{child with name := "main"},readSix]
 
 -- 入口名字能通过空帧检查，仍不足以证明有构造该闭包的指令。
 private def literals : Array Procedure := #[producer (.function "child" 0),

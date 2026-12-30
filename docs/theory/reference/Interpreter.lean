@@ -1,4 +1,4 @@
-import Accord.Proof.AccessProjection
+import Accord.Proof.EnterReady
 import Accord.Proof.ElementMatch
 
 open Accord
@@ -66,3 +66,9 @@ open Accord
 #print axioms Run.Access.Image.alias
 #print axioms Run.Access.runSource_verified
 #print axioms Run.Access.runSource_failure
+#print axioms Run.Entry.separated
+#print axioms Run.Entry.prepare
+#print axioms Run.Entry.pop_ready
+#print axioms Run.Entry.enter_ready
+#print axioms Run.Entry.dispatch
+#print axioms Run.Entry.failure
