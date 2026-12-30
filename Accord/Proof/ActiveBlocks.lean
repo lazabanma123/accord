@@ -25,10 +25,10 @@ theorem through (next : Route.Children ps d sub)
       Drive.runOps tick (step ps d) xs f = .ok m → tick m = .ok h →
       SafeStep table ps d h op) :
     Tracked a g ∧ Bound table (block table s ops).post g ∧
-      (block table (block table s ops).post tail).calls ⊆ table.entries ∧ Flow table ops f g := by
+      BlockPass table (block table (block table s ops).post tail) ∧ Flow table ops f g := by
   unfold Drive.runOps at ok
   induction ops generalizing s f with
-  | nil => simp at ok; cases ok; exact ⟨start,fits,pass.1,.idle rfl⟩
+  | nil => simp at ok; cases ok; exact ⟨start,fits,pass,.idle rfl⟩
   | cons op rest more =>
     rw [List.foldlM_cons] at ok
     obtain ⟨m,one,run⟩ := bind_ok ok

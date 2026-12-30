@@ -62,6 +62,7 @@ theorem delivered (pass : Valid table code.items) (eq : budget+d = 129)
       rw [show 129-d = budget+1 by omega,Sound,ok] at sound
       obtain ⟨member,start,last,_,_,_,_,exit,path,_⟩ := sound
       have good := (provisions pass member).2
+      rw [inputs.report_here] at good ⊢
       have out := (trace (children (n := budget) (by omega)) start path (inputs.starts _) good
         (guard_at checked depth offer)).1
       have returned := (ReturnControl.end_state member start empty ok).1
@@ -85,7 +86,9 @@ theorem before (pass : Valid table code.items) (depth : d ≤ 128)
       contradiction
     have origin := checked.entry.1
     rw [Origin.Verified] at origin
+    have good := (provisions pass checked.member).2
+    rw [inputs.report_here] at good ⊢
     exact allowed_before (children (n := 128-d) (by omega)) origin.2.1 site (inputs.starts _)
-      (provisions pass checked.member).2 (guard_at checked depth offer) (List.Subset.refl _)
+      good (guard_at checked depth offer) (List.Subset.refl _)
 
 end Accord.Active

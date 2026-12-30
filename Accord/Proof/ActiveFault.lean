@@ -212,13 +212,16 @@ theorem chain (valid : Active.Valid table code.items) (depth : d ≤ 128)
         exact .refused site (Closure.refused source paired.walk.last enough reject)
       | @apply _ _ q name caller start pick room load empty called child _ =>
         obtain ⟨args,ix,popped,len,fill⟩ := load
+        have same := valid.entry q (Array.mem_of_find?_eq_some pick) (by
+          rw [show q.name = name from by simpa using Array.find?_some pick]
+          exact (Origin.Sourced.loaded source popped).1.checked)
         unfold step at bad
         rw [called] at bad
         cases body : executeCode code.items (d+1) q.code start with
         | error error =>
           rw [body] at bad; cases bad
           exact .applied room site popped pick len fill called body
-            (ih room ⟨Active.empty_start empty.2,StoredShape.Trees.closure fill⟩ (locate child body))
+            (ih room ⟨Active.empty_start same empty.2,StoredShape.Trees.closure fill⟩ (locate child body))
         | ok done =>
           obtain ⟨_,v,ok⟩ := Closure.completed source popped pick fill child body
           rw [body] at bad
@@ -248,7 +251,9 @@ theorem runSource_chain {src : SourceText} {trace fuel limit target limits grant
   obtain ⟨_,main,pick,reason⟩ := runSource_located checked failed
   refine ⟨main,pick,?_⟩
   rcases reason with stopped|⟨t,ok,_,rest⟩
-  · have cause := chain (Active.from_check program.safety.active) (by decide) ⟨Active.empty_start rfl,StoredShape.Trees.empty rfl⟩ stopped
+  · have valid := Active.from_check program.safety.active
+    have same := valid.entry main (Array.mem_of_find?_eq_some pick) (by simp [PortScan.usesEmpty,Array.find?_some pick])
+    have cause := chain valid (by decide) ⟨Active.empty_start same rfl,StoredShape.Trees.empty rfl⟩ stopped
     rw [Located] at stopped
     exact .inl ⟨stopped.2.1,cause⟩
   exact .inr ⟨t,ok,rest⟩

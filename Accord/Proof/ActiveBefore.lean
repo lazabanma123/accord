@@ -33,7 +33,8 @@ theorem allowed_before {names : List Nat} (next : Route.Children ps d sub)
     rw [eq,scan] at pass cover
     obtain ⟨_,h,tail,_⟩ := through next start run fits ⟨pass.sent,pass.packed⟩
       (fun _ _ _ _ _ e seen t => guard (.block (eq.trans e) seen t))
-    refine ⟨allowed (h.clock clk).1 (h.clock clk).2 (fun _ m => tail (List.mem_append_left _ m)),?_⟩
+    refine ⟨allowed (h.clock clk).1 (h.clock clk).2 (Bool.and_eq_true_iff.mp tail.2).1
+      (fun _ m => tail.1 (List.mem_append_left _ m)),?_⟩
     intro i atOp gap
     apply cover
     apply tail_names

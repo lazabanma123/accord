@@ -81,7 +81,9 @@ theorem Entered.checked (ran : Entered program trace fuel limit d p s) :
   induction ran with
   | main pick =>
     have named := Array.find?_some pick
-    exact ⟨by decide,Access.main_verified pick,⟨Active.empty_start rfl,StoredShape.Trees.empty rfl⟩,
+    have same := (Active.from_check pass.active).entry _ (Array.mem_of_find?_eq_some pick)
+      (by simp [PortScan.usesEmpty,named])
+    exact ⟨by decide,Access.main_verified pick,⟨Active.empty_start same rfl,StoredShape.Trees.empty rfl⟩,
       .main,.main,empty_names (pass.present _ (Array.mem_of_find?_eq_some pick))
         (by simp [PortScan.usesEmpty,named]) ⟨rfl,rfl⟩,
       TaskSafety.empty_start rfl⟩
@@ -117,12 +119,14 @@ theorem Entered.checked (ran : Entered program trace fuel limit d p s) :
       cases Option.some.inj (pick.symm.trans find)
       cases Except.ok.inj (filled.symm.trans fill)
       rw [show 128-d = 128-(d+1)+1 by omega] at childProof
-      exact ⟨room,childProof,⟨Active.empty_start empty.2,StoredShape.Trees.closure filled⟩,
+      have emptyTarget : PortScan.usesEmpty program.code.items q.name := by
+        rw [show q.name = name from by simpa using Array.find?_some pick]
+        exact (Origin.Sourced.loaded (Before.arguments ih.verified here).1 load).1.checked
+      have same := (Active.from_check pass.active).entry _ (Array.mem_of_find?_eq_some pick) emptyTarget
+      exact ⟨room,childProof,⟨Active.empty_start same empty.2,StoredShape.Trees.closure filled⟩,
         .closure filled,Operand.Params.closure pass.operands ih.depth ih.verified ih.start ih.params
           here pick load arity filled,
-        empty_names (pass.present _ (Array.mem_of_find?_eq_some pick)) (by
-          rw [show q.name = name from by simpa using Array.find?_some pick]
-          exact (Origin.Sourced.loaded (Before.arguments ih.verified here).1 load).1.checked) empty,
+        empty_names (pass.present _ (Array.mem_of_find?_eq_some pick)) emptyTarget empty,
         TaskSafety.closure_start filled⟩
 
 end Accord.Run.Safety

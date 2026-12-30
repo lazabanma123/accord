@@ -269,9 +269,11 @@
 
 [AtStep.seal_iff 和 append_iff](../../../Accord/Proof/SafetyStep.lean)进一步给出实际执行前的充要条件。装箱只需目标槽还没有存储树。追加只需合法的布局标量、对齐与容量。普通字段是否有值和资源移交是否合法都已由检查保证。
 
-[StoredShape.width](../../../Accord/IR/StoredShape.lean) 约定每条记录中必须活跃的前缀长度。整份程序共用一个边界，可以保护所有列、放开末尾若干列，或放弃对存储内容的假设。例如放开末尾两列时，四列记录只保护前两列，六列记录保护前四列。候选来自开箱指令，仍要逐个核对实际装箱点。可能重排元素的操作只能使用对任意位置都成立的约束。
+[StoredShape.width](../../../Accord/IR/StoredShape.lean) 约定每条记录中必须活跃的前缀长度。共享存储树的过程使用同一边界，可以保护所有列、放开末尾若干列，或放弃对存储内容的假设。例如放开末尾两列时，四列记录只保护前两列，六列记录保护前四列。候选来自开箱指令，仍要逐个核对实际装箱点。可能重排元素的操作只能使用对任意位置都成立的约束。
 
 [嵌套存储不变量](../../../Accord/Proof/AggregateSafetyShape.lean)递归检查每个对象的内部记录。[装入与取出](../../../Accord/Proof/AggregateSafetyTransfer.lean)保持该不变量。[跨调用传递](../../../Accord/Proof/StoredStable.lean)按实际使用的存储树衔接父帧与子帧。[stored_step](../../../Accord/Proof/ActiveStored.lean)由此限制开箱和取元素可能新出现的占位。分析信息只存在于检查阶段。
+
+[分组候选](../../../Accord/IR/ActiveCalls.lean)沿直接调用的两个方向连通读写同一存储树的过程。主入口、函数值和任务目标采用同一初始规则。检查器逐个复核所有过程，检查每个分组条目、入口和直接调用。分错组不能提供进入子帧所需的输入行。[Bound.admitted](../../../Accord/Proof/ActiveSend.lean)从真实输入行恢复规则一致性。即使主程序没有使用某个导入的函数，该函数也必须通过检查。分组表只用于静态复核。
 
 [装箱标签](../../../Accord/Proof/StoredTag.lean)提供一条可选约束。直接含有空列的记录，在可空区域的首列必须存有同一已知整数。整行保护或未保护时取记录首列。这个条件递归施加到子记录。装箱时前面的字段不改变标量，开箱时还须排除后面的字段覆盖标签。向缓冲区追加占位、改写元素或交换位置时不能采用该约束。候选取自实际返回行、整数指令和开箱字段，最多尝试八个不同整数和八个位置边界的组合。每组都要通过整表复核，超出预算的输入可能被保守拒绝。
 
@@ -334,6 +336,7 @@ lake env lean --run Tests/Checks/CheckTaskSafety.lean
 lake env lean --run Tests/Checks/CheckAggregateSafety.lean
 lake env lean --run Tests/Checks/CheckStorageSafety.lean
 lake env lean --run Tests/Checks/CheckQuota.lean
+lake env lean --run Tests/Checks/CheckPresence.lean
 lake env lean --run Tests/Checks/CheckFrames.lean
 lake exe accord --heap-limit 2 Tests/fixtures/reborrow.ac
 lake exe accord --heap-limit 1 Tests/fixtures/return-activation.ac

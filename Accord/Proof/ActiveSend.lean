@@ -34,8 +34,14 @@ def Offers (table : Table) (ps : Array Procedure) (d : Nat) (sub : ChildProof) :
 variable {table : Table} {s : State} {f g root : Frame} {op : Op} {ps : Array Procedure}
     {d : Nat} {sub : ChildProof} {args : List Input.Arg} {name : String} {p : Procedure}
 
-theorem empty_start (vacant : f.vacant = []) : Fits (table.start name) f := by
-  refine ⟨by simp [Table.start,Knows],⟨{},.head _,by simp [Knows],?_⟩,trivial,.unknown,by simp [Table.start,Reads]⟩
+theorem Bound.admitted (fit : Bound table (table.start name) f) : table.accepts name := by
+  obtain ⟨c,m,_⟩ := fit.1.cases
+  apply Classical.byContradiction
+  intro bad
+  simp [Table.start,bad] at m
+
+theorem empty_start (same : table.accepts name) (vacant : f.vacant = []) : Fits (table.start name) f := by
+  refine ⟨by simp [Table.start,Knows],⟨{},by simp [Table.start,same,Table.initial],by simp [Knows],?_⟩,trivial,.unknown,by simp [Table.start,Reads]⟩
   rw [vacant]
   exact List.nil_subset _
 
@@ -45,7 +51,8 @@ theorem Covers.hole {a b cross j m x} (cover : Covers table name args f)
   have h := (enter_mixed entry).2.binding j _ hit
   simp [Input.Bound,heap,gap] at h
   have mem : j+1 ∈ b.vacant := h.2
-  exact (cover entry "").1.possible mem
+  have fit := cover entry ""
+  simpa [Table.start,State.possible,fit.admitted,Table.inputs] using fit.1.possible mem
 
 private theorem sent {j m x holes} (hit : args[j]? = some (m,x))
     (heap : m.heap) (gap : x ∈ holes) (base : Nat) :
@@ -64,9 +71,11 @@ private theorem sent {j m x holes} (hit : args[j]? = some (m,x))
       rw [show j+1+base = j+(base+1) by omega,sends]
       split <;> simp [past]
 
-theorem allowed (h : Fits s f) (trees : StoredShape.Trees table.bound f table.tag) (pass : calls s op ⊆ table.entries) : Allowed table f op := by
+theorem allowed (h : Fits s f) (trees : StoredShape.Trees table.bound f table.tag)
+    (stored : packs table s op) (pass : calls s op ⊆ table.entries) : Allowed table f op := by
   cases op <;> try trivial
   case invoke t args _ _ _ =>
+    have same : table.accepts t.text := (Bool.and_eq_true_iff.mp stored).1
     intro a b cross entry label
     refine ⟨?_,trees.direct entry label⟩
     obtain ⟨c,mem,known,holes⟩ := h.cases
@@ -75,7 +84,7 @@ theorem allowed (h : Fits s f) (trees : StoredShape.Trees table.bound f table.ta
       obtain ⟨j,m,x,rfl,hit,heap,gap⟩ := Activation.input_hole (enter_mixed entry).2 v
       exact sent hit heap (holes gap) 1
     by_cases empty : (sentCase s args c).holes = []
-    · apply empty_start
+    · apply empty_start same
       rw [empty] at sentHere
       exact List.eq_nil_iff_forall_not_mem.mpr fun _ m => List.not_mem_nil (sentHere m)
     have got : (t.text,sentCase s args c) ∈ table.entries :=
@@ -84,7 +93,9 @@ theorem allowed (h : Fits s f) (trees : StoredShape.Trees table.bound f table.ta
       intro i n hit
       exact (List.mem_append.mp hit).elim (fun m => h.certain m) (fun m => known m)
     refine ⟨by simp [Table.start,Knows],
-      ⟨sentCase s args c,.tail _ (List.mem_filterMap.mpr ⟨_,got,by simp⟩),?_,?_⟩,
+      ⟨sentCase s args c,by
+        simp only [Table.start,same,↓reduceIte]
+        exact .tail _ (List.mem_filterMap.mpr ⟨_,got,by simp⟩),?_,?_⟩,
       trivial,.unknown,by simp [Table.start,Reads]⟩
     · exact enter_values (b := b) both h.reads entry
     exact sentHere
@@ -148,7 +159,7 @@ theorem transition (empty : Unbound f op) (unique : Unique f op) (post : Returns
   have part := stored_step input packed bound route ok
   have h := input.1
   have regularStep := regular_step h bound post route ok
-  have grant := allowed h input.2 pass
+  have grant := allowed h input.2 packed pass
   have changes := (completed bound route ok).changes
   cases op <;> try exact ⟨⟨regularStep,part⟩,ordinary_flow (fun _ => rfl) changes⟩
   case mem i label =>

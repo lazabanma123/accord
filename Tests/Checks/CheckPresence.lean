@@ -58,6 +58,36 @@ private def vacantParent (op : Op) := heap ++ [.vacant 1 1,op] ++ finish
 #guard [Op.seal 1 [],.openCell 1 [] [],.launch 1 none].all fun op =>
   rejected (vacantParent op) "RESOURCE_INACTIVE: main" "TASK: 任务或输入未绑定"
 
+-- 分组只能提出候选。直接调用双方必须使用相同规则，动态入口不能
+-- 私换存储规则，孤立过程也仍然复核自身。
+private def tk : Token := {text := "other",line := 1,col := 1}
+
+private def splitTable : Active.Table :=
+  {bound := none, profiles := [("main",⟨none,none⟩),("other",⟨some 0,none⟩)]}
+
+private def boundary (ops : List Op) (rev : Bool := false) (t := splitTable) : Bool :=
+  let p : Procedure := ⟨"main",0,[],[],none,.block (if rev then [] else ops),#[],[],{}⟩
+  let q : Procedure := {p with name := "other", code := .block (if rev then ops else [])}
+  let ps := #[p,q]
+  ps.all (Active.checkOne ps t)
+
+#guard boundary []
+#guard !boundary [.invoke tk [] none none []]
+#guard !boundary [.invoke {tk with text := "main"} [] none none []] true
+#guard !boundary [.function "other" 0]
+#guard !boundary [.worker tk "other"]
+#guard !boundary [] false {splitTable with profiles := splitTable.profiles.take 1}
+
+-- 另一组里的空槽读取仍会阻止交付。
+private def isolated :=
+  (mainIR (parent ++ [.push 64,.elements (.get 1 9 10) layout,.drop] ++ finish)).push
+    ⟨"other",0,[],[],none,.block (vacantParent (.seal 1 [])),#[],[],{}⟩
+
+#guard !(Active.infer isolated).profiles.isEmpty
+#guard match ResourceCheck.certify isolated with
+  | .error msg => msg.startsWith "RESOURCE_INACTIVE: other"
+  | _ => false
+
 -- 仅把末节点上“没有后继”的标签改成“有后继”，不改载荷和投影。
 private def mutate : Code → Code
   | .block ops => .block (ops.map fun | .push 1 => .push 0 | op => op)

@@ -49,8 +49,8 @@ def certify (ps : Array Procedure) : Check (PLift (Certified ps)) := do
   let ⟨m⟩ ← confirm (ps.all (Presence.checkOne ps)) fun _ =>
     s!"RESOURCE_PRESENCE: {failed ps (Presence.checkOne ps)} 的容器或任务缺少有效名字，或与移交对象重叠"
   let table := Active.infer ps
-  let ⟨a⟩ ← confirm (ps.all (Active.validate table)) fun _ =>
-    s!"RESOURCE_RETURN: {failed ps (Active.validate table)} 未能保证资源实参、写回或返回列始终有效"
+  let ⟨a⟩ ← confirm (ps.all (Active.checkOne ps table)) fun _ =>
+    s!"RESOURCE_RETURN: {failed ps (Active.checkOne ps table)} 未能保证资源实参、写回或返回列始终有效"
   let ⟨u⟩ ← confirm (ps.all fun p => (Active.report table p).unresolved.isEmpty)
     (fun _ => accesses ps table)
   let t := OperandSafety.Calls.guess ps

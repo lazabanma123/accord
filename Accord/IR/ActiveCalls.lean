@@ -142,7 +142,8 @@ def scan (table : Table) (s : State) : Code → Report
       unresolved := r.unresolved ++ c.unresolved}
 
 def report (table : Table) (p : Procedure) :=
-  scan table (table.start p.name) p.code
+  let localTable := table.focus p.name
+  scan localTable (localTable.start p.name) p.code
 
 def summarize (p : Procedure) (c : Case) : Case :=
   let holes := c.holes.filter fun i => i != 0 && p.modes[i-1]? == some .owned
@@ -198,7 +199,7 @@ private def shape (ps : Array Procedure) (ns : List Nat) := Id.run do
 -- 标签既可能来自返回行，也可能在过程内直接构造。除现有上界外，
 -- 尝试把被开箱的资源列与其前一列视为同一枚举的载荷和标签。
 -- 候选来自实际指令，每一组都必须通过全程序复核。预算到顶则保守拒绝。
-def infer (ps : Array Procedure) : Table := Id.run do
+private def uniform (ps : Array Procedure) : Table := Id.run do
   let ns := (ps.toList.flatMap fun p => collect cuts p.code).eraseDups.mergeSort (· ≤ ·)
   let base := shape ps ns
   if ps.all (fun p => (report base p).unresolved.isEmpty) then return base
@@ -214,8 +215,67 @@ def infer (ps : Array Procedure) : Table := Id.run do
         return candidate
   return base
 
+-- 主入口、函数值和任务入口统一用初始规则。直接调用在 packWidth
+-- 逐条核对目标，不信任候选分组算法，也不跳过未被 main 调用的过程。
+def checkOne (ps : Array Procedure) (table : Table) (p : Procedure) : Bool :=
+  validate table p && ((table.accepts p.name || !PortScan.usesEmpty ps p.name) &&
+    (table.profiles.isEmpty || (table.profiles.lookup p.name).isSome))
+
+private def edges (source : String) : Op → List (String × String)
+  | .invoke t .. => [(source,t.text)]
+  | .function name _ | .worker _ name => [("main",name)]
+  | _ => []
+
+-- 只用名字建无向调用图，每个点只展开一次。边的双向性用于返回和写回。
+private def components (ps : Array Procedure) : Array (Array Procedure) := Id.run do
+  let mut adj : Std.HashMap String (List String) := {}
+  let mut bodies : Std.HashMap String Procedure := {}
+  for p in ps do
+    bodies := bodies.insert p.name p
+    for (x,y) in collect (edges p.name) p.code do
+      adj := adj.insert x (y :: adj.getD x [])
+      adj := adj.insert y (x :: adj.getD y [])
+  let mut seen : Std.HashSet String := {}
+  let mut out := #[]
+  for start in "main" :: ps.toList.map Procedure.name do
+    if seen.contains start then continue
+    let mut group := #[]
+    let mut todo := [start]
+    seen := seen.insert start
+    for _ in [:adj.size+1] do
+      let name::rest := todo | break
+      todo := rest
+      if let some p := bodies[name]? then group := group.push p
+      for next in adj.getD name [] do
+        if !seen.contains next then
+          seen := seen.insert next
+          todo := next::todo
+    if !group.isEmpty then out := out.push group
+  return out
+
+private def merge (acc : Table) (group : Array Procedure) (t : Table) : Table :=
+  {acc with
+    profiles := (group.toList.map (·.name,t.profile)) ++ acc.profiles
+    entries := t.entries ++ acc.entries
+    writebacks := t.writebacks ++ acc.writebacks
+    replies := t.replies ++ acc.replies
+    rows := t.rows ++ acc.rows}
+
+def infer (ps : Array Procedure) : Table := Id.run do
+  -- 只有混用封箱与缓冲区操作时才需要试分组。
+  unless ps.any (fun p => !(p.code.allOps fun | .seal .. => false | _ => true)) &&
+      ps.any (fun p => !(p.code.allOps fun | .elements .. => false | _ => true)) do
+    return uniform ps
+  let groups := components ps
+  if groups.size ≤ 1 then return uniform ps
+  let mut combined : Table := {}
+  for group in groups do
+    let t := uniform group
+    if combined.profiles.isEmpty then combined := {bound := t.bound,tag := t.tag}
+    combined := merge combined group t
+  return combined
+
 def check (ps : Array Procedure) : Bool :=
-  let table := infer ps
-  ps.all (validate table)
+  ps.all (checkOne ps (infer ps))
 
 end Accord.Active

@@ -19,10 +19,18 @@ structure Case where
 
 abbrev Call := String × Case
 
+/-- 共享同一棵存储树的过程必须对可空列使用相同约定。 -/
+structure Profile where
+  bound : Option Nat
+  tag : Option Int
+  deriving BEq, ReflBEq, LawfulBEq, Repr
+
 structure Table where
   -- 存储列的保护范围见 StoredShape.width。
   bound : Option Nat := some 0
   tag : Option Int := none
+  -- 空表沿用统一规则。分组后为每个过程登记实际采用的约定。
+  profiles : List (String × Profile) := []
   -- 返回时仍可能为空的形参，编号从 1 开始。
   writebacks : List (String × Nat) := []
   -- 独占形参写回占位时，同一出口上的整数事实。
@@ -30,6 +38,18 @@ structure Table where
   entries : List Call := []
   rows : List (String × Row) := []
   deriving BEq
+
+def Table.profile (t : Table) : Profile := ⟨t.bound,t.tag⟩
+
+def Table.atName (t : Table) (name : String) : Profile :=
+  (t.profiles.lookup name).getD t.profile
+
+def Table.accepts (t : Table) (name : String) := t.atName name == t.profile
+
+def Table.focus (t : Table) (name : String) : Table :=
+  if t.accepts name then t else
+    let r := t.atName name
+    {t with bound := r.bound, tag := r.tag}
 
 def Table.initial (table : Table) (name : String) : List Case :=
   {} :: table.entries.filterMap fun (t,c) => if name == t then some c else none
@@ -74,7 +94,9 @@ structure State where
   pushed : List Source := []
   exports : List Row := [none]
 
-def Table.start (table : Table) (name : String) : State := {cases := table.initial name}
+-- 以错误的规则进入过程没有任何可能的输入行。
+def Table.start (table : Table) (name : String) : State :=
+  {cases := if table.accepts name then table.initial name else []}
 
 def recorded (s : State) : Op → List Source
   | .get k => .inl k :: s.pushed
@@ -200,6 +222,7 @@ def refreshed (table : Table) (s : State) (op : Op) (t : Token) (args : List (Pa
 -- 静态检查每个装入点，用同一上界解释所有取出点。交换元素时只接受
 -- 对任意位置都成立的约束。这里从不按标准库名称或类型名推测存储内容。
 def packWidth (table : Table) (s : State) : Op → Bool
+  | .invoke t .. => table.accepts t.text
   | .seal _ xs => !(ResultPorts.owners (xs.take (Run.StoredShape.width table.bound xs.length))).any s.possible.contains
   | .elements (.append _ x t) _ =>
     (table.bound.isNone || table.bound == some 0) &&

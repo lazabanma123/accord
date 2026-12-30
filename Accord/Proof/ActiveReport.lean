@@ -10,8 +10,9 @@ structure Good (table : Table) (name : String) (r : Report) : Prop where
   rows : r.results ⊆ table.results name
   packed : r.packed
 
-def Valid (table : Table) (ps : Array Procedure) :=
-  ∀ p ∈ ps, validate table p
+structure Valid (table : Table) (ps : Array Procedure) : Prop where
+  verified : ∀ p ∈ ps, validate table p
+  entry : ∀ p ∈ ps, PortScan.usesEmpty ps p.name → table.accepts p.name
 
 def Starts (table : Table) (s : State) (f : Frame) : Code → Prop
   | c@(.loop ..) => Bound table (stable table s c) f
@@ -93,14 +94,22 @@ theorem iteration {xs} (walk : Walk ps d sub a f xs g) (moves : Flow table xs f 
   rw [ite_eq_right bad]
   exact whole_round walk moves path h
 
-theorem from_check (pass : check ps) : Valid (infer ps) ps :=
-  Array.all_eq_true_iff_forall_mem.mp pass
+theorem from_check (pass : check ps) : Valid (infer ps) ps := by
+  have all := Array.all_eq_true_iff_forall_mem.mp pass
+  refine ⟨fun p mem => (Bool.and_eq_true_iff.mp (all p mem)).1,?_⟩
+  intro p mem empty
+  have why := (Bool.and_eq_true_iff.mp (all p mem)).2
+  simpa [empty] using (Bool.and_eq_true_iff.mp why).1
+
+theorem Bound.report_here (input : Bound table (table.start p.name) f) :
+    report table p = scan table (table.start p.name) p.code := by
+  simp only [report,Table.focus,input.admitted,↓reduceIte]
 
 theorem provisions (ok : Valid table ps) (member : p ∈ ps) :
     ((∀ i ∈ (report table p).exits, p.output ≠ some i) ∨
       (Activation.checked p ∧ ∀ i ∈ Activation.demand p, i ∉ table.inputs p.name)) ∧
     Good table p.name (report table p) := by
-  have h := ok p member
+  have h := ok.verified p member
   simp only [validate,Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨_,stored⟩,live⟩,_⟩,sent⟩,rows⟩ := h
   refine ⟨?_,?_,?_,stored⟩
@@ -116,7 +125,7 @@ theorem provisions (ok : Valid table ps) (member : p ∈ ps) :
 theorem accounted (ok : Valid table ps) (member : p ∈ ps)
     (bound : g.vacant ⊆ (report table p).exits) :
     Returned table p.name p.modes.length g := by
-  have h := ok p member
+  have h := ok.verified p member
   simp only [validate,Bool.and_eq_true] at h
   intro i m le
   have seen := List.all_eq_true.mp h.1.1.2 i (bound m)
@@ -125,7 +134,7 @@ theorem accounted (ok : Valid table ps) (member : p ∈ ps)
 theorem reply (ok : Valid table ps) (member : p ∈ ps)
     (w : Evidence (report table p) f) : Reply table p f := by
   obtain ⟨c,m,h⟩ := w
-  have pass := ok p member
+  have pass := ok.verified p member
   simp only [validate,Bool.and_eq_true] at pass
   exact summarized h (List.contains_iff_mem.mp (List.all_eq_true.mp pass.1.1.1.1.1 c m))
 

@@ -36,6 +36,8 @@ open Accord
 #print axioms Run.Safety.Entered.packing
 #print axioms Run.Safety.AtStep.seal_iff
 #print axioms Run.Safety.AtStep.append_iff
+#print axioms Active.Bound.admitted
+#print axioms Active.from_check
 #print axioms Active.Fits.reenter
 #print axioms Active.test_round
 #print axioms Active.iteration
