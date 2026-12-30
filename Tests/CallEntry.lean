@@ -372,5 +372,55 @@ private def wrongValue (ops : List Op) (why : String) :=
 
 #guard wrongValue [.push 1,.apply token 0] "调用目标不是函数"
 #guard wrongValue [.function "pair" 0,.push 1,.push 2,.push 3,.apply token 3] "ARITY:"
+-- 只把第一个形参改成占位。调用处刻意颠倒名字，防止把形参号当成实参名。
+private def afterCall (which : Nat) (writing : Bool) : Array Procedure :=
+  let use := if writing then [Op.push 7,.mem (.write which 0) "use",.push 42]
+    else [.mem (.read which) "use"]
+  let main : Procedure := {(caller .owned .owned 2) with
+    code := .seq (.block ([.push 0,.mem (.create 0 0 0) "heap",
+      .push 42,.fresh 1 1 "x",.push 7,.fresh 2 2 "y",
+      .invoke token [(.owned,2),(.owned,1)] none none [],.drop] ++ use ++
+      [.ret,.mem (.free 2) "y",.mem (.free 1) "x",.mem (.free 0) "heap"])) (.exit .returned)}
+  let pair : Procedure := {(callee .owned .owned) with
+    code := .seq (.block [.port (.create 0 0 0),.port (.create 1 1 0),.port (.create 2 2 0),
+      .mem (.free 1) "y",.vacant 1 1,.push 0,.ret,
+      .port (.free 2),.port (.free 1),.port (.free 0)]) (.exit .returned)}
+  #[main,pair]
+
+private def accessSample (x : Nat) (writing : Bool) : Bool :=
+  let ps := afterCall x writing
+  let t := Active.infer ps
+  (checkProcedures ps).toOption.isSome && Active.check ps && t.writebacks == [("pair",1)] &&
+    !(ps.all (Active.validate {t with writebacks := []})) &&
+    (Active.report t ps[0]!).unresolved == (if x == 1 then [] else [2]) &&
+    match run ps with
+    | .ok (.scalar n) => x == 1 && n == 42
+    | .error e => x == 2 && e.startsWith "RESOURCE:" &&
+        e.contains (if writing then "write 2" else "read 2")
+    | _ => false
+
+#guard [1,2].all fun x => accessSample x false && accessSample x true
+
+-- 占位名直接读写和真正有值的同一段代码作对照。
+private def checkName (live : Bool) (writing : Bool) : Procedure :=
+  let new := if live then [Op.push 42,.fresh 1 1 "x"] else [.vacant 1 1]
+  let use := if writing then [Op.push 7,.mem (.write 1 0) "x",.push 42] else [.mem (.read 1) "x"]
+  {(default : Procedure) with
+    name := "main"
+    code := .seq (.block ([.push 0,.mem (.create 0 0 0) "heap"] ++ new ++ use ++
+      [.ret,.mem (.free 1) "x",.mem (.free 0) "heap"])) (.exit .returned)}
+
+private def localAccess (live writing : Bool) : Bool :=
+  let p := checkName live writing
+  let ps := #[p]
+  (checkProcedures ps).toOption.isSome && Active.check ps &&
+    (Active.report (Active.infer ps) p).unresolved == (if live then [] else [1]) &&
+    match run ps with
+    | .ok (.scalar n) => live && n == 42
+    | .error e => !live && e.startsWith "RESOURCE:" &&
+        e.contains (if writing then "write 1" else "read 1")
+    | _ => false
+
+#guard [true,false].all fun live => localAccess live true && localAccess live false
 
 end Accord.Tests.CallEntry

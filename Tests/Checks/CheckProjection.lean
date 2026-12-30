@@ -64,6 +64,8 @@ private structure Counts where
   sharedFormals : Nat := 0
   resourceResults : Nat := 0
   dependentResults : Nat := 0
+  withPayload : Nat := 0
+  unresolved : Nat := 0
 
 private def Counts.total (s : Counts) := s.direct + s.returns + s.loops + s.replay
 
@@ -76,6 +78,13 @@ private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO
   let candidates := Active.infer ps
   for p in ps do
     unless Active.validate candidates p do throw (IO.userError s!"{file}/{p.name}: unresolved return inputs")
+    unless p.code.allOps (fun op => (Active.access op).isNone) do
+      s := {s with withPayload := s.withPayload + 1}
+      let gaps := (Active.report candidates p).unresolved
+      unless gaps.isEmpty do
+        s := {s with unresolved := s.unresolved + 1}
+        if ["capture.ac","move-result.ac","move-swap-result.ac"].any (fun suffix => file.endsWith suffix) then
+          throw (IO.userError s!"{file}/{p.name}: unresolved accesses {gaps}")
     unless p.accessOK do throw (IO.userError s!"{file}/{p.name}: resource access mismatch")
     unless p.code.allOps (CallCheck.closure ps) do throw (IO.userError s!"{file}/{p.name}: closure mismatch")
     unless p.code.allOps (CallCheck.check ps) do throw (IO.userError s!"{file}/{p.name}: call mismatch")
@@ -394,6 +403,9 @@ def main : IO Unit := do
         probes := probes + 1
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"port audit: procedures={tally.total} with-call-names={tally.callsWithNames} empty-entries={tally.emptyEntries}"
+  IO.println s!"payload audit: procedures={tally.withPayload} unresolved={tally.unresolved}"
+  unless tally.withPayload ≥ 160 && tally.unresolved ≤ 61 do
+    throw (IO.userError "整槽读写的有效列覆盖减少")
   IO.println s!"access audit: with-shared={tally.sharedFormals} with-resource-result={tally.resourceResults} need-arguments={tally.dependentResults}"
   unless tally.sharedFormals > 0 && tally.resourceResults > 0 do
     throw (IO.userError "missing shared or resource result samples")

@@ -17,6 +17,13 @@ private theorem children (eq : n + (d+1) = 129) :
   rw [show 129 - (d+1) = n by omega] at bound
   exact bound
 
+private theorem send_back (pass : Valid table code.items) (proof : Sound code n d p f)
+    (out : Offered table p.name g ∧ g.vacant ⊆ (report table p).exits) :
+    Offered table p.name g ∧ Returned table p.name p.modes.length g := by
+  cases n <;> rw [Sound] at proof
+  · contradiction
+  exact ⟨out.1,accounted pass proof.1 out.2⟩
+
 theorem delivered (pass : Valid table code.items) (eq : n+d = 129)
     (checked : Sound code n d p f) (inputs : Fits (table.start p.name) f)
     (empty : f.stack = []) (ok : executeCode code.items d p.code f = .ok g) :
@@ -25,7 +32,7 @@ theorem delivered (pass : Valid table code.items) (eq : n+d = 129)
   | zero => rw [Sound] at checked; contradiction
   | succ n ih =>
     have offer : Offers table code.items d (Sound code n (d+1)) :=
-      fun _ _ _ proof inputs empty ok => (ih (by omega) proof inputs empty ok).1
+      fun _ _ _ proof inputs empty ok => send_back pass proof (ih (by omega) proof inputs empty ok)
     rw [Sound,ok] at checked
     obtain ⟨member,start,last,_,_,_,_,exit,path,_⟩ := checked
     have good := (provisions pass member).2
@@ -38,10 +45,11 @@ theorem delivered (pass : Valid table code.items) (eq : n+d = 129)
 
 theorem before (pass : Valid table code.items) (depth : d ≤ 128) (member : p ∈ code.items)
     (start : Tracked f f) (inputs : Fits (table.start p.name) f)
-    (site : Before code.items d p.code f op g) : Allowed table g op := by
+    (site : Before code.items d p.code f op g) :
+    Allowed table g op ∧ Listed (report table p).unresolved g op := by
   have offer : Offers table code.items d (Sound code (128-d) (d+1)) :=
-    fun _ _ _ proof input empty ran => (delivered pass (by omega) proof input empty ran).1
+    fun _ _ _ proof input empty ran => send_back pass proof (delivered pass (by omega) proof input empty ran)
   exact allowed_before (children (by omega)) offer start site (inputs.starts _)
-    (provisions pass member).2
+    (provisions pass member).2 (List.Subset.refl _)
 
 end Accord.Active

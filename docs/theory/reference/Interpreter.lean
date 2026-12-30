@@ -131,6 +131,8 @@ open Accord
 #print axioms Run.Entry.back_ready
 #print axioms Run.Entry.leave_effects
 #print axioms Active.Fits.choose
+#print axioms Active.copied
+#print axioms Active.accounted
 #print axioms Active.received
 #print axioms Active.transition
 #print axioms Active.Fits.stabilize
@@ -146,6 +148,8 @@ open Accord
 #print axioms Active.Covers.hole
 #print axioms Run.Entry.active_exit
 #print axioms Run.Entry.direct_return
+#print axioms Run.Entry.read_progress
+#print axioms Run.Entry.write_progress
 #print axioms Run.Closure.target
 #print axioms Run.Closure.completed
 #print axioms Run.Closure.captured

@@ -49,26 +49,66 @@ theorem rename_ready (moved : Relayed b f g xs ys) (bound : Aligned b xs cells) 
           exact (after.stable old).trans ((step.value own).trans (value.2 own rfl))
         exact facts rest
 
-theorem received (ok : leave a b args output target fields = .ok g) (view : Encodes b row) :
+-- 没有精确返回行时，每个实际新增的占位仍须来自资源字段。
+private theorem any_row (moved : Relayed b f g xs ys) :
+    g.vacant ⊆ f.vacant ++ ResultPorts.owners ys := by
+  induction moved with
+  | nil => exact fun _ m => List.mem_append_left _ m
+  | @cons _ mid _ x t y tail more one _ _ ih =>
+    intro i hit
+    rcases List.mem_append.mp (ih hit) with old|later
+    · rcases one.empty old with prev|⟨res,rfl,_⟩
+      · exact List.mem_append_left _ prev
+      exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_,.head _,by simp [res]⟩)
+    obtain ⟨v,m,h⟩ := List.mem_filterMap.mp later
+    exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨v,.tail _ m,h⟩)
+
+variable {table : Table} {name : String}
+
+/-- 摘要需覆盖每个可能写回的真实位置，未用到的局部变量无需跨帧传播。 -/
+def Returned (table : Table) (name : String) (n : Nat) (b : Frame) :=
+  ∀ ⦃i⦄, i ∈ b.vacant → i ≤ n → (name,i) ∈ table.writebacks
+
+private theorem written {i m x} (pos : args[i]? = some (m,x)) (how : m = .owned ∨ m = .shared)
+    (first : Nat) (mem : (name,i+first) ∈ table.writebacks) :
+    x ∈ writebacks table name first args := by
+  induction args generalizing first i with
+  | nil => simp at pos
+  | cons hd args ih =>
+    obtain ⟨mode,k⟩ := hd
+    cases i with
+    | zero =>
+      simp at pos
+      obtain ⟨rfl,rfl⟩ := pos
+      rw [Nat.zero_add] at mem
+      rcases how with rfl|rfl <;> simp (config := {ground := true}) [writebacks,mem]
+    | succ i =>
+      rw [show i+1+first = i+(first+1) by omega] at mem
+      have yes := ih (by simpa using pos) (first+1) mem
+      rw [writebacks]
+      split <;> simp [yes]
+
+theorem received (ok : leave a b args output target fields = .ok g)
+    (back : Returned table name args.length b) (view : Encodes b row) :
     let saved := receive (fields.getD []) row
-    Knows g saved.facts ∧ g.vacant ⊆ (returned args ++ a.vacant) ++ saved.holes := by
-  obtain ⟨_,_,_,effect,start,last,sub,moved,vars,vac⟩ := leave_effects ok
+    Knows g saved.facts ∧
+      g.vacant ⊆ (writebacks table name 1 args ++ a.vacant) ++ saved.holes := by
+  obtain ⟨_,_,_,_,start,last,sub,moved,vars,vac⟩ := leave_effects ok
+  have base : start.vacant ⊆ writebacks table name 1 args ++ a.vacant := by
+    intro x v
+    rcases sub v with old|⟨j,m,pos,how,gap⟩
+    · exact List.mem_append_right _ old
+    exact List.mem_append_left _ (written pos how 1 (back gap (List.getElem?_eq_some_iff.mp pos).choose))
+  have more (xs : List Nat) : start.vacant ++ xs ⊆ (writebacks table name 1 args ++ a.vacant) ++ xs :=
+    fun _ m => List.mem_append.mpr ((List.mem_append.mp m).imp_left fun h => base h)
+  rw [vac]
   cases row with
   | none =>
-    refine ⟨by simp [receive,Knows],?_⟩
-    intro i hit
-    rcases effect.vacant hit with old|added
-    · exact List.mem_append_left _ (List.mem_append_right _ old)
-    rcases List.mem_append.mp added with a|b
-    · exact List.mem_append_left _ (List.mem_append_left _ a)
-    exact List.mem_append_right _ b
+    exact ⟨by simp [receive,Knows],List.Subset.trans (any_row moved)
+      (more _)⟩
   | some cells =>
     obtain ⟨know,holes⟩ := rename_ready moved view
-    refine ⟨fun i n m => by rw [vars]; exact know m,?_⟩
-    rw [vac]
-    intro i hit
-    rcases List.mem_append.mp (holes hit) with old|tail
-    · exact List.mem_append_left _ (List.mem_append.mpr (List.mem_append.mp (sub old)).symm)
-    exact List.mem_append_right _ tail
+    exact ⟨fun i n m => by rw [vars]; exact know m,
+      List.Subset.trans holes (more _)⟩
 
 end Accord.Active

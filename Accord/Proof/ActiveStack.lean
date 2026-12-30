@@ -64,13 +64,34 @@ private theorem inserted (top : OnStack f (.literal n))
   cases ok
   simp
 
+theorem copied {xs : Facts} (known : Knows f xs)
+    (stack : OnStack f s.top) (ok : step ps d f op = .ok g)
+    (ch : Changes f g (touched op) other) : Knows g (forward xs s.top op) := by
+  have rest := known.keep ch
+  cases op <;> try exact rest
+  case set x =>
+    cases tag : s.top <;> rw [tag] at stack <;> simp only [forward] <;> try exact rest
+    case read y =>
+      cases value : xs.lookup y
+      · exact rest
+      case some n =>
+        obtain ⟨l,r,eq,_⟩ := List.lookup_eq_some_iff.mp value
+        have got := known (k := y) (n := n) (by rw [eq]; simp)
+        obtain ⟨v,vs,get,stk⟩ := stack
+        rw [got] at get
+        cases get
+        intro i m hit
+        rcases List.mem_cons.mp hit with same|next
+        · cases same; exact inserted ⟨_,stk⟩ ok
+        exact rest next
+
 theorem advance_facts (h : Fits s f) (ok : step ps d f op = .ok g)
     (ch : Changes f g (touched op) other) : Knows g (constants s op) := by
-  have rest := h.certain.keep ch
+  have rest := copied h.certain h.stack ok ch
   cases op <;> try exact rest
   case set x =>
     have top := h.stack
-    cases eq : s.top <;> rw [eq] at top <;> simp only [constants,eq] <;> try exact rest
+    cases eq : s.top <;> rw [eq] at top rest <;> simp only [constants,eq] <;> try exact rest
     intro i n mem
     rcases List.mem_cons.mp mem with same|other
     · cases same; exact inserted top ok

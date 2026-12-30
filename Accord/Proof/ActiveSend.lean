@@ -20,7 +20,8 @@ def Offered (table : Table) (name : String) (f : Frame) :=
 
 def Offers (table : Table) (ps : Array Procedure) (d : Nat) (sub : ChildProof) :=
   ∀ ⦃p f g⦄, sub p f → Fits (table.start p.name) f → f.stack = [] →
-    executeCode ps (d+1) p.code f = .ok g → Offered table p.name g
+    executeCode ps (d+1) p.code f = .ok g →
+      Offered table p.name g ∧ Returned table p.name p.modes.length g
 
 variable {table : Table} {s : State} {f g root : Frame} {op : Op} {ps : Array Procedure}
     {d : Nat} {sub : ChildProof} {args : List Input.Arg} {name : String} {p : Procedure}
@@ -85,27 +86,41 @@ theorem transition (ih : Offers table ps d sub) (h : Fits s f)
     Fits (advance table s op) g := by
   have regularStep := regular_step h bound route ok
   have grant := allowed h pass
+  have changes := (completed bound route ok).changes
   cases op <;> try exact regularStep
   case invoke t args target fields slots =>
     rw [advance]
-    split
-    · exact regularStep
     cases route with
     | basic no => contradiction
     | refused _ reject => unfold step at ok; rw [reject] at ok; contradiction
-    | @invoke _ _ _ _ _ q caller child pick _ _ entry _ call proof handoff =>
+    | @invoke _ _ _ _ _ q caller child pick _ modes entry _ call proof handoff =>
       have same := Array.find?_some pick
       have id : q.name = t.text := beq_iff_eq.mp same
       have permit : Covers table q.name args f := id.symm ▸ (show Covers table t.text args f from grant)
       unfold step at ok
       rw [call] at ok
       obtain ⟨done,ran,res⟩ := bind_ok ok
-      obtain ⟨row,used,describes⟩ := ih proof (permit entry _)
+      obtain ⟨⟨row,used,describes⟩,back⟩ := ih proof (permit entry _)
         (Access.enter_shape (b := child) entry).2.2 ran
       obtain ⟨landed,leaveOk,rfl,_⟩ := handoff done g ran res
-      obtain ⟨facts,holes⟩ := received leaveOk describes
-      rw [(enter_mixed entry).1] at holes
+      rw [← modes,List.length_map,id] at back
       rw [id] at used
+      split
+      · rename_i empty
+        have noCols : ResultPorts.owners (fields.getD []) = [] := List.isEmpty_iff.mp empty
+        have holes := (received (row := none) leaveOk back trivial).2
+        rw [(enter_mixed entry).1] at holes
+        simp only [receive,noCols,List.append_nil] at holes
+        obtain ⟨c,member,known,old⟩ := h.cases
+        refine ⟨regularStep.certain,?_,regularStep.stack,regularStep.exportRow,regularStep.reads⟩
+        refine ⟨_,List.mem_map.mpr ⟨c,member,rfl⟩,known.keep changes,?_⟩
+        intro i mem
+        have inOut := holes mem
+        simp only [List.mem_append] at inOut ⊢
+        exact inOut.elim (fun m => .inl (.inl m))
+          (fun m => (List.mem_append.mp (old m)).imp Or.inr Or.inr)
+      obtain ⟨facts,holes⟩ := received leaveOk back describes
+      rw [(enter_mixed entry).1] at holes
       refine ⟨by simp [Knows],
         ⟨receive (fields.getD []) row,List.mem_map.mpr ⟨_,used,rfl⟩,facts,?_⟩,trivial,trivial,by simp [Reads]⟩
       intro i mem

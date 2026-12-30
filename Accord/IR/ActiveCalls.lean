@@ -5,21 +5,32 @@ import Accord.IR.ActiveArgs
 namespace Accord.Active
 open Activation
 
+-- 仅记录真正读取或改写载荷的位置。移动、复制或释放占位为合法操作。
+def access : Op → Option Nat
+  | .mem (.read x) _ | .mem (.write x _) _ => some x
+  | _ => none
+
+def uncertain (s : State) (op : Op) :=
+  (access op).toList.filter s.possible.contains
+
 structure Report where
   post : State
   calls : List Call := []
   results : List Row := []
   -- 只合并实际 return 处的可能空列，不拿分支汇合后的状态判断返回值。
   exits : List Nat := []
+  -- 当前分析暂时无法排除占位的读写名。独立于调用和返回的验收。
+  unresolved : List Nat := []
 
 def block (table : Table) : State → List Op → Report
   | s, [] => { post := s }
   | s, op::ops =>
     let r := block table (advance table s op) ops
-    {r with calls := calls s op ++ r.calls}
+    {r with calls := calls s op ++ r.calls, unresolved := uncertain s op ++ r.unresolved}
 
 def combine (x y : Report) (post : State) : Report :=
-  ⟨post,x.calls ++ y.calls,x.results ++ y.results,x.exits ++ y.exits⟩
+  ⟨post,x.calls ++ y.calls,x.results ++ y.results,x.exits ++ y.exits,
+    x.unresolved ++ y.unresolved⟩
 
 def join (x y : State) : State :=
   {holes := (x.holes ++ y.holes).eraseDups, cases := (x.cases ++ y.cases).eraseDups}
@@ -58,7 +69,8 @@ def scan (table : Table) (s : State) : Code → Report
     let round := stable s loop
     let r := block table round test
     let c := scan table round body
-    {post := round, calls := r.calls ++ c.calls, results := c.results, exits := c.exits}
+    {post := round, calls := r.calls ++ c.calls, results := c.results, exits := c.exits,
+      unresolved := r.unresolved ++ c.unresolved}
 
 def report (table : Table) (p : Procedure) :=
   scan table (table.start p.name) p.code
@@ -67,12 +79,14 @@ def validate (table : Table) (p : Procedure) : Bool :=
   let r := report table p
   let live := !(p.output.any r.exits.contains) ||
     (checked p && !(demand p).any (table.inputs p.name).contains)
-  live && r.calls.all table.entries.contains && r.results.all (table.results p.name).contains
+  let back := r.exits.all fun i => p.modes.length < i || table.writebacks.contains (p.name,i)
+  live && back && r.calls.all table.entries.contains && r.results.all (table.results p.name).contains
 
 def generate (ps : Array Procedure) (table : Table) : Table :=
   ps.foldl (fun acc p =>
     let r := report table p
-    { entries := r.calls.eraseDups ++ acc.entries,
+    { writebacks := (r.exits.eraseDups.filter (· ≤ p.modes.length)).map (p.name,·) ++ acc.writebacks
+      entries := r.calls.eraseDups ++ acc.entries,
       rows := (r.results.eraseDups.map (p.name,·)) ++ acc.rows }) {}
 
 def propose (ps : Array Procedure) (s : Table) : Nat → Table

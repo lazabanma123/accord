@@ -35,7 +35,7 @@ theorem provisions (ok : Valid table ps) (member : p ∈ ps) :
     Good table p.name (report table p) := by
   have h := ok p member
   simp only [validate,Bool.and_eq_true] at h
-  obtain ⟨⟨live,sent⟩,rows⟩ := h
+  obtain ⟨⟨⟨live,_⟩,sent⟩,rows⟩ := h
   refine ⟨?_,?_,?_⟩
   · rcases Bool.or_eq_true_iff.mp live with clear|need
     · left
@@ -45,6 +45,15 @@ theorem provisions (ok : Valid table ps) (member : p ∈ ps) :
     exact .inr ⟨proof,by simpa using absent⟩
   · exact fun i m => List.contains_iff_mem.mp (List.all_eq_true.mp sent i m)
   exact fun i m => List.contains_iff_mem.mp (List.all_eq_true.mp rows i m)
+
+theorem accounted (ok : Valid table ps) (member : p ∈ ps)
+    (bound : g.vacant ⊆ (report table p).exits) :
+    Returned table p.name p.modes.length g := by
+  have h := ok p member
+  simp only [validate,Bool.and_eq_true] at h
+  intro i m le
+  have seen := List.all_eq_true.mp h.1.1.2 i (bound m)
+  simpa [Nat.not_lt_of_ge le] using seen
 
 theorem Fits.starts (h : Fits s f) (c : Code) : Starts s f c := by
   cases c <;> try exact h

@@ -19,6 +19,8 @@ structure Case where
 abbrev Call := String × Case
 
 structure Table where
+  -- 返回时仍可能为空的形参，编号从 1 开始。
+  writebacks : List (String × Nat) := []
   entries : List Call := []
   rows : List (String × Row) := []
   deriving BEq
@@ -90,8 +92,19 @@ def mark (s : State) : Op → Mark
     | _ => .clear
   | _ => .clear
 
+-- 标签可以从另一个已知变量传来。先在旧状态查询，再撤销目标上的旧值。
+def forward (facts : Facts) (top : Mark) (op : Op) : Facts :=
+  let rest := keep (touched op) facts
+  match op with
+  | .set x => match top with
+    | .read y => match facts.lookup y with
+      | some n => (x,n) :: rest
+      | none => rest
+    | _ => rest
+  | _ => rest
+
 def constants (s : State) (op : Op) : Facts :=
-  let rest := keep (touched op) s.facts
+  let rest := forward s.facts s.top op
   match op with
   | .set x => match s.top with
     | .literal n => (x,n) :: rest
@@ -109,19 +122,34 @@ def rowAfter (s : State) (op : Op) : Row :=
     if retain op && (writes op).isEmpty && (added s.possible op).isEmpty then s.row
     else none
 
+-- 来自分支的占位只沿自己的移动和复制边传递。
+def relay (before : List Nat) : Op → List Nat
+  | .mem i _ => moved before i
+  | .duplicate x y .. => inheritFrom before x y
+  | _ => []
+
 def regular (s : State) (op : Op) : State :=
-  { holes := added s.possible op ++ s.holes
+  { holes := added s.holes op ++ s.holes
     facts := constants s op
-    cases := s.cases.map fun c => {c with facts := keep (touched op) c.facts}
+    cases := s.cases.map fun c => ⟨relay c.holes op ++ c.holes,forward c.facts s.top op⟩
     top := mark s op
     pushed := recorded s op
     row := rowAfter s op }
 
+-- 共享和写回按实参位置投回。相同类型的其他参数不会一起变空。
+def writebacks (table : Table) (name : String) : Nat → List (Passing × Nat) → List Nat
+  | _,[] => []
+  | i,(m,x)::rest =>
+    let tail := writebacks table name (i+1) rest
+    if (m == .owned || m == .shared) && table.writebacks.contains (name,i) then x :: tail else tail
+
 def advance (table : Table) (s : State) (op : Op) : State :=
   match op with
   | op@(.invoke t args _ fields _) =>
-    if (ResultPorts.owners (fields.getD [])).isEmpty then regular s op
-    else { holes := returned args ++ s.possible
+    let holes := writebacks table t.text 1 args
+    if (ResultPorts.owners (fields.getD [])).isEmpty then
+      {regular s op with holes := holes ++ s.holes}
+    else { holes := holes ++ s.possible
            cases := (table.results t.text).map (receive (fields.getD [])) }
   | _ => regular s op
 
