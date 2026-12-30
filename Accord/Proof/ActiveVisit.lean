@@ -19,7 +19,9 @@ theorem visit (next : Route.Children ps d sub) (offer : Offers table ps d sub)
   | @exit e =>
     have h : Fits _ _ := fits
     cases e
-    case returned => exact ⟨⟨_,pass.rows (.head _),h.exportRow⟩,h.possible⟩
+    case returned =>
+      obtain ⟨row,hit,known⟩ := h.exportRow
+      exact ⟨⟨row,pass.rows hit,known⟩,h.possible⟩
     all_goals trivial
   | next clk left clk' _ first last =>
     rw [scan] at pass ⊢

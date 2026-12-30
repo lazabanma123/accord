@@ -25,18 +25,22 @@ theorem added_mono (op : Op) (inc : xs ⊆ ys) :
 
 private theorem fresh_row (h : Fits s f) {fields : Fields}
     (ok : step ps d f (.gather fields) = .ok g) :
-    Encodes g (rowAfter s (.gather fields)) := by
+    Exports g (rowsAfter s (.gather fields)) := by
   simp only [step,executeOp] at ok
   cases ok
-  simp only [rowAfter,Encodes,Option.getD_some]
-  exact (encode h fields).restrict (fun _ => rfl) (List.Subset.refl _)
+  obtain ⟨c,hit,known,sub⟩ := h.cases
+  have allKnown : Knows f (s.facts ++ c.facts) := fun _ _ m =>
+    (List.mem_append.mp m).elim (fun w => h.certain w) (fun w => known w)
+  refine ⟨_,List.mem_map.mpr ⟨c,hit,rfl⟩,?_⟩
+  simp only [Encodes,Option.getD_some]
+  exact (encode (s := s) (c := c) allKnown sub fields).restrict (fun _ => rfl) (List.Subset.refl _)
 
 theorem advance_row (h : Fits s f) (bound : Tracked root f)
-    (ok : step ps d f op = .ok g) : Encodes g (rowAfter s op) := by
+    (ok : step ps d f op = .ok g) : Exports g (rowsAfter s op) := by
   by_cases field : ∃ fields, op = .gather fields
   · obtain ⟨_,rfl⟩ := field; exact fresh_row h ok
-  have eq : rowAfter s op =
-      if retain op && (writes op).isEmpty && (added s.possible op).isEmpty then s.row else none := by
+  have eq : rowsAfter s op =
+      if retain op && (writes op).isEmpty && (added s.possible op).isEmpty then s.exports else [none] := by
     cases op <;> first | rfl | simp at field
   rw [eq]
   split
@@ -48,11 +52,11 @@ theorem advance_row (h : Fits s f) (bound : Tracked root f)
     have state := basic bound basicOp ok
     have change := state.effect
     rw [untouched] at change
-    refine Encodes.restrict h.exportRow (fun k => change.stable (by simp)) ?_ (state.bundle.trans same)
+    refine Exports.restrict h.exportRow (fun k => change.stable (by simp)) ?_ (state.bundle.trans same)
     intro x mem
     exact (change.vacant mem).resolve_right (fun bad =>
       List.not_mem_nil (clean ▸ added_mono op h.possible bad))
-  trivial
+  exact .unknown
 
 private theorem distribute (op : Op) (xs ys : List Nat) :
     added (xs ++ ys) op ⊆ added xs op ++ relay ys op := by

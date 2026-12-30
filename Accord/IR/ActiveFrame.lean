@@ -66,7 +66,7 @@ structure State where
   cases : List Case := [{}]
   top : Mark := .clear
   pushed : List Source := []
-  row : Row := none
+  exports : List Row := [none]
 
 def Table.start (table : Table) (name : String) : State := {cases := table.initial name}
 
@@ -77,8 +77,9 @@ def recorded (s : State) : Op → List Source
 
 def State.possible (s : State) := s.holes ++ s.cases.flatMap Case.holes
 
-def cell (s : State) (k : Nat) (t : Ty) : Cell :=
-  if t.resource then (none,s.possible.contains k) else (s.facts.lookup k,false)
+def cell (s : State) (c : Case) (k : Nat) (t : Ty) : Cell :=
+  if t.resource then (none,(s.holes ++ c.holes).contains k)
+  else ((s.facts ++ c.facts).lookup k,false)
 
 def mark (s : State) : Op → Mark
   | .get k => .read k
@@ -115,12 +116,13 @@ def retain : Op → Bool
   | .invoke .. | .apply .. | .gather .. => false
   | _ => true
 
-def rowAfter (s : State) (op : Op) : Row :=
+-- 原样转发另一个过程的复合结果时，每一行分别保存标签和载荷。
+def rowsAfter (s : State) (op : Op) : List Row :=
   match op with
-  | .gather fields => some (fields.map fun (x,t) => cell s x t)
+  | .gather fields => s.cases.map fun c => some (fields.map fun (x,t) => cell s c x t)
   | _ =>
-    if retain op && (writes op).isEmpty && (added s.possible op).isEmpty then s.row
-    else none
+    if retain op && (writes op).isEmpty && (added s.possible op).isEmpty then s.exports
+    else [none]
 
 -- 来自分支的占位只沿自己的移动和复制边传递。
 def relay (before : List Nat) : Op → List Nat
@@ -134,7 +136,7 @@ def regular (s : State) (op : Op) : State :=
     cases := s.cases.map fun c => ⟨relay c.holes op ++ c.holes,forward c.facts s.top op⟩
     top := mark s op
     pushed := recorded s op
-    row := rowAfter s op }
+    exports := rowsAfter s op }
 
 -- 共享和写回按实参位置投回。相同类型的其他参数不会一起变空。
 def writebacks (table : Table) (name : String) : Nat → List (Passing × Nat) → List Nat

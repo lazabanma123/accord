@@ -332,6 +332,7 @@ private def branchResult (right : Code) : Procedure :=
 #guard !(Activation.checked (branchResult (.block [.vacant 3 1])))
 #guard !(Activation.checked (branchResult (.loop [.push 0] (.block [.vacant 3 1]))))
 #guard Activation.checked (branchResult (.loop [.push 0] (.block [.duplicate 2 3 1 "y" "out"])))
+
 -- 闭包的双参过程，先暂存实参再完成应用，第二个值必须在 2 号位置。
 private def second : Procedure := {(default : Procedure) with
   name := "pair", arity := 2, modes := [.value,.value]
@@ -372,6 +373,7 @@ private def wrongValue (ops : List Op) (why : String) :=
 
 #guard wrongValue [.push 1,.apply token 0] "调用目标不是函数"
 #guard wrongValue [.function "pair" 0,.push 1,.push 2,.push 3,.apply token 3] "ARITY:"
+
 -- 只把第一个形参改成占位。调用处刻意颠倒名字，防止把形参号当成实参名。
 private def afterCall (which : Nat) (writing : Bool) : Array Procedure :=
   let use := if writing then [Op.push 7,.mem (.write which 0) "use",.push 42]
@@ -422,5 +424,36 @@ private def localAccess (live writing : Bool) : Bool :=
     | _ => false
 
 #guard [true,false].all fun live => localAccess live true && localAccess live false
+-- 提前退出可以在返回前遇到空列，只有另一条分支能走到后续的同名读取。
+private def armRead (early unsafeRead : Bool) : Array Procedure :=
+  let read : List Op := if unsafeRead then [.mem (.read 1) "early"] else [.push 42]
+  let leave := fun (ops : List Op) => show Code from .seq (.block (ops ++
+    [.ret,.mem (.free 1) "x",.mem (.free 0) "heap"])) (.exit .returned)
+  let yes := leave (.vacant 1 1 :: read)
+  let no : Code := .block []
+  flow (.seq (.block [.push 0,.mem (.create 0 0 0) "heap",.push (if early then 1 else 0)])
+    (.seq (.branch yes no) (leave [.push 42,.fresh 1 1 "x",.mem (.read 1) "late"])))
+
+-- 第一圈就能把空列转移到 2。如果沿用没有核对移动闭包的集合，就会漏掉该读。
+private def loopRead (live : Bool) : Array Procedure :=
+  let init := if live then [Op.push 42,.fresh 1 1 "x"] else [.vacant 1 1]
+  let body : Code := .block [.mem (.move 1 2) "y",.mem (.read 2) "y",.drop,.mem (.move 2 1) "x"]
+  let done : Code := .block [.push 42,.ret,.mem (.free 1) "x",.mem (.free 0) "heap"]
+  flow (.seq (.block ([.push 0,.mem (.create 0 0 0) "heap"] ++ init))
+    (.seq (.loop [.push 1] (.seq body (.exit .stop))) (.seq done (.exit .returned))))
+
+private def reports (ps : Array Procedure) (gaps : List Nat) : Bool :=
+  (checkProcedures ps).toOption.isSome && Active.check ps &&
+    (Active.report (Active.infer ps) ps[0]!).unresolved == gaps &&
+    match run ps, gaps with
+    | .ok (.scalar 42), [] => true
+    | .error e, [x] => e.startsWith "RESOURCE:" && e.contains s!"read {x} "
+    | _, _ => false
+
+#guard reports (armRead false false) []
+#guard reports (armRead true false) []
+#guard reports (armRead true true) [1]
+#guard reports (loopRead true) []
+#guard reports (loopRead false) [2]
 
 end Accord.Tests.CallEntry

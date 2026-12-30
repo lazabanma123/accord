@@ -78,7 +78,7 @@ theorem loop_checks (h : Good table name (scan table s (.loop test body))) :
 theorem merged (h : Arrives table name r f out ∨ Arrives table name t f out) :
     Arrives table name (combine r t (join r.post t.post)) f out := by
   cases out
-  · refine ⟨by simp [combine,join,Knows],?_,trivial,trivial,by simp [combine,join,Reads]⟩
+  · refine ⟨by simp [combine,join,Knows],?_,trivial,.unknown,by simp [combine,join,Reads]⟩
     rcases h with x|y
     · obtain ⟨c,mem,know,sub⟩ := Fits.cases x
       refine ⟨c,by simp [combine,join,mem],know,?_⟩

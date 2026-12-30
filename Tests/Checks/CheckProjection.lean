@@ -83,7 +83,9 @@ private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO
       let gaps := (Active.report candidates p).unresolved
       unless gaps.isEmpty do
         s := {s with unresolved := s.unresolved + 1}
-        if ["capture.ac","move-result.ac","move-swap-result.ac"].any (fun suffix => file.endsWith suffix) then
+        let covered := ["capture.ac","move-result.ac","move-swap-result.ac","try-bind.ac",
+          "allocator.ac","control-flow.ac","scope.ac","ecs.ac","f64-cell.ac"]
+        if covered.contains ((System.FilePath.mk file).fileName.getD "") then
           throw (IO.userError s!"{file}/{p.name}: unresolved accesses {gaps}")
     unless p.accessOK do throw (IO.userError s!"{file}/{p.name}: resource access mismatch")
     unless p.code.allOps (CallCheck.closure ps) do throw (IO.userError s!"{file}/{p.name}: closure mismatch")
@@ -404,7 +406,7 @@ def main : IO Unit := do
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"port audit: procedures={tally.total} with-call-names={tally.callsWithNames} empty-entries={tally.emptyEntries}"
   IO.println s!"payload audit: procedures={tally.withPayload} unresolved={tally.unresolved}"
-  unless tally.withPayload ≥ 160 && tally.unresolved ≤ 61 do
+  unless tally.withPayload ≥ 160 && tally.unresolved ≤ 42 do
     throw (IO.userError "整槽读写的有效列覆盖减少")
   IO.println s!"access audit: with-shared={tally.sharedFormals} with-resource-result={tally.resourceResults} need-arguments={tally.dependentResults}"
   unless tally.sharedFormals > 0 && tally.resourceResults > 0 do

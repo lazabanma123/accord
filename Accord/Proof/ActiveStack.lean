@@ -127,6 +127,6 @@ theorem Fits.choose (h : Fits s f) (ok : popCond f = .ok (side,g)) :
   rw [popInt_shape pop]
   cases mark : s.top <;> simp only [Active.choose,mark] at hit ⊢ <;>
     exact ⟨h.certain,⟨w,hit,v,bound⟩,trivial,
-      Encodes.restrict h.exportRow (fun _ => rfl) (List.Subset.refl _) rfl,by simp [Reads]⟩
+      Exports.restrict h.exportRow (fun _ => rfl) (List.Subset.refl _) rfl,by simp [Reads]⟩
 
 end Accord.Active

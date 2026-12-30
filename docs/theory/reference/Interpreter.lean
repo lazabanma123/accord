@@ -135,6 +135,8 @@ open Accord
 #print axioms Active.accounted
 #print axioms Active.received
 #print axioms Active.transition
+#print axioms Active.advance_row
+#print axioms Active.closed_holes
 #print axioms Active.Fits.stabilize
 #print axioms Active.condition
 #print axioms Active.iteration

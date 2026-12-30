@@ -27,7 +27,7 @@ variable {table : Table} {s : State} {f g root : Frame} {op : Op} {ps : Array Pr
     {d : Nat} {sub : ChildProof} {args : List Input.Arg} {name : String} {p : Procedure}
 
 theorem empty_start (vacant : f.vacant = []) : Fits (table.start name) f := by
-  refine ⟨by simp [Table.start,Knows],⟨{},.head _,by simp [Knows],?_⟩,trivial,trivial,by simp [Table.start,Reads]⟩
+  refine ⟨by simp [Table.start,Knows],⟨{},.head _,by simp [Knows],?_⟩,trivial,.unknown,by simp [Table.start,Reads]⟩
   rw [vacant]
   exact List.nil_subset _
 
@@ -76,7 +76,7 @@ theorem allowed (h : Fits s f) (pass : calls s op ⊆ table.entries) : Allowed t
       exact (List.mem_append.mp hit).elim (fun m => h.certain m) (fun m => known m)
     refine ⟨by simp [Table.start,Knows],
       ⟨sentCase s args c,.tail _ (List.mem_filterMap.mpr ⟨_,got,by simp⟩),?_,?_⟩,
-      trivial,trivial,by simp [Table.start,Reads]⟩
+      trivial,.unknown,by simp [Table.start,Reads]⟩
     · exact enter_values (b := b) both h.reads entry
     exact sentHere
 
@@ -122,7 +122,7 @@ theorem transition (ih : Offers table ps d sub) (h : Fits s f)
       obtain ⟨facts,holes⟩ := received leaveOk back describes
       rw [(enter_mixed entry).1] at holes
       refine ⟨by simp [Knows],
-        ⟨receive (fields.getD []) row,List.mem_map.mpr ⟨_,used,rfl⟩,facts,?_⟩,trivial,trivial,by simp [Reads]⟩
+        ⟨receive (fields.getD []) row,List.mem_map.mpr ⟨_,used,rfl⟩,facts,?_⟩,trivial,.unknown,by simp [Reads]⟩
       intro i mem
       rcases List.mem_append.mp (holes mem) with before|after
       · exact List.mem_append_left _ (List.mem_append.mpr

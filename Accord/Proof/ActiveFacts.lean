@@ -21,6 +21,11 @@ def Encodes (f : Frame) : Row → Prop
   | none => True
   | some cells => Aligned f (f.bundle.getD []) cells
 
+def Exports (f : Frame) (rows : List Row) :=
+  ∃ row ∈ rows, Encodes f row
+
+theorem Exports.unknown {f : Frame} : Exports f [none] := ⟨none,.head _,trivial⟩
+
 def OnStack (f : Frame) : Mark → Prop
   | .clear => True
   | .literal n => ∃ vs, f.stack = .scalar n :: vs
@@ -38,7 +43,7 @@ structure Fits (s : State) (f : Frame) : Prop where
   certain : Knows f s.facts
   cases : ∃ c ∈ s.cases, Knows f c.facts ∧ f.vacant ⊆ s.holes ++ c.holes
   stack : OnStack f s.top
-  exportRow : Encodes f s.row
+  exportRow : Exports f s.exports
   reads : Reads f s.pushed
 
 variable {s : State} {a f g : Frame} {op : Op} {xs : Facts}
@@ -53,7 +58,7 @@ theorem Fits.possible (h : Fits s f) : f.vacant ⊆ s.possible := by
   exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨c,mem,yes⟩)
 
 theorem blank (sub : f.vacant ⊆ old) : Fits {holes := old} f := by
-  exact ⟨by simp [Knows],⟨{},by simp,by simp [Knows],by simpa using sub⟩,trivial,trivial,by simp [Reads]⟩
+  exact ⟨by simp [Knows],⟨{},by simp,by simp [Knows],by simpa using sub⟩,trivial,.unknown,by simp [Reads]⟩
 
 theorem Knows.keep (h : Knows f xs) (ch : Changes f g written old) :
     Knows g (Active.keep written xs) := by
@@ -61,17 +66,18 @@ theorem Knows.keep (h : Knows f xs) (ch : Changes f g written old) :
   simp [Active.keep] at mem
   exact (ch.stable mem.2).trans (h mem.1)
 
-theorem encode (h : Fits s f) (xs : Fields) :
-    Aligned f xs (xs.map fun (k,t) => cell s k t) := by
+theorem encode {c : Case} (known : Knows f (s.facts ++ c.facts))
+    (sub : f.vacant ⊆ s.holes ++ c.holes) (xs : Fields) :
+    Aligned f xs (xs.map fun (k,t) => cell s c k t) := by
   induction xs with
   | nil => exact .nil
   | cons pair _ ih =>
     obtain ⟨x,u⟩ := pair
     refine .cons ⟨fun own v => ?_,fun plain n found => ?_⟩ ih
-    · simpa [cell,own] using h.possible v
+    · simpa [cell,own] using sub v
     simp only [cell,plain] at found
     obtain ⟨l,r,eq,_⟩ := List.lookup_eq_some_iff.mp found
-    exact h.certain (by simp [eq])
+    exact known (by rw [eq]; simp)
 
 theorem Aligned.restrict {cells} (h : Aligned f fields cells)
     (vars : ∀ k : Nat, g.vars[k]? = f.vars[k]?) (holes : g.vacant ⊆ f.vacant) :
@@ -90,13 +96,19 @@ theorem Encodes.restrict (h : Encodes f row)
   rw [Encodes,names]
   exact Aligned.restrict h vars holes
 
+theorem Exports.restrict {rows} (h : Exports f rows)
+    (vars : ∀ k : Nat, g.vars[k]? = f.vars[k]?) (holes : g.vacant ⊆ f.vacant)
+    (names : g.bundle = f.bundle) : Exports g rows := by
+  obtain ⟨row,mem,ok⟩ := h
+  exact ⟨row,mem,ok.restrict vars holes names⟩
+
 theorem Fits.clock (h : Fits s f) (ok : tick f = .ok g) : Fits s g := by
   unfold tick at ok
   split at ok
   · contradiction
   cases ok
   obtain ⟨c,mem,known,sub⟩ := h.cases
-  refine ⟨h.certain,⟨c,mem,known,sub⟩,?_,Encodes.restrict h.exportRow (fun _ => rfl) (by exact List.Subset.refl _) rfl,h.reads⟩
+  refine ⟨h.certain,⟨c,mem,known,sub⟩,?_,Exports.restrict h.exportRow (fun _ => rfl) (by exact List.Subset.refl _) rfl,h.reads⟩
   have top := h.stack
   cases x : s.top <;> rw [x] at top <;> exact top
 

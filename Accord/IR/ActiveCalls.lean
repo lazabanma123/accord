@@ -45,18 +45,27 @@ def collect (keys : Op → List Nat) : Code → List Nat
   | .loop test body => test.flatMap keys ++ collect keys body
   | .exit _ => []
 
+-- 先只列出入口和循环中直接产生的占位。如果每个移动和复制也保持这个
+-- 上界，就不必把所有目标都列为空列。验证不通过时退回完整的目标集合。
+def loopHoles (s : State) (c : Code) : List Nat :=
+  let guess := (s.holes ++ collect (added []) c).eraseDups
+  let possible := guess ++ s.cases.flatMap Case.holes
+  if (collect (added possible) c).all guess.contains then guess
+  else (s.holes ++ collect targets c).eraseDups
+
 -- 不枚举循环次数。写回或重新赋值的标签不能沿用，可能新增占位的列
 -- 统一进入上界。其余列保留来自同一行的条件，包括循环外的枚举标签。
 def stable (s : State) (c : Code) : State :=
   let out := collect FrameInputs.touched c
-  {holes := (s.holes ++ collect targets c).eraseDups
+  {holes := loopHoles s c
    facts := keep out s.facts
    cases := (s.cases.map fun row => {row with facts := keep out row.facts}).eraseDups}
 
 def scan (table : Table) (s : State) : Code → Report
   | .block ops => block table s ops
-  | .exit .returned => { post := s, results := [s.row], exits := s.possible }
-  | .exit _ => { post := s }
+  -- 出口保留应交回的列，但没有继续执行下一条语句的分支。
+  | .exit .returned => { post := {cases := []}, results := s.exports, exits := s.possible }
+  | .exit _ => { post := {cases := []} }
   | .seq a b =>
     let x := scan table s a
     let y := scan table x.post b
