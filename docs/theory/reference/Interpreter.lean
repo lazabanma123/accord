@@ -1,6 +1,8 @@
 import Accord.Proof.ActiveFault
 import Accord.Proof.OperandSafety
 import Accord.Proof.TaskSafety
+import Accord.Proof.AggregateSafetyReady
+import Accord.Proof.StorageSafety
 import Accord.Proof.ElementMatch
 
 open Accord
@@ -192,3 +194,20 @@ open Accord
 #print axioms Run.Entry.runSource_chain
 #print axioms Run.Entry.locate
 #print axioms Run.Entry.runSource_located
+#print axioms Run.AggregateSafety.at_site
+#print axioms Run.AggregateSafety.locate
+#print axioms Run.AggregateSafety.Certificate.images
+#print axioms Run.AggregateSafety.Certificate.handoff
+#print axioms Run.AggregateSafety.Certificate.roots_live
+#print axioms Run.AggregateSafety.Certificate.alias
+#print axioms Run.AggregateSafety.physical_inputs
+#print axioms Run.AggregateSafety.ready_iff
+#print axioms Run.AggregateSafety.failure_iff
+#print axioms Run.StorageSafety.bounds
+#print axioms Run.StorageSafety.reserve
+#print axioms Run.StorageSafety.storage_unchanged
+#print axioms Run.StorageSafety.byte_at
+#print axioms Run.StorageSafety.started
+#print axioms Run.StorageSafety.host
+#print axioms Run.StorageSafety.effects
+#print axioms Run.StorageSafety.at_site

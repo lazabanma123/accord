@@ -263,6 +263,18 @@
 
 还有一条带前提的局部模拟定理。若步前的帧和 E 状态满足 [Matches](../../../Accord/IR/Fresh.lean)，六种操作结束后仍满足它。该关系要求帧内活名字指向不同物理槽。它不能直接用于两个只读参数共用一槽的帧。上表的物理结论与名字投影各自成立，无需这条额外前提。
 
+### 同一次交接两边各看到什么
+
+[AggregateSafety.at_site](../../../Accord/Proof/AggregateSafety.lean)把成功的元素操作、装箱和开箱与同一段 E 回放对应。用端口差额校正每个名字的责任计数，指令涉及的名字在交接两端都已对齐。[交接与别名](../../../Accord/Proof/AggregateSafetyAccess.lean)给出源、目标和根的物理对应。两个逻辑槽可以表示同一个只读物理槽，这时原槽的世代与整棵树都不变。
+
+[physical_inputs](../../../Accord/Proof/AggregateSafetyAccess.lean)在指令尚未执行时给出活槽和唯一占位的区分，以及接收名字为空的条件。[failure_iff](../../../Accord/Proof/AggregateSafetyReady.lean)把中断精确归结为相应的 `CanSeal`、`CanOpen` 或 `ElementReady` 不成立。这些条件仍包括实际的值、布局、容量和下标。例如，名字合法不能保证下标小于当前长度。
+
+## 底层存储与宿主效果
+
+[StorageSafety.bounds](../../../Accord/Proof/StorageSafetyBounds.lean)覆盖 13 种存储操作。成功读写定长数组时下标在范围内，划分成功时起止点在后备块内且起点满足请求的对齐。划分失败可以返回原游标和失败位。已划分的后备块不能再用作新块初始化。依赖事件给出两个名字的活槽，不能单凭这条事件反推真实分配器的来源。
+
+[StorageSafety.at_site](../../../Accord/Proof/StorageSafety.lean)在任一成功步骤给出执行权限、受保护槽的保持和具体效果。宿主调用和任务登记的结论只描述顺序解释器。文本字节按实际 UTF-8 数组检查。存储描述符、数组和字段打包都按解释器值栈解释。
+
 ## 验证边界
 
 `Paired` 保证同一执行路径、指令切分与上述不变量。它没有断言每一时刻物理堆与 E 的槽表逐项相等。比如端口可以暂时移交证明责任，两个共享名字可以指向同一物理槽。中断前缀可以持有活对象，不承诺中断回滚。尚未证明省去端口核对后所有降级结果仍能满足前提。外界任意构造的帧或函数指针不具备上述来源保证。共享证明只涵盖受检 L1 帧的权限。处于端口交接中的名字按差额解释，不能把所有 E 槽当作实时物理地址。证明没有排除每种运行时错误，也没有给出任意业务载荷与投影值的相等性。前端相对源码规范的语义保持、L2 宿主、真实外部调用、并行调度和 C11 生成正确性仍需独立论证。
@@ -275,6 +287,8 @@ lake env lean docs/theory/reference/Interpreter.lean
 lake env lean --run Tests/Checks/CheckProjection.lean
 lake env lean --run Tests/Checks/CheckOperandSafety.lean
 lake env lean --run Tests/Checks/CheckTaskSafety.lean
+lake env lean --run Tests/Checks/CheckAggregateSafety.lean
+lake env lean --run Tests/Checks/CheckStorageSafety.lean
 lake env lean --run Tests/Checks/CheckFrames.lean
 lake exe accord --heap-limit 2 Tests/fixtures/reborrow.ac
 lake exe accord --heap-limit 1 Tests/fixtures/return-activation.ac
