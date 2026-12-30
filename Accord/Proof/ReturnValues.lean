@@ -62,7 +62,7 @@ private theorem values_walk (w : Walk code.items d (Access.Verified code n (d+1)
     rw [block] at pass
     split at pass
     · rename_i ok
-      have step := (completed bound route ran).2 child_returns
+      have step := (completed bound route ran).ifPost child_returns
       obtain ⟨now,origin⟩ := change step base ok (allOps _ (.head _)) ready
       obtain ⟨kept,done,trail⟩ := ih (step.holds base) now pass (fun _ m => allOps _ (.tail _ m))
       exact ⟨fun _ m => kept (step.vars (.inl m)),done,follow origin trail⟩

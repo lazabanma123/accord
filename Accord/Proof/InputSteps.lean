@@ -1,7 +1,7 @@
 import Accord.Proof.InputReturns
 import Accord.Proof.AccessWrites
 
-/-! 从同一条实际调用得到两个结论。值栈长度只依赖参数和返回位置。
+/-! 从同一条实际调用取得栈高、写回范围和新占位的候选位置。
     保护默认堆还要用到子过程遵守返回权限的证明。 -/
 namespace Accord.Run.Entry
 open Physical Acceptance FrameInputs
@@ -52,27 +52,49 @@ def Returns (ps : Array Procedure) (d : Nat) (sub : ChildProof) : Prop :=
 
 def stateOf (f : Frame) : ReturnControl.State := ⟨f.stack.length,f.result.isSome⟩
 
+def touched : Op → List Nat
+  | op@(.invoke _ args ..) => updates args ++ writes op
+  | op => writes op
+
+structure Completed (ps : Array Procedure) (d : Nat) (sub : ChildProof)
+    (f g : Frame) (op : Op) : Prop where
+  state : stateOf g = ReturnControl.advance (stateOf f) op
+  ifPost : Returns ps d sub → Change f g op
+  changes : Changes f g (touched op) (Activation.added f.vacant op)
+
+private theorem applied_changes {k name vs} (popped : Route.Loaded f a k name vs)
+    (vars : g.vars = a.vars) (vacant : g.vacant = a.vacant) :
+    Changes f g (touched op) (Activation.added f.vacant op) := by
+  obtain ⟨_,_,_,xs,pop,_⟩ := popped
+  have shape := pop_shape pop
+  rw [popArgs_shape xs] at shape
+  exact .same (vars.trans (by rw [shape])) (vacant.trans (by rw [shape]))
+
 theorem completed (bound : Tracked rootFrame f) (r : Route ps d sub f op)
     (ok : step ps d f op = .ok g) :
-    stateOf g = ReturnControl.advance (stateOf f) op ∧ (Returns ps d sub → Change f g op) := by
-  have full : Change f g op →
-      stateOf g = ReturnControl.advance (stateOf f) op ∧ (Returns ps d sub → Change f g op) :=
-    fun h => ⟨by simp only [stateOf,ReturnControl.advance,h.stack,h.value],fun _ => h⟩
+    Completed ps d sub f g op := by
+  have full : Change f g op → Changes f g (touched op) (Activation.added f.vacant op) →
+      Completed ps d sub f g op :=
+    fun h e => ⟨by simp only [stateOf,ReturnControl.advance,h.stack,h.value],fun _ => h,e⟩
   unfold step at ok
   cases r with
-  | basic plain => exact full (basic bound plain ok).toChange
+  | basic plain =>
+    have localStep := basic bound plain ok
+    refine full localStep.toChange ?_
+    rw [show touched op = writes op by cases op <;> first | rfl | contradiction]
+    exact localStep.effect
   | refused err reject => rw [reject] at ok; contradiction
   | partialApp name args caller popped save =>
     rw [save] at ok
     cases ok
-    exact full (applied popped rfl rfl rfl rfl rfl)
+    exact full (applied popped rfl rfl rfl rfl rfl) (applied_changes popped rfl rfl)
   | apply pick room read plain called proof handoff =>
     obtain ⟨_,_,popped,_⟩ := read
     rw [called] at ok
     obtain ⟨_,_,res⟩ := bind_ok ok
     obtain ⟨_,_,eq⟩ := bind_ok res
     cases eq
-    exact full (applied popped rfl rfl rfl rfl rfl)
+    exact full (applied popped rfl rfl rfl rfl rfl) (applied_changes popped rfl rfl)
   | @invoke args outputs t target slots p caller child pick room modes entry mix called proof handoff =>
     have flag : target.isSome = p.output.isSome := by
       by_cases fit : (args.map Prod.fst == p.modes && target.isSome == p.output.isSome) = true
@@ -82,7 +104,7 @@ theorem completed (bound : Tracked rootFrame f) (r : Route ps d sub f op)
     rw [called] at ok
     obtain ⟨done,ran,res⟩ := bind_ok ok
     obtain ⟨landed,pass,rfl,_⟩ := handoff done g ran res
-    obtain ⟨vars,res,len⟩ := leave_values pass
+    obtain ⟨vars,res,len,effect⟩ := leave_values pass
     have size := enter_size entry
     have height : landed.stack.length =
         CallStack.height f.stack.length (.invoke t args target outputs slots) := by
@@ -90,7 +112,8 @@ theorem completed (bound : Tracked rootFrame f) (r : Route ps d sub f op)
     have rest := (enter_mixed entry).1
     rw [rest] at res
     have value : landed.result = f.result := res
-    refine ⟨?_,?_⟩
+    rw [rest] at effect
+    refine ⟨?_,?_,effect.relocate rfl rfl rfl rfl⟩
     · simp only [stateOf,stamp,ReturnControl.advance,ReturnControl.result,height,value]
     intro post
     obtain ⟨send,valid⟩ := post proof ran

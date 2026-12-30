@@ -1,4 +1,4 @@
-import Accord.Proof.ReturnProgress
+import Accord.Proof.ActiveSource
 import Accord.Proof.MainExit
 
 /-! 对真实中断逐层追踪直接调用。失败可能来自深度预算、子过程或写回。
@@ -25,7 +25,7 @@ def Cause (code : CheckedProcedures) (n d : Nat) (childFault : ChildProof)
           Status caller done args q.output target fields ∧
           ExitPorts.Exact args q.output (Cross q args fields) done ∧
           (Cross q args fields → Preserved caller done) ∧
-          Obstacle done q.output err ∧
+          Obstacle done q.output err ∧ (Activation.checked q → Activation.Missing q args f) ∧
           back q caller args target fields done = .error err))
   | _ => True
 
@@ -39,6 +39,57 @@ def Located (code : CheckedProcedures) (err : String) : Nat → Nat → ChildPro
        ∃ op, ExecutionPrefix p.code (pre ++ [op]) ∧ CallStack.need op ≤ f.stack.length ∧
          Route code.items d (Access.Verified code n (d+1)) f op ∧
          step code.items d f op = .error err ∧ Cause code n d (Located code err n (d+1)) f err op)
+
+section Handover
+
+variable {t : Token} {args : List Input.Arg} {target : Option Nat}
+    {fields : Option ReturnCheck.Fields} {slots : List Nat} {q : Procedure}
+    {caller child done : Frame}
+
+theorem handover (h : Access.Verified code (n+1) d p s)
+    (next : ExecutionPrefix p.code (pre ++ [.invoke t args target fields slots]))
+    (walk : Walk code.items d (Access.Verified code n (d+1)) s s pre f)
+    (pick : code.items.find? (·.name == t.text) = some q)
+    (entry : enter f args (Cross q args fields) = .ok (caller,child))
+    (proof : Access.Verified code n (d+1) q (stamp child s!"Call {q.name}"))
+    (ok : executeCode code.items (d+1) q.code (stamp child s!"Call {q.name}") = .ok done)
+    (bad : back q caller args target fields done = .error err) :
+    Status caller done args q.output target fields ∧
+    ExitPorts.Exact args q.output (Cross q args fields) done ∧
+    (Cross q args fields → Preserved caller done) ∧
+    Obstacle done q.output err ∧ (Activation.checked q → Activation.Missing q args f) := by
+  have facts := status h next walk pick entry proof ok
+  obtain ⟨⟨_,found,fit⟩,_⟩ := prepare h next walk
+  rw [pick] at found
+  cases found
+  have modes := Route.modes_eq (Bool.and_eq_true_iff.mp fit).1
+  have heap := service h next pick modes entry proof ok
+  have allow := next.allOps (Access.allowed h.member)
+  have valid := (Access.walk Access.reuse walk h.entry.2.1
+    (fun _ m => allow _ (List.mem_append_left _ m))).2.valid
+  have permit := Access.permit (allow (.invoke t args target fields slots) (by simp))
+  obtain ⟨names,stage⟩ := transfer modes entry proof ok facts valid permit
+    (Transfer.receivers h.member next) heap bad
+  exact ⟨facts,names,heap,stage,fun pass => Activation.missing pass entry proof ok stage⟩
+
+/-- 已完成的直接调用只需为单结果的相关输入排除空列。复合结果、
+    普通值和不依赖实参的资源结果不要求整个输入表都活跃。 -/
+theorem back_ready (h : Access.Verified code (n+1) d p s)
+    (next : ExecutionPrefix p.code (pre ++ [.invoke t args target fields slots]))
+    (walk : Walk code.items d (Access.Verified code n (d+1)) s s pre f)
+    (pick : code.items.find? (·.name == t.text) = some q)
+    (entry : enter f args (Cross q args fields) = .ok (caller,child))
+    (proof : Access.Verified code n (d+1) q (stamp child s!"Call {q.name}"))
+    (ok : executeCode code.items (d+1) q.code (stamp child s!"Call {q.name}") = .ok done)
+    (pass : Activation.checked q) (inputs : ¬ Activation.Missing q args f) :
+    ∃ g, back q caller args target fields done = .ok g := by
+  cases out : back q caller args target fields done with
+  | ok g => exact ⟨g,rfl⟩
+  | error err =>
+    obtain ⟨_,_,_,_,need⟩ := handover h next walk pick entry proof ok out
+    exact False.elim (inputs (need pass))
+
+end Handover
 
 private theorem describe {op ys}
     (h : Access.Verified code (n+1) d p s)
@@ -64,19 +115,8 @@ private theorem describe {op ys}
     refine .inr ⟨depth,q,caller,child,pick,entry,route,proof,during,?_⟩
     rcases when with sub|⟨done,ok,bad⟩
     · exact .inl ⟨sub,ih proof sub⟩
-    have facts := status h next ran.walk pick entry proof ok
-    obtain ⟨⟨_,found,fit⟩,_⟩ := prepare h next ran.walk
-    rw [pick] at found
-    cases found
-    have modes := Route.modes_eq (Bool.and_eq_true_iff.mp fit).1
-    have heap := service h next pick modes entry proof ok
-    have allow := next.allOps (Access.allowed h.member)
-    have valid := (Access.walk Access.reuse ran.walk h.entry.2.1
-      (fun _ m => allow _ (List.mem_append_left _ m))).2.valid
-    have permit := Access.permit (allow (.invoke t args target fields slots) (by simp))
-    obtain ⟨names,stage⟩ := transfer modes entry proof ok facts valid permit
-      (Transfer.receivers h.member next) heap bad
-    exact .inr ⟨done,ok,facts,names,heap,stage,bad⟩
+    obtain ⟨facts,names,heap,stage,missing⟩ := handover h next ran.walk pick entry proof ok bad
+    exact .inr ⟨done,ok,facts,names,heap,stage,missing,bad⟩
 
 /-- 不假设实参存在、无别名、堆有效或预算充足。沿真实的直接调用链递归，
     在每一层排除进入前的资源或实参错误，并给出归还时的载荷和只读绑定。 -/

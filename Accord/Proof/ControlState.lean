@@ -57,7 +57,7 @@ theorem block (next : Route.Children ps d sub) (start : Tracked a f)
     obtain ⟨_,clk,run⟩ := bind_ok one
     have bound := start.clock clk
     obtain ⟨r,keep⟩ := inspect_step op bound next
-    exact ih (keep m run) more ((h.clock clk).step (Run.Entry.completed bound r run).1)
+    exact ih (keep m run) more ((h.clock clk).step (Run.Entry.completed bound r run).state)
 
 theorem test (next : Route.Children ps d sub) (start : Tracked a f)
     (ok : Drive.testCond tick popCond (step ps d) xs f = .ok (branch,g)) (h : Fits s f) :

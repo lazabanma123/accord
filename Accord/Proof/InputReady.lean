@@ -42,7 +42,7 @@ private theorem walk (w : Walk code.items d (Access.Verified code n (d+1)) a f p
   | one bound r hit _ ih =>
     rw [block] at ok
     split at ok
-    · exact ih (((completed bound r hit).2 child_returns).holds before) ok
+    · exact ih (((completed bound r hit).ifPost child_returns).holds before) ok
     contradiction
 
 def SharesHeap (args : List Input.Arg) (target : Option Nat) (fields : Option (List (Nat × Ty))) :=

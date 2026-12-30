@@ -1,5 +1,6 @@
 import Accord.Interpreter
 import Accord.Source
+import Accord.IR.Activation
 import Accord.Proof.PortEntry
 import Tests.RuntimeChecks
 
@@ -62,6 +63,7 @@ private structure Counts where
   emptyEntries : Nat := 0
   sharedFormals : Nat := 0
   resourceResults : Nat := 0
+  dependentResults : Nat := 0
 
 private def Counts.total (s : Counts) := s.direct + s.returns + s.loops + s.replay
 
@@ -80,7 +82,13 @@ private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO
     unless ReturnControl.check p do throw (IO.userError s!"{file}/{p.name}: return control mismatch")
     unless ExitPorts.check p do throw (IO.userError s!"{file}/{p.name}: exit ports mismatch")
     if p.modes.contains .shared then s := {s with sharedFormals := s.sharedFormals + 1}
-    if p.output.isSome then s := {s with resourceResults := s.resourceResults + 1}
+    if p.output.isSome then
+      unless Activation.checked p do
+        throw (IO.userError s!"{file}/{p.name}: unresolved single result origin")
+      let used := (Activation.demand p).any fun i =>
+        i != 0 && p.modes[i-1]?.any Passing.heap
+      s := {s with resourceResults := s.resourceResults + 1
+                   dependentResults := s.dependentResults + (if used then 1 else 0)}
     unless (PortScan.names p.code).isEmpty do s := {s with callsWithNames := s.callsWithNames + 1}
     if PortScan.usesEmpty ps p.name then s := {s with emptyEntries := s.emptyEntries + 1}
     unless p.code.allOps (fun op => (mapping op).2 == !op.effects.isEmpty) do
@@ -287,7 +295,7 @@ def main : IO Unit := do
         probes := probes + 1
   IO.println s!"instructions={tally.seen.length}: {tally.seen.mergeSort}"
   IO.println s!"port audit: procedures={tally.total} with-call-names={tally.callsWithNames} empty-entries={tally.emptyEntries}"
-  IO.println s!"access audit: with-shared={tally.sharedFormals} with-resource-result={tally.resourceResults}"
+  IO.println s!"access audit: with-shared={tally.sharedFormals} with-resource-result={tally.resourceResults} need-arguments={tally.dependentResults}"
   unless tally.sharedFormals > 0 && tally.resourceResults > 0 do
     throw (IO.userError "missing shared or resource result samples")
   unless tally.callsWithNames > 0 && tally.emptyEntries > accepted do

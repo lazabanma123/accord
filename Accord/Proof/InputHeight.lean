@@ -52,7 +52,7 @@ theorem block_size (next : Route.Children ps d sub) (startOk : Tracked start f)
     split at pass
     · refine ih (bound m ok) more ?_ pass
       have size : m.stack.length = height x.stack.length op :=
-        congrArg ReturnControl.State.level (completed h r ok).1
+        congrArg ReturnControl.State.level (completed h r ok).state
       rw [size,tick_size budget]
       exact height_mono op le
     contradiction

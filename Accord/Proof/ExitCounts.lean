@@ -108,7 +108,7 @@ private theorem columns {s : State}
   | @one _ op _ _ _ bound route ran _ ih =>
     rw [List.foldl_cons]
     apply ih
-    rw [((Entry.completed bound route ran).2 Entry.child_returns).bundle]
+    rw [((Entry.completed bound route ran).ifPost Entry.child_returns).bundle]
     cases op <;> try exact before
     case port op => cases op <;> exact before
     case gather => rfl

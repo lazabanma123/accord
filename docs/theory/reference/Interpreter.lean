@@ -117,5 +117,10 @@ open Accord
 #print axioms Run.Entry.main_empty
 #print axioms Run.Entry.main_finished
 #print axioms Run.Entry.after_main
+#print axioms Activation.trace
+#print axioms Activation.back_block
+#print axioms Activation.missing
+#print axioms Run.Entry.handover
+#print axioms Run.Entry.back_ready
 #print axioms Run.Entry.locate
 #print axioms Run.Entry.runSource_located

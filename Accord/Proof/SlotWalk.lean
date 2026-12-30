@@ -53,7 +53,7 @@ theorem walk_coverage {xs : List Op} {ms} {u v : Replay.Cursor} {ys}
     obtain ⟨after,done⟩ := ih access.valid (fun _ m => allowed _ (.tail _ m))
       (fun _ m => fit _ (.tail _ m)) rest (ready.next first step)
     have keep (h : Service f (op::xs)) : Service g xs := by
-      have change := (completed bound r ok).2 child_returns
+      have change := (completed bound r ok).ifPost child_returns
       exact ⟨change.heap true (fun _ => h.1) (root_step (h.2 _ (.head _))),
         fun _ m => h.2 _ (.tail _ m)⟩
     exact ⟨(single.restrict fun h : Service f (op::xs) => ⟨h.1,h.2 _ (.head _)⟩).trans

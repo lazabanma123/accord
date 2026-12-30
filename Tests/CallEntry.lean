@@ -1,4 +1,5 @@
 import Accord.Interpreter
+import Accord.IR.Activation
 
 /-! 直接调用和归还的正反例。保持同一指令顺序，只变更形参权限、实参或过程表。 -/
 namespace Accord.Tests.CallEntry
@@ -296,5 +297,37 @@ private def returns : Code := .seq (.block [.push 42,.ret]) (.exit .returned)
 #guard accepted (flow (.seq (.loop [.push 1] (.seq (.block [.push 1])
     (.branch returns (.exit .again)))) returns))
 #guard accepted (flow (.seq (.block [.push 1]) (.branch returns returns)))
+
+-- x 与 y 交换。返回换出前的 x，只有第一个形参有活跃性要求。
+private def exchange (xEmpty yEmpty : Bool) : Array Procedure :=
+  let x : List Op := if xEmpty then [.vacant 1 1] else [.push 42,.fresh 1 1 "x"]
+  let y : List Op := if yEmpty then [.vacant 2 2] else [.push 7,.fresh 2 2 "y"]
+  let main : Procedure := {(default : Procedure) with
+    name := "main"
+    code := .seq (.block ([.push 0,.mem (.create 0 0 0) "heap"] ++ x ++ y ++
+      [.invoke token [(.owned,1),(.taken,2)] (some 3) none [2],.mem (.read 3) "old",.ret,
+       .mem (.free 1) "x",.mem (.free 3) "old",.mem (.free 0) "heap"])) (.exit .returned)}
+  let body : List Op := [.port (.create 0 0 0),.port (.create 1 1 0),.port (.create 2 2 0),
+    .mem (.move 2 5) "y",.mem (.move 1 4) "x",.mem (.move 5 1) "x",.mem (.move 4 3) "old",
+    .push 0,.ret,.port (.free 3),.port (.free 1),.port (.free 0)]
+  #[main,{(callee .owned .taken) with output := some 3, code := .seq (.block body) (.exit .returned)}]
+
+#guard Activation.inspect (exchange false true)[1]! == some [1]
+#guard accepted (exchange false true)
+#guard (match checkProcedures (exchange true false),run (exchange true false) with
+  | .ok _,.error msg => msg.contains "被调者遗留非活跃位置"
+  | _,_ => false)
+#guard !(Activation.checked (delivered [.vacant 1 1,.port (.free 1)] false true)[1]!)
+#guard Activation.checked (delivered ([.vacant 1 1] ++ sendOne) false)[1]!
+
+-- 两条路径按各自的来源提出要求。候选名经循环回边后仍须满足条件。
+private def branchResult (right : Code) : Procedure :=
+  let left : Code := .block [.mem (.move 1 3) "x"]
+  {bundle with output := some 3, code := .seq (.branch left right) (.exit .returned)}
+
+#guard Activation.inspect (branchResult (.block [.mem (.move 2 3) "y"])) == some [1,2]
+#guard !(Activation.checked (branchResult (.block [.vacant 3 1])))
+#guard !(Activation.checked (branchResult (.loop [.push 0] (.block [.vacant 3 1]))))
+#guard Activation.checked (branchResult (.loop [.push 0] (.block [.duplicate 2 3 1 "y" "out"])))
 
 end Accord.Tests.CallEntry

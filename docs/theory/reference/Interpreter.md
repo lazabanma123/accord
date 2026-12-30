@@ -138,6 +138,14 @@
 
 [settle](../../../Accord/Proof/ReturnGuard.lean)用这两项事实排除核账失败。[transfer](../../../Accord/Proof/ReturnProgress.lean)直接用于失败路径，无须假设 `leave` 成功。此处只剩单个资源结果被标为未激活这一种错误，复合结果允许的占位可正常归还。手写 IR 可以把未激活列作为单个结果交出。普通复合返回中允许这种列，不能在所有返回上统一禁止占位。
 
+## 单个资源结果依赖哪些输入
+
+[Activation.inspect](../../../Accord/IR/Activation.lean)从单个资源结果反向查找可能传入占位的名字。沿移动追到来源，条件分支取并集，循环提出一组名字后再核对每个操作。返回 `none` 表示暂时不能给出保证，`some []` 表示没有输入要求。其余名字只在对应堆形参时约束调用者。
+
+[Changes](../../../Accord/Proof/Changes.lean)记录一次成功执行可能新增的占位和可能改写的变量。[back_block](../../../Accord/Proof/ActiveBlock.lean)和 [missing](../../../Accord/Proof/ActiveSource.lean)把归还时的占位逆推过真实执行路径和调用入口，定位到具体实参。[back_ready](../../../Accord/Proof/CallFault.lean)据此证明，若分析给出保证、有关实参没有占位且子过程主体执行完成，直接调用的归还必定成功。
+
+[交换反例](../../../Tests/CallEntry.lean)中，子过程把 `y` 写回 `x`，把原来的 `x` 作为单个结果交出。只有 `y` 为空时可以正常返回 42。只有 `x` 为空时，原有过程检查通过，但解释器拒绝归还。这里的输入条件由单独分析给出，尚需对调用者逐点核验。普通编译没有凭此拒绝程序。
+
 ## 过程怎样到达返回出口
 
 [ReturnControl](../../../Accord/IR/ReturnControl.lean)在检查时跟踪值栈高度上界和结果是否已写入。`CALL_EXIT` 拒绝漏写结果、残留值栈或没有合格出口的路径。只汇合能够顺序继续的分支，取栈高度的最大值，以及两臂都能保证的结果状态。循环先计算条件并弹栈，正常回边、继续和退出都要符合循环入口的上界。已经返回的分支单独检查。

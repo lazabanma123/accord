@@ -20,6 +20,7 @@ structure Change (f g : Frame) (op : Op) : Prop where
 
 structure LocalChange (f g : Frame) (op : Op) : Prop extends Change f g op where
   store : Covers f g (Guarded f op)
+  effect : Changes f g (writes op) (Activation.added f.vacant op)
 
 variable {s : State} {a f g : Frame} {op : Op} {label : String}
 
@@ -37,22 +38,23 @@ theorem LocalChange.simple (noRoot : root false op = false) (noNames : writes op
     (env : g.env = f.env) (vars : g.vars = f.vars) (bundle : g.bundle = bundleAfter f op)
     (value : g.result.isSome = ReturnControl.result f.result.isSome op)
     (data : g.heap.data = f.heap.data) (epochs : g.heap.epoch = f.heap.epoch)
-    (jobs : g.pending = f.pending) (stack : g.stack.length = CallStack.height f.stack.length op) : LocalChange f g op :=
-  ⟨Change.simple noRoot noNames env vars bundle value stack,.same env data epochs jobs⟩
+    (jobs : g.pending = f.pending) (vacant : g.vacant = f.vacant)
+    (stack : g.stack.length = CallStack.height f.stack.length op) : LocalChange f g op :=
+  ⟨Change.simple noRoot noNames env vars bundle value stack,.same env data epochs jobs,.same vars vacant⟩
 
 theorem Cells.change (noRoot : root false op = false)
     (size : CallStack.height f.stack.length op = f.stack.length)
     (keep : bundleAfter f op = f.bundle) (ret : ReturnControl.result f.result.isSome op = f.result.isSome)
-    (h : Cells f g (writes op)) : LocalChange f g op := by
+    (h : Cells f g (writes op) (Activation.added f.vacant op)) : LocalChange f g op := by
   refine ⟨⟨fun _ m => h.vars m,?_,by rw [h.stack,size],h.bundle.trans keep.symm,by rw [h.result,ret]⟩,
-    h.store.restrict (fun _ => trivial)⟩
+    h.store.restrict (fun _ => trivial),h.effect⟩
   rintro (_|_) base ok
   · rw [noRoot] at ok; contradiction
   exact h.base (base rfl)
 
 theorem memory {i : Owner.Instr} (h : MemoryShape f g i) :
     LocalChange f g (.mem i label) := by
-  refine ⟨?_,h.store⟩
+  refine ⟨?_,h.store,⟨by rw [h.vars]; simp,h.holes⟩⟩
   obtain ⟨vars,env,stack,bundle,value,_⟩ := h
   refine ⟨by simp [writes,vars],?_,?_,bundle,by rw [value]; rfl⟩
   · intro b base yes
@@ -90,7 +92,7 @@ private theorem create {x slot n} (h : MemoryShape f g (.create x slot n)) :
 theorem created {id slot n hint} (h : MemoryShape f g (.create id slot n)) :
     LocalChange f g (.fresh id hint label) ∧ LocalChange f g (.acquire id hint label) := by
   obtain ⟨v,e,t⟩ := create h
-  constructor <;> refine ⟨⟨v,?_,t,h.bundle,by rw [h.result]; rfl⟩,h.store⟩
+  constructor <;> refine ⟨⟨v,?_,t,h.bundle,by rw [h.result]; rfl⟩,h.store,⟨by rw [h.vars]; simp,h.holes⟩⟩
   all_goals
     intro b heap ok
     simp [root,Lower.respects] at ok
@@ -101,17 +103,24 @@ theorem duplicate {src id label hint fromLabel} (bound : Tracked a f)
     LocalChange f g (.duplicate src id hint label fromLabel) := by
   unfold Run.duplicate at ok
   split at ok
-  · cases ok; exact .simple rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  · rename_i mem
+    cases ok
+    exact ⟨.simple rfl rfl rfl rfl rfl rfl rfl,.same rfl rfl rfl rfl,
+      .add rfl (by simp [Activation.added,Activation.inheritFrom,List.contains_iff_mem.mp mem]) rfl⟩
   obtain ⟨r,read,made⟩ := bind_ok ok
   obtain ⟨start,_,_,h⟩ := bound.memory_shape read trivial
   obtain ⟨_,_,_,k⟩ := start.memory_shape made trivial
   obtain ⟨v,e,t⟩ := create k
-  refine ⟨⟨?_,?_,?_,k.bundle.trans h.bundle,by rw [k.result,h.result]; rfl⟩,h.store.trans k.store⟩
+  refine ⟨⟨?_,?_,?_,k.bundle.trans h.bundle,by rw [k.result,h.result]; rfl⟩,h.store.trans k.store,
+    ⟨by rw [k.vars,h.vars]; simp,?_⟩⟩
   · rw [←h.vars]; exact v
   · intro b heap pass
     simp [root,Lower.respects] at pass
     exact e pass.2.2 (by rw [h.env]; exact heap pass.1)
   · rw [t,h.stack]; rfl
+  intro i mem
+  have old : i ∈ r.vacant := (k.holes mem).resolve_right (by simp [Activation.moved])
+  exact .inl ((h.holes old).resolve_right (by simp [Activation.moved]))
 
 theorem released {id} (bound : Tracked a f)
     (done : (do let r ← releaseChildren f id label
@@ -124,7 +133,7 @@ theorem released {id} (bound : Tracked a f)
   rw [eq] at first
   split at first
   · cases first
-    exact ⟨⟨fun _ m => h.vars m,h.heap,h.stack,h.bundle,h.value⟩,⟨h.store.hidden,h.store.jobs,h.store.root⟩⟩
+    exact ⟨⟨fun _ m => h.vars m,h.heap,h.stack,h.bundle,h.value⟩,⟨h.store.hidden,h.store.jobs,h.store.root⟩,h.effect.relocate rfl rfl rfl rfl⟩
   contradiction
 
 end Accord.Run.Entry
