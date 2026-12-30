@@ -1,8 +1,8 @@
 import Accord.IR.Access
 import Accord.IR.PortScan
 
-/-! 只记录直接调用前必须确定的两个事实。默认堆确实由调用者传入或已在
-    本帧创建，普通写回实参已经有值。端口指令本身不初始化物理帧。 -/
+/-! 记录调用和归还前必须确定的两个事实。默认堆确实由调用者传入或已在
+    本帧创建，普通写回实参与普通返回列已经有值。端口指令本身不初始化物理帧。 -/
 namespace Accord.FrameInputs
 
 structure State where
@@ -35,6 +35,7 @@ def require (s : State) : Op → Bool
   | .invoke _ args target fields _ =>
     (!(fields.isSome || target.isSome || args.any (·.1.heap)) || s.heap) &&
       args.all (fun (m,x) => m != .update || s.vars.contains x)
+  | .gather xs => (columns xs).all s.vars.contains
   | _ => true
 
 def root (b : Bool) (op : Op) :=

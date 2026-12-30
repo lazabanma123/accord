@@ -114,4 +114,40 @@ private def choice (b : Code) : Code := .seq (.block [.push 0]) (.branch arg b)
 #guard stackRejected (scalar (choice empty))
 #guard stackRejected (scalar (.loop [.push 0] arg))
 
+-- 子过程的普通列编号和接收变量可以不同。两端单独通过旧检查并不能保证布局一致。
+private def invocation (body : Code) (ty : Ty) : Array Procedure :=
+  let main : Procedure := {(default : Procedure) with
+    name := "main", code := .seq (.block [.push 0,.mem (.create 0 0 0) "heap",
+      .invoke token [] none (some [(3,ty)]) [],.get 3,.ret,.mem (.free 0) "heap"]) (.exit .returned)}
+  let done : Code := .seq (.block [.push 0,.ret,.port (.free 0)]) (.exit .returned)
+  let callee := {bundle with code := .seq (.block [.port (.create 0 0 0)]) (.seq body done)}
+  #[main,callee]
+
+private def full : Code := .block [.push 42,.set 2,.gather [(2,.i32)]]
+private def missingValue : Code := .block [.gather [(2,.i32)]]
+private def missingBranch : Code := .seq (.block [.push 0]) (.branch full empty)
+
+private def resultRejected (ps : Array Procedure) : Bool :=
+  earlier ps && ps.all (fun p => p.code.allOps (CallCheck.check ps) &&
+    FrameInputs.check ps p && CallStack.check p) &&
+    match checkProcedures ps, run ps with
+    | .error check, .error physical =>
+      check.startsWith "CALL_RESULT:" && physical.contains "复合返回布局不一致"
+    | _, _ => false
+
+#guard accepted (invocation full .i32)
+#guard resultRejected (invocation full .bool)
+#guard resultRejected (invocation empty .i32)
+#guard resultRejected (invocation missingBranch .i32)
+#guard resultRejected (invocation (.loop [.push 0] full) .i32)
+#guard inputRejected (invocation missingValue .i32) "返回字段缺少值"
+#guard accepted (invocation (.seq (.loop [.push 0] empty) full) .i32)
+#guard accepted (invocation (.seq (.block [.push 1]) (.branch full full)) .i32)
+
+-- 第一臂提供正确布局时，第二臂的类型仍须检查。
+private def mixedLayout : Code :=
+  .seq (.block [.push 0]) (.branch full (.block [.push 1,.set 2,.gather [(2,.bool)]]))
+
+#guard resultRejected (invocation mixedLayout .i32)
+
 end Accord.Tests.CallEntry

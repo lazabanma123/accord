@@ -1,4 +1,4 @@
-import Accord.Proof.EnterReady
+import Accord.Proof.ReturnStatus
 
 /-! 对真实中断逐层追踪直接调用。失败可能来自深度预算、子过程或写回。
     这里保留子帧的证明，不靠错误文本猜测出错层级。 -/
@@ -21,6 +21,7 @@ def Cause (code : CheckedProcedures) (n d : Nat) (childFault : ChildProof)
       Access.Verified code n (d+1) q start ∧ Access.During code n (d+1) q start f args ∧
       ((executeCode code.items (d+1) q.code start = .error err ∧ childFault q start) ∨
         ∃ done, executeCode code.items (d+1) q.code start = .ok done ∧
+          Status caller done args q.output target fields ∧
           back q caller args target fields done = .error err))
   | _ => True
 
@@ -57,10 +58,12 @@ private theorem describe {op ys}
     obtain ⟨q,caller,child,pick,entry,route,proof,during,when⟩ :=
       failure h ran next r failed enough depth
     refine .inr ⟨depth,q,caller,child,pick,entry,route,proof,during,?_⟩
-    exact when.imp_left (fun sub => ⟨sub,ih proof sub⟩)
+    rcases when with sub|⟨done,ok,bad⟩
+    · exact .inl ⟨sub,ih proof sub⟩
+    exact .inr ⟨done,ok,status h next ran.walk pick entry proof ok,bad⟩
 
 /-- 不假设实参存在、无别名、堆有效或预算充足。沿真实的直接调用链递归，
-    在每一层排除进入前发生的资源或实参错误。 -/
+    在每一层排除进入前的资源或实参错误，并给出归还时的载荷和只读绑定。 -/
 theorem locate (h : Access.Verified code n d p s)
     (failed : executeCode code.items d p.code s = .error err) :
     Located code err n d p s := by

@@ -70,11 +70,13 @@ private def classify (file : String) (ps : Array Procedure) (init : Counts) : IO
   unless PortScan.audit ps do
     let problem := (ps.find? fun p => !PortScan.checkOne ps p).map (·.name)
     throw (IO.userError s!"{file}/{problem.getD "?"}: call port mismatch")
+  let views := ps.map ReturnCheck.view
   for p in ps do
     unless p.accessOK do throw (IO.userError s!"{file}/{p.name}: resource access mismatch")
     unless p.code.allOps (CallCheck.check ps) do throw (IO.userError s!"{file}/{p.name}: call mismatch")
     unless FrameInputs.check ps p do throw (IO.userError s!"{file}/{p.name}: missing call inputs")
     unless CallStack.check p do throw (IO.userError s!"{file}/{p.name}: missing value arguments")
+    unless p.code.allOps (ReturnCheck.check views) do throw (IO.userError s!"{file}/{p.name}: return mismatch")
     if p.modes.contains .shared then s := {s with sharedFormals := s.sharedFormals + 1}
     if p.output.isSome then s := {s with resourceResults := s.resourceResults + 1}
     unless (PortScan.names p.code).isEmpty do s := {s with callsWithNames := s.callsWithNames + 1}

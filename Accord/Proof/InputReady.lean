@@ -16,7 +16,7 @@ theorem Change.holds (h : Change f g op) (before : Holds s f) : Holds (advance s
   simp only [advance,Std.HashSet.mem_insertMany_list,List.contains_iff_mem] at mem
   exact h.vars (mem.imp_left fun m => before.vars m)
 
-private theorem child_returns : Returns code.items d (Access.Verified code n (d+1)) := by
+theorem child_returns : Returns code.items d (Access.Verified code n (d+1)) := by
   intro q start done h ok
   exact ⟨(Bool.and_eq_true_iff.mp (code.access _ h.member)).1,(h.entry.2.2 ok).valid⟩
 

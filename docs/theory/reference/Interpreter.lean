@@ -78,5 +78,9 @@ open Accord
 #print axioms Run.Entry.completed
 #print axioms Run.Entry.block_size
 #print axioms Run.Entry.inputs
+#print axioms ReturnCheck.provided_of_covers
+#print axioms ReturnCheck.linked
+#print axioms Run.Entry.payload
+#print axioms Run.Entry.status
 #print axioms Run.Entry.locate
 #print axioms Run.Entry.runSource_located

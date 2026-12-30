@@ -99,7 +99,7 @@ private theorem blocked {op e} (reject : ∀ run, executeOp ps d run f op = .err
 private theorem syntax_none {p : Procedure} {child : Frame} (plain : child.exec.syntaxHost = none) :
     syntaxCall? p child = .ok none := by simp only [syntaxCall?,plain]; rfl
 
-private theorem modes_eq {ms ns : List Passing} (same : (ms == ns) = true) : ms = ns := by
+theorem modes_eq {ms ns : List Passing} (same : (ms == ns) = true) : ms = ns := by
   letI : LawfulBEq Passing := {
     rfl := by intro m; cases m <;> rfl
     eq_of_beq := by intro m n hit; cases m <;> cases n <;> first | rfl | contradiction }

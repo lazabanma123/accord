@@ -17,6 +17,9 @@ private theorem Ext.trans (h : Ext s t) (j : Ext t u) : Ext s u :=
 
 private theorem Ext.check (h : Ext s t) (ok : require s x) : require t x := by
   cases x <;> try rfl
+  case gather =>
+    simp only [require,List.all_eq_true] at ok ⊢
+    exact fun i m => Std.HashSet.contains_iff_mem.mpr (h.vars (Std.HashSet.contains_iff_mem.mp (ok i m)))
   case invoke =>
     simp only [require,Bool.and_eq_true,Bool.or_eq_true,List.all_eq_true] at ok ⊢
     refine ⟨ok.1.imp_right h.heap,?_⟩
@@ -203,5 +206,11 @@ theorem before {ps p} (check : check ps p)
     cases h : require u x
     · simp [ready,block,h] at done
     · rfl
+/-- 正常完成的过程也要检查最后一个 gather，不需要在其后虚构调用点。 -/
+theorem complete {ps p d} (check : check ps p) (done : ExecutionPath p.code xs d) :
+    ∃ u, block (initial ps p) xs = some u := by
+  obtain ⟨_,ok⟩ := Option.isSome_iff_exists.mp check
+  obtain ⟨u,pass,_⟩ := path done ok
+  exact ⟨u,pass⟩
 
 end Accord.FrameInputs

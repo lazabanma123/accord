@@ -57,7 +57,7 @@
 | 何时建堆、汇合分支、退出作用域 | [块和控制流](../../Accord/IR/Lower/Block.lean)、[清理和归还](../../Accord/IR/Lower/Cleanup.lean) |
 | 如何组装普通函数、外部函数和回调 | [过程生成与访问检查](../../Accord/IR/Lower/Procedure.lean) |
 
-缓存保存分配器和借用检查之前的过程。命中缓存也会检查字节视图权限与模块可见性，再对整组过程检查分配器依赖、借用、资源投影、交接槽号、[入口与调用端口](../../Accord/IR/PortScan.lean)、[形参及结果权限](../../Accord/IR/Access.lean)、[直接调用的签名与同名参数](../../Accord/IR/CallCheck.lean)、[堆与写回变量](../../Accord/IR/FrameInputs.lean)、[传值实参数量](../../Accord/IR/CallStack.lean)和逻辑契约。[资源计划](../../Accord/IR/Plan.lean)定义 `checkProcedures` 和 `CheckedProcedures`，[交接证明](../../Accord/Proof/Handoff.lean)可直接使用这个边界。
+缓存保存分配器和借用检查之前的过程。命中缓存也会检查字节视图权限与模块可见性，再对整组过程检查分配器依赖、借用、资源投影、交接槽号、[入口与调用端口](../../Accord/IR/PortScan.lean)、[形参及结果权限](../../Accord/IR/Access.lean)、[直接调用的签名与同名参数](../../Accord/IR/CallCheck.lean)、[堆与写回变量](../../Accord/IR/FrameInputs.lean)、[传值实参数量](../../Accord/IR/CallStack.lean)、[返回布局](../../Accord/IR/ReturnCheck.lean)和逻辑契约。[资源计划](../../Accord/IR/Plan.lean)定义 `checkProcedures` 和 `CheckedProcedures`，[交接证明](../../Accord/Proof/Handoff.lean)可直接使用这个边界。
 
 ### 怎样指认同一次操作
 
@@ -113,7 +113,7 @@
 
 对齐证明时，以特化、复合值展开和清理安排完成后的 `Procedure.code` 为共同观察点。模板和生成器交付的源码仍要通过普通检查。新写法即使沿用同一组指令，也要核对求值次数、分支出口、所有权移交和清理顺序。将来若自动把行存储改成列存储，还须说明分配失败、顺序和别名等可观察行为怎样保持。[列式存储示例](../language/ecs.md)由作者显式选择布局，未声称两种布局在任何程序中可以替换。
 
-[解释器跨帧证明](../theory/reference/Interpreter.md)从源码解释入口追到每个实际进入的过程。指令切分同时给出中间帧和同一条路径的资源回放前缀。每个活绑定和物理槽都处在扫描范围内。共享堆返回时，未交出的旧活槽保留载荷和世代。失败时单独记录没有完成的指令或控制流测试。每个空槽都没有残留子树。[直接调用的入口证明](../theory/reference/Interpreter.md#直接调用能否进入)从实际执行前缀取得实参、堆和物理别名条件，排除深度预算内的直接调用在装入前被拒绝。[容器指令](../theory/reference/Interpreter.md#追踪一个容器元素)在真实执行位置对照 E 的名字变化、块内对象和清理义务。
+[解释器跨帧证明](../theory/reference/Interpreter.md)从源码解释入口追到每个实际进入的过程。指令切分同时给出中间帧和同一条路径的资源回放前缀。每个活绑定和物理槽都处在扫描范围内。共享堆返回时，未交出的旧活槽保留载荷和世代。失败时单独记录没有完成的指令或控制流测试。每个空槽都没有残留子树。[直接调用的入口证明](../theory/reference/Interpreter.md#直接调用能否进入)从实际执行前缀取得实参、堆和物理别名条件，排除深度预算内的直接调用在装入前被拒绝。[归还证明](../theory/reference/Interpreter.md#子过程交回哪些值)给出普通返回列、写回值和只读绑定。[容器指令](../theory/reference/Interpreter.md#追踪一个容器元素)在真实执行位置对照 E 的名字变化、块内对象和清理义务。
 
 [名字对应](../theory/reference/Interpreter.md#名字何时与-e-对应)逐条统计实槽和非活动占位。两个共享名可共用实槽。`port` 只改变投影，调用前需核对本次使用的名字是否已接回。[端口核对](../theory/reference/Interpreter.md#怎样核对端口前提)沿分支和循环验证这一前提。`checkProcedures` 在普通编译和缓存命中后都核对最终指令树，解释器和生成的 C 无需维护计数表。[闭包来源证明](../theory/reference/Interpreter.md#闭包从哪里来)沿捕获环境、记录、堆和跨帧返回追踪函数值，为 L1 动态调用取得相同的端口保证。
 

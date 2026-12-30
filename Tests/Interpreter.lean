@@ -566,9 +566,13 @@ private def acceptsOps (ops : List Accord.Op) (modes : List Passing := []) : Boo
   let main : Accord.Procedure := {
     name := "main",arity := 0,widths := [],modes := [],output := none,warnings := #[]
     code := .seq (.block ([.push 0,.mem (.create 0 0 0) "heap"] ++ ops ++ [.mem (.free 0) "heap"])) (.exit .returned)}
-  -- 只检查投影。补齐调用目标的签名，避免负例因缺少函数而提前失败。
+  -- 测试交接槽号。为接收两个结果的调用提供相同类型的返回列，
+  -- 避免误把布局不一致当成交接槽号错误。
+  let packed : Code := .seq (.block [.port (.create 0 0 0),.push 1,.set 1,
+    .vacant 2 1,.gather [(1,.bool),(2,.ownedI32)],.push 0,.ret,.port (.free 2),.port (.free 0)]) (.exit .returned)
   let f : Accord.Procedure := {(default : Accord.Procedure) with
-    name := "f", arity := modes.length, modes, code := .exit .returned}
+    name := "f", arity := modes.length, modes
+    code := if ops.any (fun op => op matches .invoke _ _ _ (some _) _) then packed else .exit .returned}
   (checkProcedures #[main,f]).toOption.isSome
 
 private def discarded : List Accord.Op := [.fresh 1 1 "old",.mem (.free 1) "old"]

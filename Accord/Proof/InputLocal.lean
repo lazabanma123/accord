@@ -36,7 +36,7 @@ private theorem storage {op} (ok : storageOp f op = .ok g) : Change f g (.storag
   split at ok
   · repeat' first | contradiction | split at ok
     cases ok
-    exact .simple rfl rfl rfl rfl rfl
+    exact .simple rfl rfl rfl rfl rfl rfl
   obtain ⟨⟨v,r⟩,one,rest⟩ := bind_ok ok
   have len := pop_length one
   rw [pop_shape one] at rest
@@ -46,7 +46,7 @@ private theorem storage {op} (ok : storageOp f op = .ok g) : Change f g (.storag
   all_goals
     repeat' first
     | contradiction
-    | (cases rest; refine .simple rfl rfl rfl rfl ?_
+    | (cases rest; refine .simple rfl rfl rfl rfl rfl ?_
        simp only [CallStack.height,CallStack.storage,List.length_cons] <;> omega)
     | (obtain ⟨⟨z,rr⟩,step,k⟩ := bind_ok rest
        clear rest
@@ -60,7 +60,7 @@ private theorem storage {op} (ok : storageOp f op = .ok g) : Change f g (.storag
          rw [pop_shape step] at k
          dsimp only at size
          cases z <;> dsimp only at k <;> revert k <;> intro rest)
-    | (obtain ⟨_,_,k⟩ := bind_ok rest; cases k; refine .simple rfl rfl rfl rfl ?_
+    | (obtain ⟨_,_,k⟩ := bind_ok rest; cases k; refine .simple rfl rfl rfl rfl rfl ?_
        simp only [CallStack.height,CallStack.storage,List.length_cons] <;> omega)
     | split at rest
 
@@ -68,7 +68,7 @@ private theorem waited {id} (ok : waitTask f id = .ok g) : Cells f g [] := by
   simp only [waitTask] at ok
   obtain ⟨_,_,rest⟩ := bind_ok ok
   repeat' first | contradiction | split at rest
-  all_goals cases rest; exact .same rfl rfl rfl
+  all_goals cases rest; exact .same rfl rfl rfl rfl
 
 theorem basic {op} (bound : Tracked a f) (plain : ordinary op)
     (ok : executeOp ps d run f op = .ok g) : Change f g op := by
@@ -81,17 +81,17 @@ theorem basic {op} (bound : Tracked a f) (plain : ordinary op)
   case storage => exact storage ok
   case elements op l =>
     have h := elements ok
-    cases op <;> exact Cells.change rfl rfl h
+    cases op <;> exact Cells.change rfl rfl rfl h
   case duplicate => exact duplicate bound ok
-  case «seal» => exact Cells.change rfl rfl (packed ok)
-  case openCell => exact Cells.change rfl rfl (unpacked ok)
+  case «seal» => exact Cells.change rfl rfl rfl (packed ok)
+  case openCell => exact Cells.change rfl rfl rfl (unpacked ok)
   case launch =>
     unfold launch at ok
     obtain ⟨_,_,rest⟩ := bind_ok ok
     obtain ⟨_,_,last⟩ := bind_ok rest
     split at last
     · contradiction
-    cases last; exact .simple rfl rfl rfl rfl rfl
+    cases last; exact .simple rfl rfl rfl rfl rfl rfl
   case fresh => exact (created (bound.memory_shape ok trivial).2.2.2).1
   case acquire => exact (created (bound.memory_shape ok trivial).2.2.2).2
   case read | create | move | write => exact memory (bound.memory_shape ok trivial).2.2.2
@@ -101,7 +101,7 @@ theorem basic {op} (bound : Tracked a f) (plain : ordinary op)
     have len := pop_length p
     rw [pop_shape p] at done
     cases done
-    refine ⟨?_,fun _ base pass => base (Bool.and_eq_true_iff.mp pass).1,?_⟩
+    refine ⟨?_,fun _ base pass => base (Bool.and_eq_true_iff.mp pass).1,?_,rfl⟩
     · intro i item
       rw [Std.HashMap.mem_insert]
       rcases item with old|hit
@@ -112,11 +112,11 @@ theorem basic {op} (bound : Tracked a f) (plain : ordinary op)
   all_goals
     repeat' first
     | contradiction
-    | (cases ok; refine .simple rfl rfl rfl rfl ?_
+    | (cases ok; refine .simple rfl rfl rfl rfl rfl ?_
        first | rfl | simp only [CallStack.height,List.length_cons] <;> omega)
     | (obtain ⟨_,wait,eq⟩ := bind_ok ok; cases eq
        have h := waited wait
-       exact Cells.change rfl rfl ⟨⟨fun _ m => h.vars m,h.stack⟩,h.base⟩)
+       exact Cells.change rfl rfl rfl ⟨⟨fun _ m => h.vars m,h.stack⟩,h.base,h.bundle⟩)
     | split at ok
     | (obtain ⟨⟨z,rr⟩,step,k⟩ := bind_ok ok
        clear ok
@@ -132,7 +132,7 @@ theorem basic {op} (bound : Tracked a f) (plain : ordinary op)
        | have n := pop_length step
          rw [pop_shape step] at k; try dsimp only at n
          cases z <;> dsimp only at k <;> revert k <;> intro ok)
-    | (obtain ⟨_,_,k⟩ := bind_ok ok; cases k; refine .simple rfl rfl rfl rfl ?_
+    | (obtain ⟨_,_,k⟩ := bind_ok ok; cases k; refine .simple rfl rfl rfl rfl rfl ?_
        simp only [CallStack.height,List.length_cons] <;> omega)
 
 end Accord.Run.Entry

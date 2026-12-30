@@ -1,6 +1,7 @@
 import Accord.IR.FrameInputs
 import Accord.IR.CallCheck
 import Accord.IR.CallStack
+import Accord.IR.ReturnCheck
 
 namespace Accord
 
@@ -15,6 +16,7 @@ structure CheckedProcedures where
   calls : ∀ p ∈ items, p.code.allOps (CallCheck.check items) = true
   inputs : ∀ p ∈ items, FrameInputs.check items p = true
   stack : ∀ p ∈ items, CallStack.check p = true
+  results : ∀ p ∈ items, p.code.allOps (ReturnCheck.check (items.map ReturnCheck.view)) = true
 
 -- 正常路径只做一次 all，失败时再查找需要报告的过程名。
 private def certify (ps : Array Procedure) (test : Procedure → Bool) (err : String → String) :
@@ -34,11 +36,15 @@ def checkProcedures (ps : Array Procedure) : Check CheckedProcedures := do
   let ⟨calls⟩ ← certify ps (fun p => p.code.allOps (CallCheck.check ps))
     (fun n => s!"CALL: {n} 的直接调用目标、参数契约或独占实参不匹配")
   let ⟨inputs⟩ ← certify ps (FrameInputs.check ps)
-    (fun n => s!"CALL_INPUT: {n} 的默认堆或写回实参未就绪")
+    (fun n => s!"CALL_INPUT: {n} 的默认堆、写回变量或普通返回列未就绪")
   let ⟨stack⟩ ← certify ps CallStack.check
     (fun n => s!"CALL_STACK: {n} 的直接调用缺少普通值实参")
+  let views := ps.map ReturnCheck.view
+  let ⟨results⟩ ← certify ps (fun p => p.code.allOps (ReturnCheck.check views))
+    (fun n => s!"CALL_RESULT: {n} 调用的过程未在所有出口提供约定的返回列")
   return ⟨ps,Array.all_eq_true_iff_forall_mem.mp project,Array.all_eq_true_iff_forall_mem.mp hints,
     ports,Array.all_eq_true_iff_forall_mem.mp access,Array.all_eq_true_iff_forall_mem.mp calls,
-    Array.all_eq_true_iff_forall_mem.mp inputs,Array.all_eq_true_iff_forall_mem.mp stack⟩
+    Array.all_eq_true_iff_forall_mem.mp inputs,Array.all_eq_true_iff_forall_mem.mp stack,
+    Array.all_eq_true_iff_forall_mem.mp results⟩
 
 end Accord

@@ -35,16 +35,19 @@ theorem Delivered.trans (l : Delivered f g ids) (r : Delivered g a more) :
 
 structure Cells (f g : Frame) (ids : List Nat) : Prop extends Delivered f g ids where
   base : f.env 0 = some 0 → g.env 0 = some 0
+  bundle : g.bundle = f.bundle
 
-theorem Cells.same (v : g.vars = f.vars) (e : g.env = f.env) (t : g.stack = f.stack) :
-    Cells f g [] := ⟨.same v t,by rw [e]; exact id⟩
+theorem Cells.same (v : g.vars = f.vars) (e : g.env = f.env) (t : g.stack = f.stack)
+    (b : g.bundle = f.bundle) :
+    Cells f g [] := ⟨.same v t,by rw [e]; exact id,b⟩
 
 theorem Cells.insert {i v} (hit : g.vars = f.vars.insert i v)
-    (e : g.env = f.env) (t : g.stack = f.stack) : Cells f g [i] :=
-  ⟨.insert hit t,by rw [e]; exact id⟩
+    (e : g.env = f.env) (t : g.stack = f.stack)
+    (b : g.bundle = f.bundle) : Cells f g [i] :=
+  ⟨.insert hit t,by rw [e]; exact id,b⟩
 
 theorem Cells.trans (l : Cells f g ids) (r : Cells g a more) : Cells f a (ids ++ more) :=
-  ⟨l.toDelivered.trans r.toDelivered,fun h => r.base (l.base h)⟩
+  ⟨l.toDelivered.trans r.toDelivered,fun h => r.base (l.base h),r.bundle.trans l.bundle⟩
 
 private theorem part {slot root x v} (ok : sealField f slot root x = .ok (v,g)) :
     Cells f g [] := by
@@ -52,7 +55,7 @@ private theorem part {slot root x v} (ok : sealField f slot root x = .ok (v,g)) 
   obtain ⟨s,src,rest⟩ := bind_ok ok
   repeat' first | contradiction | split at rest
   cases rest
-  refine ⟨.same rfl rfl,?_⟩
+  refine ⟨.same rfl rfl,?_,rfl⟩
   have used := (live_ok src).1
   intro heap
   have ne : 0 ≠ x := by
@@ -69,9 +72,9 @@ theorem packed {root fields} (ok : sealCell f root fields = .ok g) : Cells f g [
   · contradiction
   obtain ⟨⟨b,_⟩,fold,eq⟩ := bind_ok rest
   cases eq
-  suffices h : Cells f b [] from ⟨⟨fun _ m => h.vars m,h.stack⟩,h.base⟩
+  suffices h : Cells f b [] from ⟨⟨fun _ m => h.vars m,h.stack⟩,h.base,h.bundle⟩
   refine fold_ok (fun z : Frame × Array Stored => Cells f z.1 [])
-    (.same rfl rfl rfl) fold ?_
+    (.same rfl rfl rfl rfl) fold ?_
   rintro ⟨id,ty⟩ _ ⟨b,parts⟩ hb t one
   dsimp only at one
   split at one
@@ -79,7 +82,7 @@ theorem packed {root fields} (ok : sealCell f root fields = .ok g) : Cells f g [
     · cases one; exact hb
     · contradiction
   split at one
-  · cases one; exact ⟨⟨fun _ m => hb.vars m,hb.stack⟩,hb.base⟩
+  · cases one; exact ⟨⟨fun _ m => hb.vars m,hb.stack⟩,hb.base,hb.bundle⟩
   obtain ⟨⟨_,_⟩,field,eq⟩ := bind_ok one
   cases eq
   exact hb.trans (part field)
@@ -96,7 +99,7 @@ private theorem unpackFold {fields : List (Nat × Ty)}
   | nil =>
     rw [List.forIn_nil] at ok
     cases ok
-    exact .same rfl rfl rfl
+    exact .same rfl rfl rfl rfl
   | cons x fields ih =>
     obtain ⟨x,ty⟩ := x
     rw [List.forIn_cons] at ok
@@ -114,7 +117,7 @@ theorem unpacked {root fields} (ok : openCell f root fields = .ok g) :
   obtain ⟨⟨b,tail⟩,loop,eq⟩ := bind_ok rest
   cases eq
   suffices h : Cells {f with trees := f.trees.erase s} b (columns fields) from
-    ⟨⟨fun _ m => h.vars m,h.stack⟩,h.base⟩
+    ⟨⟨fun _ m => h.vars m,h.stack⟩,h.base,h.bundle⟩
   refine unpackFold ?_ loop ?_
   · show (Std.toStream parts : Subarray Stored).size = fields.length
     simp [Std.toStream,Subarray.size_eq,beq_iff_eq.mp len]
@@ -137,9 +140,9 @@ theorem unpacked {root fields} (ok : openCell f root fields = .ok g) :
     refine ⟨_,rfl,num,?_⟩
     simp [columns,mode]
     first
-    | exact .same rfl rfl rfl
-    | exact .insert rfl rfl rfl
-    | refine ⟨.same rfl rfl,?_⟩
+    | exact .same rfl rfl rfl rfl
+    | exact .insert rfl rfl rfl rfl
+    | refine ⟨.same rfl rfl,?_,rfl⟩
       intro heap
       have ne : 0 ≠ x := by rintro rfl; simp [heap] at free
       simp [put,ne,heap]
@@ -159,13 +162,13 @@ theorem elements {op l} (ok : Run.elements f op l = .ok g) :
     all_goals try contradiction
     obtain ⟨_,_,eq⟩ := bind_ok rest
     repeat' first | contradiction | split at eq
-    cases eq; exact .same rfl rfl rfl
+    cases eq; exact .same rfl rfl rfl rfl
   case get.refl =>
     repeat' first | contradiction | split at rest
-    cases rest; exact .insert rfl rfl rfl
+    cases rest; exact .insert rfl rfl rfl rfl
   case set.refl | swapLast.refl =>
     repeat' first | contradiction | split at rest
-    cases rest; exact .same rfl rfl rfl
+    cases rest; exact .same rfl rfl rfl rfl
   case append.refl =>
     repeat' first | contradiction | split at rest
     obtain ⟨b,one,eq⟩ := bind_ok rest
@@ -176,13 +179,13 @@ theorem elements {op l} (ok : Run.elements f op l = .ok g) :
       rw [bs] at eq
       obtain ⟨_|⟨_,_|_⟩⟩ := xs
       · contradiction
-      · cases eq; exact ⟨⟨fun _ m => h.vars m,h.stack⟩,h.base⟩
+      · cases eq; exact ⟨⟨fun _ m => h.vars m,h.stack⟩,h.base,h.bundle⟩
       · contradiction
   case take.refl =>
     repeat' first | contradiction | split at rest
     all_goals
       obtain ⟨b,one,eq⟩ := bind_ok rest
       have h := unpacked one
-      cases eq; exact ⟨⟨fun _ m => h.vars m,h.stack⟩,h.base⟩
+      cases eq; exact ⟨⟨fun _ m => h.vars m,h.stack⟩,h.base,h.bundle⟩
 
 end Accord.Run.Entry

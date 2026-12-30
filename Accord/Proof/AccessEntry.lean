@@ -32,7 +32,7 @@ theorem Permit.unhanded {s} (ok : Permit ms args target outputs) (q : Protected 
   rintro ⟨m,x,mem,_,ex,atX⟩
   exact q.ne ((ok.arg mem).2 ex) atX rfl
 
-private theorem shape (ok : enter f args cross = .ok (a,b)) :
+theorem enter_shape (ok : enter f args cross = .ok (a,b)) :
     (cross → f.env 0 = some 0) ∧ b.bundle = none := by
   unfold enter at ok
   obtain ⟨⟨vs,rest⟩,pop,more⟩ := bind_ok ok
@@ -78,7 +78,7 @@ theorem entered (h : Valid ms f) (ok : Permit ms args target outputs)
     (entry : enter f args (Cross p args outputs) = .ok (a,b)) :
     Valid (args.map Prod.fst) b := by
   have mix := (enter_mixed entry).2
-  obtain ⟨root,empty⟩ := shape entry
+  obtain ⟨root,empty⟩ := enter_shape entry
   have positive {i s} (atI : b.env (i+1) = some s) :
       Cross p args outputs ∧ (f.heap.data s).isSome ∧ s ≠ 0 := by
     obtain ⟨m,x,hit,heap,atX⟩ := source mix atI
@@ -136,6 +136,6 @@ theorem hidden {s} (mix : MixedInputs f b args cross) (yes : cross)
     exact Bool.eq_false_iff.mpr (fun w => (param hit).mp w read)
 
 theorem root_present (entry : enter f args cross = .ok (a,b)) (yes : cross) :
-    f.env 0 = some 0 := (shape entry).1 yes
+    f.env 0 = some 0 := (enter_shape entry).1 yes
 
 end Accord.Run.Access

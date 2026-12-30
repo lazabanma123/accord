@@ -34,11 +34,12 @@ private theorem kept {t slots} (ok : Lower.respects [] [0] (.invoke t args targe
 
 private theorem applied {name vs n t} (read : Route.Loaded f a n name vs)
     (env : g.env = a.env) (vars : g.vars = a.vars)
-    (len : g.stack.length = a.stack.length + 1) : Change f g (.apply t n) := by
+    (bundle : g.bundle = a.bundle) (len : g.stack.length = a.stack.length + 1) : Change f g (.apply t n) := by
   obtain ⟨_,_,_,xs,pop,_⟩ := read
   have shape := pop_shape pop
   rw [popArgs_shape xs] at shape
-  refine .simple rfl rfl (env.trans (by rw [shape])) (vars.trans (by rw [shape])) ?_
+  refine .simple rfl rfl (env.trans (by rw [shape])) (vars.trans (by rw [shape]))
+    (bundle.trans (by rw [shape]; rfl)) ?_
   have one := popArgs_count xs
   have two := pop_length pop
   simp only [CallStack.height]
@@ -61,14 +62,14 @@ theorem completed (bound : Tracked rootFrame f) (r : Route ps d sub f op)
   | partialApp name args caller popped save =>
     rw [save] at ok
     cases ok
-    exact full (applied popped rfl rfl rfl)
+    exact full (applied popped rfl rfl rfl rfl)
   | apply pick room read plain called proof handoff =>
     obtain ⟨_,_,popped,_⟩ := read
     rw [called] at ok
     obtain ⟨_,_,res⟩ := bind_ok ok
     obtain ⟨_,_,eq⟩ := bind_ok res
     cases eq
-    exact full (applied popped rfl rfl rfl)
+    exact full (applied popped rfl rfl rfl rfl)
   | @invoke args outputs t target slots p caller child pick room modes entry mix called proof handoff =>
     have flag : target.isSome = p.output.isSome := by
       by_cases fit : (args.map Prod.fst == p.modes && target.isSome == p.output.isSome) = true
@@ -92,7 +93,7 @@ theorem completed (bound : Tracked rootFrame f) (r : Route ps d sub f op)
     have limits : Within {f with stack := caller.stack} :=
       ⟨bound.names,bound.data,bound.epochs⟩
     have writes := (Access.writeback limits send valid pass).1
-    refine ⟨fun _ m => vars m,?_,height⟩
+    refine ⟨fun _ m => vars m,?_,height,writes.bundle⟩
     intro b base check
     obtain ⟨yes,safe⟩ := Bool.and_eq_true_iff.mp check
     exact (writes.binding (kept safe)).trans (base yes)
