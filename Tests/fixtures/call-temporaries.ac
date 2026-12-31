@@ -1,0 +1,60 @@
+import std.core.release;
+
+struct Step { n: i32 }
+fn tick = n: mut i32 -> i32 { n = n + 1; n }
+fn next = n: mut i32 -> Step { Step(tick(n)) }
+impl Step {
+    fn code = s: ref Step -> i32 { s.n }
+}
+fn pair = (a: ref i32, b: i32) -> i32 { a * 10 + b }
+fn factory = n: mut i32 -> (i32 -> i32) {
+    let first = tick(n);
+    fn y: i32 -> i32 { first * 10 + y }
+}
+fn apply = (f: (i32 -> i32), y: i32) -> i32 { f(y) }
+
+struct Packet { data: Owned(i32) }
+fn packet = n: i32 -> Packet {
+    let p = heap.new(n);
+    Packet(p)
+}
+impl Packet {
+    fn code = p: ref Packet -> i32 { p.data.read() }
+    fn take = p: Packet -> i32 { p.data.read() }
+}
+impl Release for Packet {
+    fn release = p: Packet -> () {
+        let Packet(data) = p;
+        data.write(0);
+    }
+}
+
+fn main = () -> i32 {
+    let n = 0;
+    let v = pair(tick(n), next(n).code());
+    if v != 12 { return -1; }
+    if pair(n, next(n).code()) != 23 { return -2; }
+    let first = 0;
+    first = next(n).code() + 1;
+    if first != 5 { return -3; }
+
+    // 首次进入、continue、正常回边和最后一次失败的判断各求值一次。
+    let sum = 0;
+    while next(n).code() < 8 {
+        if n == 5 { continue; }
+        sum = sum + n;
+    }
+    if n != 8 { return -4; }
+    if sum != 13 { return -5; }
+
+    let m = 0;
+    if apply(factory(m), next(m).code()) != 12 { return -6; }
+    let produce = fn () -> Step { Step(tick(m)) };
+    if pair(produce().code(), produce().code()) != 34 { return -7; }
+
+    // 条件和两个操作数共用一个堆名额，每个临时对象恰好清理一次。
+    if packet(1).code() == 1 {
+        return packet(20).code() + packet(22).take();
+    }
+    0
+}

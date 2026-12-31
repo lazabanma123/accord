@@ -361,7 +361,9 @@ fn main = () -> i32 {
 
 字段也可以直接接方法调用。`outer.sub.entry.bump(1)` 与 `(outer.sub.entry).bump(1)` 选中同一接收者，`mut` 写回原字段。按值接管 Move 子结构仍须先解构。点号左端是模块或类型时，按原有规则查找公开成员或关联函数，不会插入实例。
 
-[连续移交示例](../../Tests/fixtures/calls-owned.ac)中，`package(start()).bump().bump().take()` 只创建一份堆数据。对于带所有权的复合值，编译器会沿 `let` 绑定、返回值或独立调用语句最左侧的调用链保存中间结果。若把这种链嵌在其他实参或循环条件里，请先用 `let` 绑定中间结果。
+[连续移交示例](../../Tests/fixtures/calls-owned.ac)中，`package(start()).bump().bump().take()` 只创建一份堆数据。直接调用需要复合实参时，编译器会把调用产生的临时值绑定一次。按值传递交给被调函数，`ref` 借读的临时值在调用结束后清理。需要 `mut` 时请先写出可写绑定。
+
+[临时实参示例](../../Tests/fixtures/call-temporaries.ac)在赋值、运算、其他实参和条件里调用 `next(n).code()`。实参从左到右求值，`pair(n, next(n).code())` 的第一个值取自 `next` 执行前。保存这个值不会解除原位置上的借用冲突。`while` 每次判断都重新求值，`continue` 回到判断处。已知目标的闭包也遵守相同规则。
 
 ### 匿名函数
 

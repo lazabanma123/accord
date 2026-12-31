@@ -1,4 +1,5 @@
 import Accord.Frontend.Foreign
+import Accord.Frontend.Temporaries
 
 /-! 将局部复合值展开为词法绑定。标记保留源名字的可用性，真实资源只在叶子上。
     生成名包含源码标识符无法拼写的 #，复用普通移交、写回和作用域检查。 -/
@@ -174,8 +175,18 @@ private def place (env : Env) (x : Token) : Gen Token := do
   let .leaf k _ := v | throw (x.error "TYPE: 需要单个字段")
   return {x with text := k.text}
 
-private def argsOf (v : Layout) : Array Expr :=
-  v.leaves.toArray.map fun (t,_) => .var t
+private def argsOf (v : Layout) (saved : Option Token := none) : Array Expr :=
+  v.leaves.toArray.mapIdx fun i (t,ty) =>
+    match saved with
+    | some name => if ty.resource then .var t else Temporaries.saved (.var t) (Temporaries.member name i)
+    | none => .var t
+
+private def fieldPath (x key : Token) := {x with text := x.text ++ "." ++ key.text}
+
+private def argumentName (site : Token) : Expr → Gen Token
+  | .var x => pure x
+  | .field x k => pure (fieldPath x k)
+  | _ => throw (site.error "ARG: 复合实参请先绑定")
 
 -- 只特化一个已知回调。把其环境作为额外形参，交回原来的调用契约推导。
 private def specialize (callee : Func) (idx : Nat) (v : Layout) (atCall : Token) :
@@ -252,8 +263,6 @@ private def packTree? (m : Module) (env : Env) (pos x : Token) (storage : Option
   emit (.seal dst storage l.value.ty l.value.leaves)
   return some (.var dst)
 
-private def fieldPath (x key : Token) := {x with text := x.text ++ "." ++ key.text}
-
 -- 有捕获时，构造闭包在前端写成只提供环境的调用。无捕获时保留函数名，
 -- 即使是零参函数，调用表达式也必须和函数值区分开。
 private def directLambda? (m : Module) (ms : Modes) (e : Expr) : Option Token := do
@@ -265,6 +274,34 @@ private def directLambda? (m : Module) (ms : Modes) (e : Expr) : Option Token :=
   let f ← function? m k.text
   guard (f.captures == n && f.direct ms)
   return k
+
+-- 用未绑定的函数类型定位原参数组。特化后的捕获字段已经压平，
+-- 安排求值和实际展开必须使用同一组剩余形参。
+private def boundCount? (target : Func) (ty : Ty) : Option Nat := do
+  let mut rest := target.signature
+  let mut count := 0
+  for group in target.groups do
+    if rest == ty then return count
+    let .arrow _ tail := rest | none
+    count := count + group.length
+    rest := tail
+  guard (rest == ty)
+  return count
+
+private def target? (m : Module) (env : Env) (n : String) : Option (Func × Nat) := do
+  let some entry := env.lookup n | return (← function? m n,0)
+  let some l := entry | none
+  let .closure key ty _ := l.value | none
+  let f ← function? m key.text
+  return (f,← boundCount? f ty)
+
+-- 必须实际给齐参数。构造闭包时，只保存捕获环境，不运行函数体。
+private def compoundResult? (m : Module) (env : Env) (expr : Expr) : Option Ty := do
+  let .call k args := expr | none
+  let (f,n) ← target? m env k.text
+  guard (n + args.size == f.params.size && compound m f.result)
+  guard (!(n == 0 && f.captures > 0 && args.size == f.captures))
+  return f.result
 
 private partial def rewrite (m : Module) (ms : Modes) (env : Env) (e : Expr)
     (fill : Option String := none) (allowField := false) : Gen Expr := do
@@ -313,13 +350,8 @@ private partial def rewrite (m : Module) (ms : Modes) (env : Env) (e : Expr)
       t := {name with text := fnName.text}
       cooked := argsOf l.value
       let some target := function? m fnName.text | throw (t.error "CALL: 缺少闭包目标")
-      -- 用未绑定的函数类型定位原参数组。特化后的捕获字段已经压平。
-      let mut rest := target.signature
-      for group in target.groups do
-        if rest == l.value.ty then break
-        let .arrow _ tail := rest | throw (t.error "CALL: 闭包签名不匹配")
-        bound := bound + group.length
-        rest := tail
+      let some count := boundCount? target l.value.ty | throw (t.error "CALL: 闭包签名不匹配")
+      bound := count
       -- 只有标量叶子的 Move 结构也会被按值调用消耗。特化后仍须看源参数组。
       let moveValue := (target.params.extract 0 bound).any fun (p,ty) =>
         compound m ty && target.intents.lookup p.text == some .byValue
@@ -340,10 +372,8 @@ private partial def rewrite (m : Module) (ms : Modes) (env : Env) (e : Expr)
     for a in args, i in [:args.size] do
       if let some (formal,ty) := signature[i]? then
         if compound m ty then
-          let x ← match a with
-            | .var x => pure x
-            | .field x k => pure (fieldPath x k)
-            | _ => throw (name.error "ARG: 复合实参请先绑定")
+          let saved := Temporaries.saved? a
+          let x ← argumentName name ((saved.map Prod.fst).getD a)
           let some v ← select env x | throw (x.error s!"TYPE: 需要 {ty}")
           requireType x (some ty) v.ty
           let used := (modes.drop cooked.size).take v.leaves.length
@@ -352,7 +382,7 @@ private partial def rewrite (m : Module) (ms : Modes) (env : Env) (e : Expr)
             if x.text.contains "." then
               throw (x.error "PARTIAL: 取走整个子结构请先解构")
             if let some l := lookup env x then mark l x true
-          cooked := cooked ++ argsOf v
+          cooked := cooked ++ argsOf v (saved.map Prod.snd)
           continue
       if let .var x := a then
         if let some l := lookup env x then
@@ -520,6 +550,8 @@ private def make? (m : Module) (ms : Modes) (env : Env) (t : Token) (expr : Expr
       if !clone && (l.value matches .closure ..) then return some l.value
       return some (← transfer l.value x t.text clone)
   | _ => pure ()
+  if let some ty := compoundResult? m env expr then
+    return some (← receive m ms env t expr ty).1
   let some (ctor,args) := construction expr | return none
   if (env.lookup ctor.text).isSome then return none
   if (record? m ctor.text).any (!·.copyable) then
@@ -527,16 +559,15 @@ private def make? (m : Module) (ms : Modes) (env : Env) (t : Token) (expr : Expr
   if let some e := alt? m ctor.text then
     return some (← build m ms env t t.text (.named e.name.text) (some expr))
   let some f := function? m ctor.text | return none
-  if (expr matches .var ..) && ctor.text.startsWith "#lambda" && f.direct ms then
+  if (expr matches .var ..) && ctor.text.startsWith "#lambda" && (f.direct ms || compound m f.result) then
     return some (.closure ctor f.signature #[])
   let closing := f.captures > 0 && args.size == f.captures
-  if !closing && compound m f.result && args.size == f.params.size then
-    return some (← receive m ms env t expr f.result).1
   if args.isEmpty || (!closing && args.size ≥ f.params.size) then return none
   for (p,_) in f.params.extract 0 args.size do
     if f.intents.lookup p.text == some .readOnly then
       throw (ctor.error "CAPTURE_REF: 闭包不能保存 ref，请给齐实参或传入拥有的共享句柄")
-  if !f.resource && !f.params.any (compound m ·.2) && !f.intents.any (·.2 != .byValue) then return none
+  if !f.resource && !compound m f.result && !f.params.any (compound m ·.2) &&
+      !f.intents.any (·.2 != .byValue) then return none
   let mut ty := f.signature
   let mut i := 0
   while i < args.size do
@@ -581,11 +612,14 @@ private def track (m : Module) (v : Layout) : Gen Unit := do
   modify fun s => {s with releases := plans m v ++ s.releases}
 
 -- 把临时值交给独立的清理作用域，先前的实参移交留在外层。
-private def discardValue (m : Module) (t : Token) (v : Layout) : Gen Unit := do
-  track m v
+private def retire (t : Token) (v : Layout) : Gen Unit := do
   unless v.owners.isEmpty do
     emit (.ports v.owners false)
     emit (.scope t #[.ports v.owners true])
+
+private def discardValue (m : Module) (t : Token) (v : Layout) : Gen Unit := do
+  track m v
+  retire t v
 
 private def install (m : Module) (env : Env) (x : Token) (v : Layout) : Gen Env := do
   if let .leaf t ty := v then
@@ -708,13 +742,9 @@ private def finish (m : Module) (ms : Modes) (env : Env) (t : Token) (e : Expr) 
   if !compound m ty then
     emit (.ret t (← rewriteRhs m ms env e))
     return
-  let v ← if let .call k _ := e then do
-      if let some f := function? m k.text then
-        if (env.lookup k.text).isNone && compound m f.result then
-          requireType t (some ty) f.result
-          pure (← receive m ms env t e ty).1
-        else build m ms env t "return" ty (some e)
-      else build m ms env t "return" ty (some e)
+  let v ← if let some actual := compoundResult? m env e then do
+      requireType t (some ty) actual
+      pure (← receive m ms env t e ty).1
     else build m ms env t "return" ty (some e)
   emit (.gather t v.leaves)
 
@@ -749,25 +779,36 @@ private def bindMatch (m : Module) (ms : Modes) (env : Env) (pat : MatchBinding)
   let value ← if (plans m ok).isEmpty then pure ok else transfer ok x x.text
   install m env x value
 
--- 只沿语句最左边的调用链展开。复合接收者需要名字才能移交各字段，
--- 最先求值的实参可在这里绑定一次。不要把循环条件或其余参数提到语句前面。
-private partial def bindReceiver (m : Module) (ms : Modes) (env : Env) (e : Expr) :
-    Gen (Env × Expr) := do
-  let .call k args := e | return (env,e)
-  let some base := args[0]? | return (env,e)
-  let .call site _ := base | return (env,e)
-  if (env.lookup k.text).isSome then return (env,e)
-  let some target := function? m k.text | return (env,e)
-  let some (formal,ty) := target.params[0]? | return (env,e)
-  if !compound m ty || target.intents.lookup formal.text == some .writeback then
-    return (env,e)
-  let (env,base) ← bindReceiver m ms env base
-  let raw ← fresh site "receiver"
-  let x := {raw with text := raw.text.replace "." "_"}
-  let some v ← make? m ms env x base | return (env,.call k (args.set! 0 base))
-  requireType x (some ty) v.ty
-  let env ← install m env x v
-  return (env,.call k (args.set! 0 (.var x)))
+private def plan (m : Module) (env : Env) (e : Expr) (nested := true) : Gen Temporaries.Plan :=
+  Temporaries.plan ⟨target? m env,record? m,compound m,fun n => (env.lookup n).isSome⟩
+    (fun site => do
+      let raw ← fresh site "arg"
+      return {raw with text := raw.text.replace "." "_"}) e nested
+
+private def releaseArgs (env : Env) (names : List Token) : Gen Unit := do
+  for x in names do
+    let some l := lookup env x | throw (x.error "ARG: 临时接收者缺少布局")
+    retire x l.value
+
+private def materialize (m : Module) (ms : Modes) (start : Env) (p : Temporaries.Plan) : Gen Env := do
+  let mut env := start
+  for s in p.steps do
+    if s.ty.any (compound m) then
+      if s.rhs matches .var .. | .field .. then
+        -- 先读普通列。资源列与可用性标记仍在最终调用处检查、移交。
+        let x ← argumentName s.name s.rhs
+        let some v ← select env x | throw (x.error "TYPE: 需要复合实参")
+        requireType x s.ty v.ty
+        for (k,ty) in v.leaves, i in [:v.leaves.length] do
+          unless ty.resource do emit (.bind (Temporaries.member s.name i) (some ty) (.var k))
+      else
+        let some v ← make? m ms env s.name s.rhs | throw (s.name.error "ARG: 需要复合实参")
+        requireType s.name s.ty v.ty
+        env ← install m env s.name v
+    else
+      emit (.bind s.name s.ty (← rewriteRhs m ms env s.rhs))
+    releaseArgs env s.release
+  return env
 
 -- 独立调用中，立即调用的闭包或首个回调先于其余实参求值。用一条语句的作用域
 -- 保存需要写回或移交的环境，让下一条语句能用归还的值。后续实参不能提前求值。
@@ -784,16 +825,21 @@ private def scopeCallback (m : Module) (ms : Modes) (s : Stmt) : Gen Stmt := do
 private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array Stmt) : Gen Unit := do
   let mut env := start
   for stmt in body do
-    let prepare := fun (e : Expr) (wrap : Expr → Stmt) => do
-      let (env,e) ← bindReceiver m ms env e
-      pure (env,wrap e)
+    let prepare := fun (e : Expr) (wrap : Expr → Stmt) (nested : Bool) => do
+      let p ← plan m env e nested
+      let inner ← materialize m ms env p
+      pure (inner,wrap p.value,p.release)
     let stmt ← scopeCallback m ms stmt
-    let (inner,s) ← match stmt with
-      | .bind x ann e => prepare e (.bind x ann)
-      | .bindMatch p x ann e => prepare e (.bindMatch p x ann)
-      | .ret p e => prepare e (.ret p)
-      | .discard p e => prepare e (.discard p)
-      | _ => pure (env,stmt)
+    let (inner,s,release) ← match stmt with
+      | .bind x ann e => prepare e (.bind x ann) false
+      | .bindMatch p x ann e => prepare e (.bindMatch p x ann) false
+      | .ret p e => prepare e (.ret p) false
+      | .discard p e => prepare e (.discard p) false
+      | .assign x e => prepare e (.assign x) false
+      | .write x e => prepare e (.write x) true
+      | .branch p e a b => prepare e (fun test => .branch p test a b) true
+      | .attempt p e x a b => prepare e (fun init => .attempt p init x a b) true
+      | _ => pure (env,stmt,[])
     env := inner
     match s with
     | .bind x ann e =>
@@ -830,13 +876,10 @@ private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array 
     | .assign x e => replace m ms env x e
     | .write x e => emit (.write (← place env x) (← rewrite m ms env e))
     | .discard t e =>
-      if let .call k _ := e then
-        if let some f := function? m k.text then
-          if compound m f.result && (env.lookup k.text).isNone then
-            let (v,_) ← receive m ms env t e f.result
-            discardValue m t v
-            continue
-      emit (.discard t (← rewrite m ms env e))
+      if let some ty := compoundResult? m env e then
+        let (v,_) ← receive m ms env t e ty
+        discardValue m t v
+      else emit (.discard t (← rewrite m ms env e))
     | .ret t e => finish m ms env t e
     | .cases p src arms => dispatch m ms env p src arms (block m ms)
     | .attempt t init x a b =>
@@ -866,10 +909,22 @@ private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array 
     | .branch p test a b =>
       emit (.branch p (← rewrite m ms env test)
         (← isolate (block m ms env a)) (← isolate (block m ms env b)))
-    | .loop p test xs => emit (.loop p (← rewrite m ms env test) (← isolate (block m ms env xs)))
+    | .loop p test xs =>
+      let test ← plan m env test
+      if test.steps.isEmpty then
+        emit (.loop p (← rewrite m ms env test.value) (← isolate (block m ms env xs)))
+      else
+        -- 条件产生的语句位于循环顶部。continue 重新执行条件，break 不执行下一次。
+        let body ← isolate do
+          let inner ← materialize m ms env test
+          let cond ← rewrite m ms inner test.value
+          emit (.branch p cond #[] #[.jump {p with text := "break"}])
+          block m ms env xs
+        emit (.loop p (.bool p true) body)
     | .scope p xs => emit (.scope p (← isolate (block m ms env xs)))
     | .jump .. => emit s
     | _ => throw "内部错误：重复展开"
+    unless s matches .ret .. do releaseArgs env release
 
 private def lower (m : Module) (ms : Modes) (env : Env) (f : Func) : Gen Func := do
   modify fun s => {s with

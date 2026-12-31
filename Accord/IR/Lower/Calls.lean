@@ -1,4 +1,5 @@
 import Accord.IR.Lower.Context
+import Accord.Frontend.Temporaries
 
 /-! 直接调用的实参准备、权限冲突检查、所有权移交及结果接收。 -/
 namespace Accord.Lower
@@ -24,8 +25,12 @@ def arguments (c : Context) (t : Token) (f : Func)
   let mut readers := []
   for arg in args, (formal,ty) in f.params, mode in modes do
     if mode == .value then
+      -- 保存早先算出的值不改变 ref 借用的位置，也不构造可写或可移交的别名。
+      let (origin,value) := match Temporaries.saved? arg with
+        | some (origin,tmp) => (origin,Expr.var tmp)
+        | none => (arg,arg)
       if f.intents.lookup formal.text == some .readOnly then
-        let source := match arg with
+        let source := match origin with
           | .var x | .field x _ => some x
           | _ => none
         if let some x := source then
@@ -33,7 +38,7 @@ def arguments (c : Context) (t : Token) (f : Func)
           if actuals.any (fun (p,id) => id == b.id && p.exclusive) then
             throw (x.error "ALIAS: ref 与独占实参重叠")
           readers := b.id :: readers
-      let (got,part) ← lower arg ty
+      let (got,part) ← lower value ty
       requireTy t ty got
       if f.ffi.any (!·.callback) && (ty matches .arrow ..) then
         let [.function name 0] := part

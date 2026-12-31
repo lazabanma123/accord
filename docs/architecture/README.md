@@ -58,7 +58,7 @@
 | 要查的问题 | 对应实现 |
 | --- | --- |
 | 名字指向哪个绑定，复合值怎样布局 | [绑定和资源状态](../../Accord/IR/Lower/Context.lean)、[数据布局](../../Accord/IR/Lower/Layout.lean) |
-| 实参怎样求值，谁取得所有权 | [表达式](../../Accord/IR/Lower/Expr.lean)、[调用](../../Accord/IR/Lower/Calls.lean) |
+| 实参怎样求值，谁取得所有权 | [临时实参的求值次序](../../Accord/Frontend/Temporaries.lean)、[表达式](../../Accord/IR/Lower/Expr.lean)、[调用](../../Accord/IR/Lower/Calls.lean) |
 | 绑定、替换、返回和容器读写生成哪些操作 | [值的移交](../../Accord/IR/Lower/Values.lean)、[装拆箱和元素操作](../../Accord/IR/Lower/Storage.lean) |
 | 何时建堆、汇合分支、退出作用域 | [块和控制流](../../Accord/IR/Lower/Block.lean)、[清理和归还](../../Accord/IR/Lower/Cleanup.lean) |
 | 如何组装普通函数、外部函数和回调 | [过程生成与访问检查](../../Accord/IR/Lower/Procedure.lean) |

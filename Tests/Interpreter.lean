@@ -3660,6 +3660,77 @@ private def masked := "interface Scale { fn twice: Self -> Self; }
 
 end ParenthesizedCalls
 
+namespace TemporaryArguments
+
+private def sample := include_str "fixtures/call-temporaries.ac"
+#guard Aggregates.runs sample 1 42 3
+#guard (runSource sample true (heapLimit := some 1)).toOption.any fun r =>
+  (r.events.filter (· == "Call #impl[Release,Packet].release")).size == 3
+
+-- 左操作数先失败，右侧临时对象不能先触发 OOM。
+private def fault := "struct Item { p: Owned(i32) }
+  fn make = () -> Item { let p = heap.new(2); Item(p) }
+  impl Item { fn code = a: ref Item -> i32 { a.p.read() } } "
+#guard ["1 / 0 + make().code()", "add(div(1, 0), make().code())"].all fun expr =>
+  match runSource (fault ++ mainFn expr) true (heapLimit := some 0) with
+  | .error e => e.contains "DIV_ZERO"
+  | _ => false
+
+-- 两个借读跨越同一次调用时不能提早释放前者。只有换成两个堆名额才能成功。
+private def simultaneous := "struct Item { p: Owned(i32) }
+  fn make = n: i32 -> Item { let p = heap.new(n); Item(p) }
+  fn sum = (a: ref Item, b: ref Item) -> i32 { a.p.read() + b.p.read() } " ++
+  mainFn "sum(make(20), make(22))"
+#guard Aggregates.runs simultaneous 2 42 2
+#guard match runSource simultaneous true (heapLimit := some 1) with
+  | .error e => e.contains "OOM"
+  | _ => false
+
+private def start := "struct Step { n: i32 }
+  fn tick = x: mut i32 -> i32 { x = x + 1; x }
+  fn next = x: mut i32 -> Step { Step(tick(x)) }
+  impl Step {
+    fn code = s: ref Step -> i32 { s.n }
+    fn byte = s: ref Step -> u8 { 39 }
+    fn bump = s: mut Step -> () { s.n = s.n + 1; }
+    fn twice = s: Step -> Step { s.n = s.n * 2; s }
+  }
+  fn pair = (x: ref Step, y: i32) -> i32 { 10 * x.n + y }
+  fn set = (x: mut i32, y: i32) -> () { x = y; }
+  fn both = (x: ref i32, y: mut i32, z: i32) -> () { y = x + z; }
+  fn read = (x: i32, y: ref Step) -> i32 { 10 * x + y.n }
+  fn from_byte = a: u8 -> i32 { if a == 42 { return 42; } 0 } "
+private def atMain (body : String) := start ++ mainFn ("let n = 0; " ++ body)
+
+-- 左部有副作用、只是一个名字或是匿名的接收者，都不能被后面的实参抢先。
+#guard result (atMain "tick(n) * 10 + next(n).code()") == some 12
+#guard result (atMain "read(tick(n), next(n).twice())") == some 14
+#guard result (atMain "let s = Step(1); pair(s, next(s.n).code())") == some 12
+#guard result (atMain "set(n, next(n).code() + 41); n") == some 42
+#guard result (atMain "let f = fn (x: mut i32, y: i32) -> () { x = y; };
+  f(n, next(n).code() + 41); n") == some 42
+#guard result ("fn add_to = d: i32 -> x: mut i32 -> y: i32 -> () { x = d + y; } " ++
+  atMain "let f = add_to(41); f(n, next(n).code()); n") == some 42
+#guard result (atMain "let old = replace(n, next(n).code()); 10 * old + n") == some 11
+#guard result (atMain "let c = as_overflow(u8, next(n).code()); if c.value == 1 { return 42; } 0") == some 42
+#guard result (atMain "from_byte(1 + 2 + next(n).byte())") == some 42
+#guard result (atMain "from_byte(add(add(1, 2), next(n).byte()))") == some 42
+#guard result (atMain "let f = fn () -> Step { Step(42) }; let s = f(); s.code()") == some 42
+#guard result (atMain "let f = fn () -> Step { Step(42) }; f().code()") == some 42
+#guard result (atMain "if false { n = next(n).code(); } while false { n = next(n).code(); } n") == some 0
+#guard result (atMain "while next(n).code() < 1 { return -1; } n") == some 1
+#guard result (atMain "while next(n).code() < 7 { if n == 2 { break; } } n") == some 2
+-- 保存的值不能用作可写位置。借用冲突仍然看原位置。
+#guard rejects (atMain "next(n).bump(); n") "ARG:"
+#guard rejects (atMain "set(next(n).code(), 7); n") "ARG:"
+#guard rejects (atMain "let i = 1; both(i, i, next(n).code()); i") "ALIAS:"
+#guard rejects (atMain "let i = Step(1); both(i.n, i.n, next(n).code()); i.n") "ALIAS:"
+#guard rejects (atMain "let f = fn (x: ref i32, y: mut i32, z: i32) -> () { y=x+z; };
+  let i = 0; f(i, i, next(n).code()); i") "ALIAS:"
+#guard rejects (atMain "let s = Step(1); let t = s; pair(s, next(n).code())") "MOVED:"
+
+end TemporaryArguments
+
 namespace UnitReturns
 
 private def empty := "let f = fn x: i32 -> y: i32 -> () {}; "
