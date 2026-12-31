@@ -2804,6 +2804,9 @@ open Aggregates
 #guard result ("fn element_prepare = (x: i32, y: i32) -> i32 {x + y} " ++
   mainFn "element_prepare(20, 22)") == some 42
 #guard rejects (mainFn "element_stride(i32)") "UNBOUND"
+#guard rejects ("import std.collections.vec; " ++ mainFn "Buffer.stride(i32)") "METHOD"
+#guard rejects ("import std.memory.alloc; " ++ mainFn "match heap.try_allocate(4, 4) {
+  Ok(b) => { b.append(i32, 5); return 42; } Err(_) => { return 0; } }") "METHOD"
 
 private def namedError := "import std.memory.owned; " ++ mainFn "match heap.try_new(42) {
   Ok(item) => { return item.read(); }

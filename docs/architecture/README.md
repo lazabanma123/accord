@@ -83,7 +83,9 @@
 
 [交换](../../Accord/Frontend/Surface.lean)将源码中的 `replace` 与复合值展开时的内部交换交给同一个识别函数 `Expr.exchange?`。类型推导取目标的原类型，参数检查记录写回和移交，降级器的 `replaceValue` 负责交换。在生成的内部调用中使用独立名称，避免用户函数遮蔽。
 
-[Vec](../../stdlib/collections/vec.ac) 的私有操作显式传入元素类型。[特化器](../../Accord/Frontend/Stage.lean)按类型统一选择内联存放或装箱。计算步长时会校验装箱载荷，即使向量为空也要检查。准备元素时，直接存放只需绑定，装箱才产生可失败的申请。类型实参在特化时消去。
+[Vec](../../stdlib/collections/vec.ac) 用 `pub opaque struct` 公开类型并隐藏字段。标准库和普通模块都从声明读取字段可见性。[特化器](../../Accord/Frontend/Stage.lean)仅在 `std.collections.vec` 内识别 `Buffer.stride(T)`、`Buffer.try_prepare(T, value)` 和 `v.buffer.append(T, item)` 等类型化存储操作。拿到普通 `Buffer` 不会获得这些操作的权限。
+
+特化时按元素类型统一选择内联存放或装箱。计算步长时会校验装箱载荷，即使向量为空也要检查。准备元素时，直接存放只需绑定，装箱才产生可失败的申请。类型实参在特化时消去。
 
 [生成器](../../Accord/Frontend/Generators.lean)里的 `for` 只遍历编译期反射视图。`lowerViewLoops` 跳过 `quote`，把视图表达式绑定一次，按接收者类型调用 `view_at`，在执行循环体前推进下标。方法和循环照常计入 L2 预算。运行期的[游标遍历](../../Tests/fixtures/iter-control.ac)使用 `while` 和 `match`，由[作用域清理](../../Accord/IR/Lower/Cleanup.lean)根据每个出口安排清理。
 

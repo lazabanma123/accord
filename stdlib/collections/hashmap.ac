@@ -3,9 +3,9 @@ import std.core.hash;
 import std.collections.vec;
 
 // row 从 1 开始。0 从未使用，非零且不存活表示可复用的墓碑。
-struct HashBucket { row: usize, live: Bool }
+opaque struct HashBucket { row: usize, live: Bool }
 impl Copy for HashBucket {}
-struct HashMap(K, V) { buckets: Vec(HashBucket), keys: Vec(K), values: Vec(V), len: usize }
+pub opaque struct HashMap(K, V) { buckets: Vec(HashBucket), keys: Vec(K), values: Vec(V), len: usize }
 
 pub fn HashMap.try_new = (K: Type, V: Type, capacity: usize) -> Result(HashMap(K, V), AllocError)
     restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
@@ -21,7 +21,7 @@ pub fn HashMap.try_new = (K: Type, V: Type, capacity: usize) -> Result(HashMap(K
     Ok(map)
 }
 
-struct HashProbe { index: usize, row: usize, found: Bool }
+opaque struct HashProbe { index: usize, row: usize, found: Bool }
 impl Copy for HashProbe {}
 
 // 第一个墓碑只作插入候选。要继续寻找同键，否则覆写可能制造第二份记录。

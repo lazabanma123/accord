@@ -3,16 +3,16 @@ import std.memory.alloc;
 import std.core.option;
 
 // 元素仅占用 [0,len)。原始块和长度一起移交，外部不能单独改写字段。
-struct Vec(T) { buffer: Buffer, len: usize }
+pub opaque struct Vec(T) { buffer: Buffer, len: usize }
 
 pub fn Vec.try_new = (Item: Type, capacity: usize) -> Result(Vec(Item), AllocError) {
-    let stride: usize = element_stride(Item);
-    let limit: usize = element_limit(Item);
+    let stride: usize = Buffer.stride(Item);
+    let limit: usize = Buffer.max_capacity(Item);
     if capacity == 0 { return Err(InvalidLayout); }
     if capacity > limit { return Err(InvalidLayout); }
     let bytes = capacity * stride;
     let allocator = HeapAlloc();
-    let alignment: usize = element_alignment(Item);
+    let alignment: usize = Buffer.alignment(Item);
     let layout = Layout(bytes, alignment);
     let r = Allocator.allocate(allocator, layout);
     match r {
@@ -29,18 +29,18 @@ impl Vec(T) {
     pub fn len = v: ref Vec(T) -> usize { v.len }
 
     pub fn capacity = v: ref Vec(T) -> usize {
-        let stride: usize = element_stride(T);
-        buffer_size(v.buffer) / stride
+        let stride: usize = Buffer.stride(T);
+        v.buffer.byte_len() / stride
     }
 
-    // element_prepare 只为复合 Move 值封箱。先准备元素，扩容失败时也由作用域清理。
+    // Buffer.try_prepare 只为复合 Move 值封箱。先准备元素，扩容失败时也由作用域清理。
     // 成功返回追加后的长度。新元素从 0 开始计数的下标为该长度减 1。
     pub fn try_push = (v: mut Vec(T), value: T) -> Result(usize, AllocError) {
-        match element_prepare(T, value) {
+        match Buffer.try_prepare(T, value) {
             Ok(item) => {
-                let stride: usize = element_stride(T);
-                let limit: usize = element_limit(T);
-                let size = buffer_size(v.buffer);
+                let stride: usize = Buffer.stride(T);
+                let limit: usize = Buffer.max_capacity(T);
+                let size = v.buffer.byte_len();
                 let cap = size / stride;
                 if v.len == cap {
                     if cap == limit { return Err(OutOfMemory); }
@@ -48,18 +48,18 @@ impl Vec(T) {
                     if cap <= limit / 2 { larger = cap * 2; }
                     let allocator = HeapAlloc();
                     let bytes = larger * stride;
-                    let alignment: usize = element_alignment(T);
+                    let alignment: usize = Buffer.alignment(T);
                     let layout = Layout(bytes, alignment);
                     let r = Allocator.allocate(allocator, layout);
                     match r {
                         Ok(next) => {
-                            element_relocate(T, v.buffer, next);
+                            v.buffer.relocate(T, next);
                             v.buffer = next;
                         }
                         Err(e) => { return Err(e); }
                     }
                 }
-                element_append(T, v.buffer, item);
+                v.buffer.append(T, item);
                 v.len = v.len + 1;
                 return Ok(v.len);
             }
@@ -69,7 +69,7 @@ impl Vec(T) {
 
     pub fn pop = v: mut Vec(T) -> Option(T) {
         if v.len == 0 { return None; }
-        let item: T = element_take(T, v.buffer);
+        let item: T = v.buffer.take(T);
         v.len = v.len - 1;
         Some(item)
     }
@@ -77,12 +77,12 @@ impl Vec(T) {
     // 新值准备成功后才交换槽位。移出末项腾出的空间刚好足够放回一项。
     pub fn try_replace = (v: mut Vec(T), index: usize, value: T) -> Result(T, AllocError) {
         if index >= v.len { return Err(InvalidLayout); }
-        match element_prepare(T, value) {
+        match Buffer.try_prepare(T, value) {
             Ok(item) => {
-                element_swap_last(T, v.buffer, index);
-                let old: T = element_take(T, v.buffer);
-                element_append(T, v.buffer, item);
-                element_swap_last(T, v.buffer, index);
+                v.buffer.swap_last(T, index);
+                let old: T = v.buffer.take(T);
+                v.buffer.append(T, item);
+                v.buffer.swap_last(T, index);
                 return Ok(old);
             }
             Err(_) => { return Err(OutOfMemory); }
@@ -96,23 +96,23 @@ impl Vec(T) {
 
     pub fn get = (v: ref Vec(T), index: usize) -> Option(T) restrict!(Copy, T) {
         if index >= v.len { return None; }
-        let item: T = element_get(T, v.buffer, index);
+        let item: T = v.buffer.get(T, index);
         Some(item)
     }
 
     // 只覆写已构造的 Copy 元素。失败时长度、内容和容量都保持不变。
     pub fn set = (v: mut Vec(T), index: usize, value: T) -> Bool restrict!(Copy, T) {
         if index >= v.len { return false; }
-        element_set(T, v.buffer, index, value);
+        v.buffer.set(T, index, value);
         true
     }
 
     // 回调只收到当前元素的副本，返回值覆盖同一位置。越界不调用回调。
     pub fn update = (v: mut Vec(T), index: usize, f: (T -> T)) -> Bool restrict!(Copy, T) {
         if index >= v.len { return false; }
-        let item: T = element_get(T, v.buffer, index);
+        let item: T = v.buffer.get(T, index);
         let updated = f(item);
-        element_set(T, v.buffer, index, updated);
+        v.buffer.set(T, index, updated);
         true
     }
 }

@@ -2,7 +2,7 @@ import std.text.str;
 import std.text.utf8;
 
 // 只允许从有效 UTF-8 构造。长度、下标和区间均按字节计。
-struct String { bytes: Vec(u8) }
+pub opaque struct String { bytes: Vec(u8) }
 
 fn string_ascii_lower = b: u8 -> u8 {
     if b < 65 { return b; }

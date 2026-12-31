@@ -137,14 +137,13 @@ private def elementSlot (m : Module) (job : Job) (t : Token) (arg : Expr) : Gen 
   return ⟨ty,boxed,layout⟩
 
 -- 只有标准库自己的模板能提出这些请求。类型实参在这里消去，不进入运行期。
-private def elementCall (m : Module) (job : Job) (t : Token) (args : Array Expr) :
+private def bufferCall (m : Module) (job : Job) (t : Token) (arg : Expr) (args : Array Expr) :
     Gen (Expr × Ty) := do
-  let some arg := args[0]? | throw (t.error "ARITY: 缺少元素类型")
   let slot ← elementSlot m job t arg
   let l := slot.layout
-  let op := {t with text := "#" ++ t.text}
-  match t.text, args.extract 1 args.size with
-  | "element_stride", #[] =>
+  let op := {t with text := "#element_" ++ t.text, postfixCall := false}
+  match t.text, args with
+  | "stride", #[] =>
     -- 步长可能只是一个指针的宽度。待数据类型具化后再核对其指向的实际载荷，
     -- 即使没有插入任何元素也不能略去。Expand 消去此检查，不生成运行期代码。
     if slot.boxed then
@@ -152,21 +151,21 @@ private def elementCall (m : Module) (job : Job) (t : Token) (args : Array Expr)
       let check := Stmt.bind {site with text := "#element_layout"} (some slot.ty) .unit
       modify fun s => {s with queries := s.queries.push check}
     return (.num t l.size,.integer .usize)
-  | "element_alignment", #[] => return (.num t l.alignment,.integer .usize)
-  | "element_limit", #[] => return (.num t ((m.target.range .usize).hi / l.size),.integer .usize)
-  | "element_swap_last", #[b,i] => return (.call op #[b,i,.num t l.size,.num t l.alignment],.unit)
-  | "element_get", #[b,i] => return (.call op #[b,i],slot.ty)
-  | "element_take", #[b] => return (.call op #[b],slot.ty)
-  | "element_append", #[b,x] | "element_relocate", #[b,x] => return (.call op #[b,x],.unit)
-  | "element_set", #[b,i,x] => return (.call op #[b,i,x],.unit)
+  | "alignment", #[] => return (.num t l.alignment,.integer .usize)
+  | "max_capacity", #[] => return (.num t ((m.target.range .usize).hi / l.size),.integer .usize)
+  | "swap_last", #[b,i] => return (.call op #[b,i,.num t l.size,.num t l.alignment],.unit)
+  | "get", #[b,i] => return (.call op #[b,i],slot.ty)
+  | "take", #[b] => return (.call op #[b],slot.ty)
+  | "append", #[b,x] | "relocate", #[b,x] => return (.call op #[b,x],.unit)
+  | "set", #[b,i,x] => return (.call op #[b,i,x],.unit)
   | _, _ => throw (t.error s!"TYPE: 无效的内部元素操作 {t.text}")
 
 -- 这里仅处理 matchOnce 生成的一次求值。直接存储时消去失败臂，
 -- 封箱时沿用普通分配的成功移交与失败清理。
 private def prepareElement (m : Module) (job : Job) (body : Array Stmt) : Gen (Array Stmt) := do
   unless job.f.library == some "collections.vec" do return body
-  let #[.bind dst none (.call t #[arg,value]),.cases p src arms] := body | return body
-  unless dst.text == src.text && t.text == "element_prepare" do return body
+  let #[.bind dst none (.call t #[.var base,arg,value]),.cases p src arms] := body | return body
+  unless dst.text == src.text && t.postfixCall && base.text == "Buffer" && t.text == "try_prepare" do return body
   let #[(ok,some x,yes),(err,some unused,no)] := arms | throw (p.error "MATCH: 无效的元素准备分支")
   unless ok.text == "Ok" && err.text == "Err" && unused.text == "_" do
     throw (p.error "MATCH: 准备元素需要 Ok 与 Err(_) 分支")
@@ -257,8 +256,20 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
           return ← rewrite ctx job env call expected
       else if rest.isEmpty && x != "heap" && !ctx.m.interfaces.any (·.name.text == x) then
         checkAssociatedSpelling ctx t
-    if job.f.library == some "collections.vec" && t.text.startsWith "element_" then
-      return ← elementCall ctx.m job t args
+    if job.f.library == some "collections.vec" && t.postfixCall then
+      if let #[.var base,param] := args then
+        if base.text == "Buffer" then return ← bufferCall ctx.m job t param #[]
+      if let some receiver := args[0]? then
+        let path := match receiver with
+          | .var x => some x
+          | .field x k => some {x with text := x.text ++ "." ++ k.text}
+          | _ => none
+        if let some target := path then
+          if let some (b,.storage) ← accessTarget ctx.m env target then
+            if t.text == "byte_len" && args.size == 1 then
+              return (.call {t with text := "buffer_size", postfixCall := false} #[b],.integer .usize)
+            let some param := args[1]? | throw (t.error "TYPE: 缺少元素类型")
+            return ← bufferCall ctx.m job t param (#[b] ++ args.extract 2 args.size)
     if !t.postfixCall && t.text == "array_len" then
       if let #[.var x] := args then
         if let some n := (env.lookup x.text).bind (·.length) then return (.num t n,defaultTy)

@@ -4,7 +4,6 @@ namespace Accord.Stdlib
 structure Library where
   source : String
   primitives : List String := []
-  privateFields : List String := []
 
 -- 编译期只收录库内给出的声明生成器，不注册同名指令。
 def templates? : String → Option String
@@ -20,7 +19,7 @@ def library? : String → Option Library
   | "text.fmt" => some {source := include_str "../../stdlib/text/fmt.ac"}
   | "text.utf8" => some {source := include_str "../../stdlib/text/utf8.ac"}
   | "text.str" => some {source := include_str "../../stdlib/text/str.ac", primitives := ["str.len","str_byte_at"]}
-  | "text.string" => some {source := include_str "../../stdlib/text/string.ac", privateFields := ["String"]}
+  | "text.string" => some {source := include_str "../../stdlib/text/string.ac"}
   | "numeric.num" => some {source := include_str "../../stdlib/numeric/num.ac"}
   | "numeric.math" => some {source := include_str "../../stdlib/numeric/math.ac"}
   | "numeric.float" => some {source := include_str "../../stdlib/numeric/float.ac"}
@@ -29,11 +28,10 @@ def library? : String → Option Library
   | "platform.dir" => some {source := include_str "../../stdlib/platform/dir.ac"}
   | "core.hash" => some {source := include_str "../../stdlib/core/hash.ac"}
   | "collections.hashmap" => some {
-      source := include_str "../../stdlib/collections/hashmap.ac",
-      privateFields := ["HashMap","HashBucket","HashProbe"]}
-  | "collections.set" => some {source := include_str "../../stdlib/collections/set.ac", privateFields := ["Set"]}
-  | "collections.iter" => some {source := include_str "../../stdlib/collections/iter.ac", privateFields := ["Iterator"]}
-  | "collections.vec" => some {source := include_str "../../stdlib/collections/vec.ac", privateFields := ["Vec"]}
+      source := include_str "../../stdlib/collections/hashmap.ac"}
+  | "collections.set" => some {source := include_str "../../stdlib/collections/set.ac"}
+  | "collections.iter" => some {source := include_str "../../stdlib/collections/iter.ac"}
+  | "collections.vec" => some {source := include_str "../../stdlib/collections/vec.ac"}
   | "memory.arena" => some {source := include_str "../../stdlib/memory/arena.ac"}
   | "memory.alloc" => some {source := include_str "../../stdlib/memory/alloc.ac", primitives := ["valid_layout","buffer_size","buffer_align","buffer_byte"]}
   | "memory.owned" => some {source := include_str "../../stdlib/memory/owned.ac", primitives := ["value_size","value_align","init_buffer"]}

@@ -2,7 +2,7 @@ import std.lang.contract;
 import std.collections.vec;
 
 // 游标只保存下一个下标和不含在内的上界。复制游标即可独立遍历。
-struct Iterator { position: usize, limit: usize }
+pub opaque struct Iterator { position: usize, limit: usize }
 impl Copy for Iterator {}
 
 struct IterItem(T) { index: usize, value: T }
