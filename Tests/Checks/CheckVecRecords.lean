@@ -86,6 +86,8 @@ def main (args : List String) : IO Unit := do
   compare tool (src.replace "vec.replace(docs, 0, d)" "vec.replace(docs, 2, d)") [(some 9,122,10)]
   compare tool variant [(none,42,5)]
   compare tool direct [(some 3,42,3)]
+  let updated ← IO.FS.readFile "Tests/fixtures/vec-update.ac"
+  compare tool updated [(some 1,42,1),(some 0,-999,0)]
   let scalar := ((direct.replace "Owned(i32)" "i32").replace "heap.new" "").replace ".read()" ""
   compare tool scalar [(some 1,42,1)]
   let owned ← IO.FS.readFile "examples/vec-owned.ac"
@@ -104,4 +106,4 @@ fn main = () -> i32 { let v = Vec.try_new(Wrapped, 1); 0 }" "RELEASE"
   reject ((escape.replace "fn bad = v: mut Vec(Owned(i32))"
     "struct Item { data: Owned(i32) } fn bad = v: mut Vec(Item)").replace
       "let result = vec.try_push(v, x);" "let y = Item(x); let result = vec.try_push(v, y);") "ARENA_ESCAPE"
-  IO.println "Vec records OK: 12 interpreter/C11 comparisons and 6 rejections"
+  IO.println "Vec records OK: 14 interpreter/C11 comparisons and 6 rejections"

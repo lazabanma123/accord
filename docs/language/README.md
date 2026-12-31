@@ -505,14 +505,17 @@ fn main = () -> i32 {
 | 调用 | 结果 |
 | --- | --- |
 | `Vec.try_new(i32, 1)` | 申请一个元素的容量，返回 `Result(Vec(i32), AllocError)`。容量为零或总字节数超过 `usize` 时返回 `InvalidLayout`。 |
-| `vec.try_push(v, x)` | 成功时写回向量并返回新长度 `Ok(len)`。扩容失败返回 `Err(OutOfMemory)`，原有元素和容量不变。 |
+| `vec.try_push(v, x)` | 成功返回追加后的长度 `Ok(len)`，新元素的下标为 `len - 1`。扩容失败返回 `Err(OutOfMemory)`，原有元素和容量不变。 |
 | `vec.len(v)`、`vec.capacity(v)` | 读取已构造元素数和可容纳的元素数，单位都是元素。 |
 | `vec.get(v, i)` | 返回 `Some(x)` 或 `None`。只支持可复制的元素，下标须小于长度。 |
 | `vec.set(v, i, x)` | 只允许覆写 Copy 元素。下标小于长度时写入并返回 `true`，否则返回 `false`，不增加长度。 |
+| `v.update(i, f)` | 要求 `T` 实现 `Copy`。把当前位置的副本传给 `f: (T -> T)` 一次，将返回值写回原位并返回 `true`。越界返回 `false`，跳过回调。 |
 | `vec.pop(v)` | 移出最后一个元素并写回长度，空向量返回 `None`。 |
 | `v.try_replace(i, x)` 或 `vec.try_replace(v, i, x)`，兼容 `vec.replace(v, i, x)` | 接管新值并用 `Ok` 交回旧值。越界返回 `Err(InvalidLayout)`，封箱失败返回 `Err(OutOfMemory)`，两种失败都保留原向量并清理传入值。 |
 
-[复合所有者](../../Tests/fixtures/vec-document.ac)可以包含多个向量，也可以用枚举包裹。每个这样的 Move 元素用一个独占槽封箱，支持移入、弹出和替换，仍不能用 `get` 或 `set` 复制。带自定义 `Release` 的复合载荷暂不允许封箱。详见[复合元素的存储与清理](../../Tests/Checks/CheckVecRecords.lean)。
+对同一行连续修改时，`get` 返回的旧副本可能覆盖较新的字段。[局部更新示例](../../Tests/fixtures/vec-update.ac)先改链头，再写 `rows.update(0, fn r: Row -> Row { r.count = r.count + delta; r })`。第二次调用读取最新记录，保留刚修改的链头。向量的长度与容量不变。
+
+[复合所有者](../../Tests/fixtures/vec-document.ac)可以包含多个向量，也可以用枚举包裹。每个这样的 Move 元素用一个独占槽封箱，支持移入、弹出和替换，仍不能用 `get`、`set` 或 `update` 复制。带自定义 `Release` 的复合载荷暂不允许封箱。详见[复合元素的存储与清理](../../Tests/Checks/CheckVecRecords.lean)。
 
 [独占元素](../../examples/vec-owned.ac)使用 `vec.try_push(v, x)`。调用接管 `x`，扩容失败也会清理本次传入的对象。需要取走对象时用 `vec.pop(v)`。`get` 不能复制所有权。向量退出时只清理仍留在其中的对象。
 

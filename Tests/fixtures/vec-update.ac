@@ -1,0 +1,49 @@
+import std.collections.vec;
+
+struct Row { head: usize, count: i32 }
+impl Copy for Row {}
+
+fn link = row: Row -> Row {
+    row.head = 9;
+    row
+}
+
+// 越界时不能执行这个回调。
+fn unreachable = row: Row -> Row {
+    row.count = 1 / (row.count - row.count);
+    row
+}
+
+fn run = () -> Result(i32, AllocError) {
+    let rows = Vec.try_new(Row, 2).try!();
+    if rows.update(0, unreachable) { return Ok(-1); }
+    let first = rows.try_push(Row(0, 7)).try!();
+    let second = rows.try_push(Row(1, 2)).try!();
+    if first != 1 { return Ok(-2); }
+    if second != 2 { return Ok(-3); }
+    if rows.update(second, unreachable) { return Ok(-4); }
+    if vec.update(rows, first - 1, link) == false { return Ok(-5); }
+    let delta = 35;
+    let ok = rows.update(0, fn r: Row -> Row { r.count = r.count + delta; r });
+    if ok == false { return Ok(-6); }
+    if rows.len() != 2 { return Ok(-7); }
+    if rows.capacity() != 2 { return Ok(-8); }
+    match rows.get(1) {
+        Some(y) => { if y.count != 2 { return Ok(-9); } }
+        None => { return Ok(-10); }
+    }
+    match rows.get(0) {
+        Some(x) => {
+            if x.head != 9 { return Ok(-11); }
+            return Ok(x.count);
+        }
+        None => { return Ok(-12); }
+    }
+}
+
+fn main = () -> i32 {
+    match run() {
+        Ok(n) => { return n; }
+        Err(_) => { return -999; }
+    }
+}

@@ -2899,6 +2899,20 @@ private def withVec (body : String) (ty := "i32") (n := "1") :=
 #guard runs ((withVec "if vec.len(v) == 0 {return num(T(42));} return 0;").replace "fn main"
   "struct T { n: i32 } impl Copy for T {} fn num = x: T -> i32 { x.n } fn main") 1 42 1
 #guard rejects (withVec "let r: Option(u8) = vec.pop(v); return 0;") "TYPE"
+#guard runs (include_str "fixtures/vec-update.ac") 1 42 1
+#guard runs (withVec "let r = v.try_push(41);
+    if v.update(0, fn x: i32 -> i32 { x + 1 }) {
+      match v.pop() { Some(x) => { return x; } None => {} }
+    }
+    return -2;") 1 42 1
+#guard rejects (withVec "v.update(0, fn x: i32 -> Bool { true }); return 0;") "TYPE"
+#guard rejects "import std.collections.vec;
+    fn keep = x: Owned(i32) -> Owned(i32) { x }
+    fn modify = xs: mut Vec(Owned(i32)) -> Bool { xs.update(0, keep) }
+    fn main = () -> i32 { 0 }" "COPY"
+#guard rejects "import std.collections.vec;
+    fn modify = xs: ref Vec(i32) -> Bool { xs.update(0, fn x: i32 -> i32 { x + 1 }) }
+    fn main = () -> i32 { 0 }" "ACCESS"
 #guard runs (withVec "return 1;" "i32" "0") 1 (-1) 0
 #guard runs (withVec "return 1;" "i32" "18446744073709551615") 1 (-1) 0
 #guard runs (withVec "let r = vec.try_push(v, 42);

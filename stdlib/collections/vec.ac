@@ -34,6 +34,7 @@ impl Vec(T) {
     }
 
     // element_prepare 只为复合 Move 值封箱。先准备元素，扩容失败时也由作用域清理。
+    // 成功返回追加后的长度。新元素从 0 开始计数的下标为该长度减 1。
     pub fn try_push = (v: mut Vec(T), value: T) -> Result(usize, AllocError) {
         match element_prepare(T, value) {
             Ok(item) => {
@@ -103,6 +104,15 @@ impl Vec(T) {
     pub fn set = (v: mut Vec(T), index: usize, value: T) -> Bool restrict!(Copy, T) {
         if index >= v.len { return false; }
         element_set(T, v.buffer, index, value);
+        true
+    }
+
+    // 回调只收到当前元素的副本，返回值覆盖同一位置。越界不调用回调。
+    pub fn update = (v: mut Vec(T), index: usize, f: (T -> T)) -> Bool restrict!(Copy, T) {
+        if index >= v.len { return false; }
+        let item: T = element_get(T, v.buffer, index);
+        let updated = f(item);
+        element_set(T, v.buffer, index, updated);
         true
     }
 }
