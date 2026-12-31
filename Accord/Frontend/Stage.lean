@@ -21,7 +21,7 @@ private partial def writes (ctx : Context) (e : Expr) : List String := Id.run do
   | .call t args =>
     if t.text == "type_of" then return []
     let mut ns := []
-    if let [x,_] := t.text.splitOn "." then
+    if let x :: _ :: _ := t.text.splitOn "." then
       if (find? ctx.m t.text).isNone then ns := x :: ns
     let modes := ctx.modes.lookup t.text
     let primitive := modes.isNone && ((Binary.parse t.text).isSome || t.text == "bit_not")
@@ -174,7 +174,7 @@ private def prepareElement (m : Module) (job : Job) (body : Array Stmt) : Gen (A
   if slot.boxed then return #[.attempt p value x yes no]
   return #[.bind x (some slot.ty) value] ++ yes
 
-private def fieldType (m : Module) (owner : Ty) (key : Token) : Gen Ty := do
+private def fieldStep (m : Module) (owner : Ty) (key : Token) : Gen Ty := do
   if let .overflow k := owner then
     return if key.text == "value" then .integer k else .bool
   let (n,args) ← match owner with
@@ -184,6 +184,23 @@ private def fieldType (m : Module) (owner : Ty) (key : Token) : Gen Ty := do
   let some d := m.records.find? (·.name.text == n) | return .unit
   let some (_,a) := d.fields.find? (·.1.text == key.text) | return .unit
   resolve m ((d.parameters.map Token.text).zip args) key a
+
+-- 保留原绑定和整条字段路径。每一步均以外层实际类型替换字段形参，
+-- 真正的字段可见性、借用和写回仍由展开器和降级器核对。
+private def fieldType (m : Module) (owner : Ty) (key : Token) : Gen Ty :=
+  (key.text.splitOn ".").foldlM (fun ty k => fieldStep m ty {key with text := k}) owner
+
+private def localPath (t : Token) (root : String) (keys : List String) : Expr :=
+  let x := {t with text := root}
+  if keys.isEmpty then .var x else .field x {t with text := String.intercalate "." keys}
+
+-- read/write 也能是普通方法。先按完整路径辨认堆单元，不能把堆访问改成方法。
+private def accessTarget (m : Module) (env : Env) (t : Token) : Gen (Option (Expr × Ty)) := do
+  let root :: keys := t.text.splitOn "." | return none
+  let some owner := env.lookup root | return none
+  let base := localPath t root keys
+  let ty ← if let .field _ key := base then fieldType m owner.ty key else pure owner.ty
+  return some (base,ty)
 
 private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
     (expected : Option Ty := none) : Gen (Expr × Ty) := do
@@ -199,10 +216,10 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
     let (v,a) ← go init
     return (.alloc t v,Ty.owned a)
   | .read x =>
-    if let some v := env.lookup x.text then
-      if v.ty.payload?.isNone && ctx.methods.contains "read" then
-        return ← rewrite ctx job env (.call {x with text := "read", postfixCall := true} #[.var x]) expected
-    return (e,((env.lookup x.text).bind (·.ty.payload?)).getD .i32)
+    let some (base,ty) ← accessTarget ctx.m env x | return (e,.i32)
+    if ty.payload?.isNone && ctx.methods.contains "read" then
+      return ← rewrite ctx job env (.call {x with text := "read", postfixCall := true} #[base]) expected
+    return (e,ty.payload?.getD .i32)
   | .var x | .clone x =>
     if let some v := env.lookup x.text then
       if v.length.isSome then throw (x.error "L2: 类型不能作为运行期值")
@@ -230,12 +247,15 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
     return (.binary op l r,if (Binary.parse op.text).any Binary.comparison then .bool else a)
   | .call t args =>
     -- 局部接收者和复合表达式的后缀调用共用同一个解析入口。
-    if let [x,k] := t.text.splitOn "." then
+    if let x :: k :: rest := t.text.splitOn "." then
       if let some v := env.lookup x then
-        if asReceiver ctx t v.ty args.size then
-          let call := Expr.call {t with text := k, postfixCall := true} (#[Expr.var {t with text := x}] ++ args)
+        -- 仅两段名字存在 vec.get(vec, i) 与 vec.get(i) 的限定入口歧义。
+        if !rest.isEmpty || asReceiver ctx t v.ty args.size then
+          let path := k :: rest
+          let base := localPath t x path.dropLast
+          let call := Expr.call {t with text := path.getLast!, postfixCall := true} (#[base] ++ args)
           return ← rewrite ctx job env call expected
-      else if x != "heap" && !ctx.m.interfaces.any (·.name.text == x) then
+      else if rest.isEmpty && x != "heap" && !ctx.m.interfaces.any (·.name.text == x) then
         checkAssociatedSpelling ctx t
     if job.f.library == some "collections.vec" && t.text.startsWith "element_" then
       return ← elementCall ctx.m job t args
@@ -439,8 +459,9 @@ private partial def block (ctx : Context) (initial : Job) (d : Demand) (path : L
     | .ret p e => out := out.push (.ret p (← rewrite ctx job env e (some job.f.result)).1)
     | .assign x e => out := out.push (.assign x (← rewrite ctx job env e ((env.lookup x.text).map Local.ty)).1)
     | .write x e =>
-      if (env.lookup x.text).any (·.ty.payload?.isNone) && ctx.methods.contains "write" then
-        let call := Expr.call {x with text := "write", postfixCall := true} #[.var x,e]
+      let dst ← accessTarget ctx.m env x
+      if let some (base,_) := dst.filter (fun (_,ty) => ty.payload?.isNone && ctx.methods.contains "write") then
+        let call := Expr.call {x with text := "write", postfixCall := true} #[base,e]
         out := out.push (.discard x (← go call).1)
       else out := out.push (.write x (← go e).1)
     | .discard p e => out := out.push (.discard p (← go e).1)

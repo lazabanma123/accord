@@ -256,6 +256,15 @@ private def methodScopes (src : FilePath) : IO Unit := do
   expect #[file.toString] "42"
   IO.FS.writeFile file (aliases ++ " fn main = () -> i32 { m.Point.make(21).secret() }")
   reject "别名不能访问私有固有方法" file "PRIVATE"
+  -- 同名的局部绑定遮蔽模块。字段点调用不能顺带获得私有方法或未开放的接口。
+  let nested := aliases ++ " struct Outer { sub: m.Point }
+    fn main = () -> i32 { let p = m.Point.make(21); let m = Outer(p); m.sub."
+  IO.FS.writeFile file (nested ++ "twice() }")
+  expect #[file.toString] "42"
+  expect #["--native",file.toString] "42"
+  for method in ["show", "secret"] do
+    IO.FS.writeFile file (nested ++ method ++ "() }")
+    reject ("嵌套字段不可见的方法 " ++ method) file "PRIVATE"
   IO.FS.writeFile file "let v = import!(std.collections.vec);
     fn main = () -> i32 {
       let made = v.Vec.try_new(i32, 2);

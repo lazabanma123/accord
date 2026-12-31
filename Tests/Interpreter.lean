@@ -3691,6 +3691,37 @@ end UnitReturns
 
 namespace MethodCalls
 
+-- 完整路径必须仍然指向原字段。泛型 Slot 的类型实参决定最内层的方法集。
+private def nested := "struct Inner { n: i32 }
+  struct Slot(T) { entry: T }
+  struct Outer { sub: Slot(Inner), sibling: i32 }
+  impl Inner {
+    fn bump = (x: mut Inner, by: i32) -> () { x.n = x.n + by; }
+    fn value = x: ref Inner -> i32 { x.n }
+    fn take = x: Inner -> i32 { x.n }
+    fn read = x: ref Inner -> i32 { x.n }
+    fn write = (x: mut Inner, v: i32) -> () { x.n = v; }
+  }
+  interface View { fn view: ref Self -> i32; }
+  impl View for Inner { fn view = x: ref Inner -> i32 { x.n } } "
+
+private def withOuter (body : String) :=
+  mainFn ("let i = Inner(39); let s = Slot(i); let o = Outer(s, 3); " ++ body)
+
+#guard result (nested ++ withOuter "o.sub.entry.bump(o.sibling); o.sub.entry.value()") == some 42
+#guard result (nested ++ withOuter "(o.sub.entry).bump(o.sibling); (o.sub.entry).value()") == some 42
+#guard result (nested ++ withOuter "o.sub.entry.write(42); o.sub.entry.read()") == some 42
+#guard result (nested ++ withOuter "o.sub.entry.view() + 3") == some 42
+#guard result (nested ++ "struct P { data: Owned(i32) } " ++
+  mainFn "let a = heap.new(1); let b = P(a); b.data.write(42); b.data.read()") == some 42
+#guard rejects (nested ++ withOuter "o.sub.entry.take()") "PARTIAL:"
+#guard rejects (nested ++ withOuter "let moved = o; o.sub.entry.value()") "MOVED:"
+#guard rejects (nested ++ "fn bad = o: ref Outer -> () { o.sub.entry.bump(3); } " ++
+  withOuter "bad(o); 42") "ACCESS:"
+#guard rejects (nested ++ "interface Other { fn view: ref Self -> i32; }
+  impl Other for Inner { fn view = x: ref Inner -> i32 { x.n } } " ++
+  withOuter "o.sub.entry.view()") "AMBIGUOUS:"
+
 private def counter := include_str "../examples/methods.ac"
 private def alternate := counter.replace "fn main" "interface Alternate { fn measure: ref Self -> i32; }
   impl Alternate for Counter { fn measure = c: ref Counter -> i32 { c.value } }
