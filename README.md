@@ -58,9 +58,11 @@ lake exe accord --build demo.exe examples/move.ac
 
 ## 验证边界
 
-[L1 资源可靠性定理](Accord/Proof/Soundness.lean)从 `checkProgram` 成功推出参考解释器中主过程和子调用的资源保证。实际到达的整槽读写和移动能完成，主过程正常结束时资源表清空、分配额度恢复，中断时已执行的前缀仍然安全。见[证明边界](docs/theory/reference/Interpreter.md)。C11 生成、Clang 和外部实现仍有独立的信任前提。只向 `--host` 传入可信代码。
+**资源可靠性（Soundness）证明已完成，范围止于 L1 参考解释器。** 对通过 `checkProgram` 的程序，[Lean 定理](Accord/Proof/Soundness.lean)保证主过程和实际进入的子调用遵守资源移交与借用规则。解释器一旦为整槽读写或移动扣除步数，该操作就能完成。主过程正常结束时，资源表清空，分配额度恢复。执行中断时，已完成的前缀仍然安全，但不保证回滚或完成清理。详见[证明边界](docs/theory/reference/Interpreter.md#验证边界)。
 
-- [解释器与原生对照](Tests/README.md)列出投影、清理和运行结果的复查命令。
+**C11 后端仅做工程验证。** 上例的 `let b = a` 可以编译成一次指针赋值，旧变量仍保存同一地址。要证明生成代码中的访问和释放都合法，还得形式化所用的 C 指针语义和对象生命周期，并排除未定义行为。Accord 将这项证明限定在自身的资源语义内。原生执行仍需信任 C11 代码生成器、Clang 工具链和外部实现。只向 `--host` 传入可信代码。
+
+- [对照测试](Tests/Checks/CheckC11.lean)比较解释器与原生程序的返回值、错误及分配和释放次数。测试结果只覆盖所运行的用例。见[复查命令](Tests/README.md#专项检查)。
 - [Lean 复核记录](docs/theory/reference/Verification.md)说明各组证明的适用范围。
 - [基准说明](bench/README.md)区分仓库内可运行的实验和需要外部输入的历史测量。
 
