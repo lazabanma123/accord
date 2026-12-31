@@ -67,6 +67,46 @@ private def diamond (dir : FilePath) : IO Unit := do
   IO.FS.writeFile (rope / "api.ac") "import api; pub fn height = () -> i32 { 21 }"
   reject file "IMPORT: CYCLE" "api"
 
+-- 声明生成器、纯 quote 声明模板和不透明句柄通过普通路径依赖组合。
+private def declarations (dir : FilePath) : IO Unit := do
+  let app ← initPackage (dir / "client") "[dependencies]\nkit = { path = '../provider' }"
+  let lib ← initPackage (dir / "provider")
+  let file := app / "main.ac"
+  let macros := "import std.lang.reflect;
+    fn hidden = () -> Decl { quote { fn secret = () -> i32 { 0 } } }
+    pub fn twice = name: Identifier -> T: Type -> Decl {
+      return quote { fn #name = x: #T -> i32 { readKey(x) + readKey(x) } };
+    }
+    pub fn answer = () -> Decl { quote { fn seed = () -> i32 { 21 } } }"
+  IO.FS.writeFile (lib / "rules.ac") macros
+  IO.FS.writeFile (lib / "keys.ac") "
+    pub opaque struct Key { number: i32 }
+    impl Copy for Key {}
+    pub fn makeKey = n: i32 -> Key { Key(n) }
+    pub fn readKey = k: Key -> i32 { k.number }"
+  IO.FS.writeFile (lib / "wrap.ac") "import rules; answer!(); pub fn wrapped = () -> i32 { seed() }"
+  let client := "import kit.rules; import kit.keys;
+    answer!(); twice!(sum, Key);
+    fn main = () -> i32 { let k = makeKey(seed()); sum(k) }"
+  IO.FS.writeFile file client
+  expect file
+  expect file #["--native"]
+  IO.FS.writeFile file "import kit.wrap; fn main = () -> i32 { wrapped() + wrapped() }"
+  expect file
+  for (src,reason) in [
+      ("import kit.rules; hidden!();", "MACRO:"),
+      ("import kit.wrap; answer!();", "MACRO:"),
+      ("let m = import!(kit.rules); answer!();", "MACRO:"),
+      ("import kit.rules; fn answer = () -> Decl { quote { struct X { n: i32 } } }", "DUPLICATE:"),
+      ("import kit.rules; twice!(sum, HiddenType);", "TYPE:"),
+      ("import kit.keys; impl Copy for Key {}", "PRIVATE:")] do
+    IO.FS.writeFile file (src ++ " fn main = () -> i32 { 0 }")
+    reject file reason
+  -- 展开后的访问在调用方检查，声明宏不能给调用方授权。
+  IO.FS.writeFile (lib / "rules.ac") (macros.replace "readKey(x) + readKey(x)" "x.number")
+  IO.FS.writeFile file client
+  reject file "PRIVATE:"
+
 private def boundaries (dir : FilePath) : IO Unit := do
   let dep := "[dependencies]\nlib = { path = '../lib' }"
   let app ← initPackage (dir / "app") dep
@@ -135,4 +175,5 @@ def main : IO Unit := do
   IO.FS.withTempDir fun dir => do
     diamond (dir / "workspace")
     boundaries (dir / "boundaries")
-  IO.println "Local packages OK: aliases, diamond, roots, visibility, resource checks, interpreter and C11"
+    declarations (dir / "declarations")
+  IO.println "Local packages OK: aliases, diamond, roots, visibility, public declarations, resource checks, interpreter and C11"

@@ -80,6 +80,24 @@ private def Session.reject (s : Session) (why : String) : IO Unit := do
       (json.getObjVal? "code").toOption.isNone do
     throw (IO.userError s!"应拒绝 {why} 且诊断一致，单次 {clean.stderr}，增量 {json.compress.take 300}")
 
+private def declarations (root : FilePath) : IO Unit := do
+  IO.FS.createDirAll root
+  let file := root / "main.ac"
+  let lib := root / "generator.ac"
+  IO.FS.writeFile file "import generator; emit!(value); fn main = () -> i32 { value() }"
+  let source := "import std.lang.reflect;
+    pub fn emit = name: Identifier -> Decl { return quote { fn #name = () -> i32 { 41 } }; }"
+  IO.FS.writeFile lib source
+  withSession #["--source-root",root.toString,"--emit-c",file.toString] fun s => do
+    let prev ← s.build "首次导出声明"
+    IO.FS.writeFile lib (source.replace "41" "42")
+    let next ← s.build "等长改写公开宏体"
+    unless next.parsedFiles == 2 && prev.code != next.code do
+      throw (IO.userError "公开类型名不变时，宏体变化也必须使调用方重新展开")
+    discard (s.build "改写后的快照可复用" true)
+    IO.FS.writeFile lib (source.replace "pub fn" "fn")
+    s.reject "MACRO:"
+
 private def edits (root : FilePath) : IO Unit := do
   let app := root / "app"
   let file := app / "main.ac"
@@ -252,6 +270,7 @@ private def exports (file : FilePath) : IO Unit := do
 
 def main : IO Unit := IO.FS.withTempDir fun dir => do
   edits (dir / "local project")
+  declarations (dir / "declarations")
   headers (dir / "src")
   packages (dir / "packages")
   permissions (dir / "entry.ac")

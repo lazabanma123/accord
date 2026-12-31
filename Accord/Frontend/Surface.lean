@@ -28,7 +28,7 @@ structure Token where
   file : String := ""
   -- 后缀调用已把接收者放进实参数组，仍需与普通的同名调用区分。
   postfixCall : Bool := false
-  deriving Inhabited, Repr
+  deriving Inhabited, Repr, BEq
 
 def Token.location (t : Token) : String :=
   let pos := s!"{t.line}:{t.col}"

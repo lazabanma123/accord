@@ -19,13 +19,18 @@ private def Generator.takesModule (g : Generator) :=
   g.params.back?.any (·.2 == .named "Decls")
 
 -- 末尾的 Decls 参数接收调用点之后的声明。纯 quote 模板仍由先前的词元展开器处理。
-private def collect (ts : Tokens) (initial : Array Generator) : Check (Tokens × Array Generator) := do
-  let mut out := #[]
+-- 导出仅保存声明宏本身的词元，不带 pub、模块私有环境或文件末尾标记。
+-- 导入方按原有规则在调用点展开。私有宏和普通函数仍由各自的文件处理。
+private def collect (ts : Tokens) (initial : Array Generator) (enabled := true) :
+    Check (Tokens × Array Generator × Tokens) := do
+  let mut out : Tokens := #[]
+  let mut exposed := #[]
   let mut gs := initial
   let mut i := 0
   while i < ts.size do
     let t := ts[i]!
-    if t.text == "fn" && word ts (i+2) == "=" then
+    let publicFn := out.back?.any (·.text == "pub")
+    if (enabled || publicFn) && t.text == "fn" && word ts (i+2) == "=" then
       let mut j := i+1
       while j < ts.size && !["{",";"].contains (word ts j) do j := j+1
       let kind := word ts (j-1)
@@ -39,9 +44,16 @@ private def collect (ts : Tokens) (initial : Array Generator) : Check (Tokens ×
           if gs.any (·.name.text == f.name.text) then throw (f.name.error "DUPLICATE: 声明生成器重名")
           unless f.constraints.isEmpty && f.clauses.isEmpty && (f.params.map (·.1.text)).toList.eraseDups.length == f.params.size do
             throw (f.name.error "REFLECT: 生成器需要互异的编译期参数，不接受附加契约")
+          if publicFn then
+            out := out.pop
+            exposed := exposed ++ ts.extract i stop
           gs := gs.push ⟨f.name,f.params,kind,ts.extract (j+1) (stop-1)⟩
           i := stop
           continue
+        if publicFn && word ts (j+1) == "quote" then
+          -- 纯 quote 声明模板留给 Syntax 校验和展开。
+          out := out.pop
+          exposed := exposed ++ ts.extract i stop
     if t.text == "{" then
       let stop ← after ts i
       out := out ++ ts.extract i stop
@@ -49,7 +61,7 @@ private def collect (ts : Tokens) (initial : Array Generator) : Check (Tokens ×
     else
       out := out.push t
       i := i+1
-  return (out,gs)
+  return (out,gs,exposed)
 
 -- 宿主入口与普通函数使用同一套实参检查。只有预置签名能登记，执行时由只读调用表接管。
 private def prototype (k : Token) (args : List Ty) (result : Ty) : Func :=
@@ -146,10 +158,11 @@ private def generatorBody (g : Generator) (m : Module) (host : Run.SyntaxHost) :
       throw (p.error "REFLECT: 编译期句柄只能由编译器提供")
   return ({m with funcs := fs},{host with calls := table},stmts)
 
-private def argument (m : Module) (p : Token) (kind : Ty) (arg : Tokens) : Check Unit := do
+private def argument (m : Module) (importedTypes : List Token) (p : Token) (kind : Ty) (arg : Tokens) : Check Unit := do
   if kind == typeTy then
     let t ← readType m arg
-    Data.valid m [] p t
+    -- 直接导入的具体类型可按名字传给声明宏，不把它的字段或构造器放进反射快照。
+    Data.valid m importedTypes p t
     return
   let #[x] := arg | throw (p.error "REFLECT: 需要一个名称")
   unless Parse.isName x.text do throw (x.error "REFLECT: 无效的名称")
@@ -161,12 +174,13 @@ private def constant (x : Token) (ty : String) (key : Nat) : Stmt :=
 
 abbrev Prepare := Module → Limits → Check (Module × Limits)
 
-private def generate (prepare : Prepare) (snapshot : Module) (g : Generator) (args : Array Tokens) (site : Token)
+private def generate (prepare : Prepare) (snapshot : Module) (importedTypes : List Token)
+    (g : Generator) (args : Array Tokens) (site : Token)
     (limits : Limits) : Check (Tokens × Limits) := do
   unless args.size == g.params.size do throw (site.error "REFLECT: 实参个数不符")
   let mut init := #[]
   for (p,kind) in g.params, a in args, i in [:args.size] do
-    if kind != .named "Decls" then argument snapshot site kind a
+    if kind != .named "Decls" then argument snapshot importedTypes site kind a
     init := init.push (constant p (if kind == typeTy then "RefType" else toString kind) i)
   -- 只有 Copy 是内置接口，普通接口由当前可见声明提供。
   let names := ("Copy" :: snapshot.interfaces.toList.map (·.name.text)).eraseDups
@@ -202,8 +216,9 @@ private def generate (prepare : Prepare) (snapshot : Module) (g : Generator) (ar
   validateClosed site g.kind ts
   return (ts,left)
 
-def expand (prepare : Prepare) (imports : Array Token) (body : Tokens) (target : IntTarget) (limits : Limits) :
-    Check (Tokens × Array Token × Limits) := do
+def expand (prepare : Prepare) (imports : Array Token) (body : Tokens) (target : IntTarget) (limits : Limits)
+    (imported : Tokens := #[]) (importedTypes : List Token := []) :
+    Check (Tokens × Array Token × Limits × Tokens) := do
   -- 声明生成器在 L2 登记，其依赖的普通库留给生成物。导入本身不执行平台调用。
   let mut libs := #[]
   let mut base := #[]
@@ -221,15 +236,17 @@ def expand (prepare : Prepare) (imports : Array Token) (body : Tokens) (target :
     let (deps,code) ← Stdlib.split (← Parse.lexSource {file := "std." ++ k.text, body := source})
     pending := pending ++ deps.toList.map fun dep => {k with text := dep.text}
     -- 库中的纯 quote 模板与用户模板共用展开器。只把生成器登记到 L2 调用表。
-    let (rest,gs) ← collect code base
+    let (rest,gs,_) ← collect code base
     templates := templates ++ rest.pop
     base := gs
-  let (ordinary,body) ← Stdlib.withTemplates libs (templates ++ body)
+  let (ordinary,body) ← Stdlib.withTemplates libs (templates ++ imported ++ body)
   libs := ordinary
-  if base.isEmpty then
-    let (ts,left) ← expandWithBudget body limits
-    return (ts,libs,left)
-  let (ts,gs) ← collect body base
+  let enabled := !base.isEmpty || !imported.isEmpty
+  let (ts,gs,exposed) ← if enabled || body.any (·.text == "pub") then collect body base enabled
+    else pure (body,base,#[])
+  if gs.isEmpty then
+    let (ts,left) ← expandWithBudget ts limits
+    return (ts,libs,left,exposed)
   let (src,left) ← expandWithBudget ts limits (gs.toList.map (·.name.text))
   let mut left := left
   let mut out := #[]
@@ -262,18 +279,18 @@ def expand (prepare : Prepare) (imports : Array Token) (body : Tokens) (target :
         let mut part := src.extract first (src.size-1)
         for (transform,xs,site) in transforms do
           if left.expansions == 0 then throw (site.error "LIMIT: L2 语法展开次数超限")
-          let (decls,next) ← (generate prepare snapshot transform (xs.push part) site left).mapError
+          let (decls,next) ← (generate prepare snapshot importedTypes transform (xs.push part) site left).mapError
             fun e => site.error s!"L2: {site.text}! {e}"
           part := decls
           left := next
-        return (out ++ part.push src.back!,libs,left)
-      let (decls,next) ← (generate prepare snapshot g args t left).mapError fun e => t.error s!"L2: {t.text}! {e}"
+        return (out ++ part.push src.back!,libs,left,exposed)
+      let (decls,next) ← (generate prepare snapshot importedTypes g args t left).mapError fun e => t.error s!"L2: {t.text}! {e}"
       out := out ++ decls
       left := next
       i := stop+1
     else
       out := out.push t
       i := i+1
-  return (out,libs,left)
+  return (out,libs,left,exposed)
 
 end Accord.Stage.Reflect

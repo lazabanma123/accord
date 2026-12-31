@@ -528,8 +528,8 @@ private def specializeModule (m : Module) (limits : Limits) : Check (Module × L
       | .named n | .applied n _ => n
       | _ => ""
     if let some owner := m.opaqueOwner? n then
-      if imp.name.text == "Copy" then
-        throw (imp.name.error "PRIVATE: 不透明结构体不能实现 Copy")
+      -- 空的 Copy 实现没有方法可查。链接时 requireResourceOwner 已核对定义模块，
+      -- 后续与普通结构体共用字段可复制性检查，私有字段仍受 hiddenFields 保护。
       if imp.name.text == "Release" && imp.methods.any (fun f => Module.localKey f.modulePath != owner) then
         throw (imp.name.error "PRIVATE: 不透明结构体只能在定义模块内实现 Release")
   let m ← Foreign.prepare (Interfaces.markRecords (Parse.resolveCaptures m))

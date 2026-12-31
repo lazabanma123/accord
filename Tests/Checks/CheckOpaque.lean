@@ -60,7 +60,19 @@ def main : IO Unit := IO.FS.withTempDir fun root => do
   reject file "let v = import!(vault); let B = v.Block;
     fn main = () -> i32 { let h = B(42); 0 }"
   reject file "import vault; impl Copy for Block {} fn main = () -> i32 { 0 }"
-  reject file "pub opaque struct Secret { n: i32 } impl Copy for Secret {} fn main = () -> i32 { 0 }"
+  reject file "pub opaque struct Secret { n: Owned(i32) } impl Copy for Secret {} fn main = () -> i32 { 0 }" "COPY"
+  IO.FS.writeFile (dir / "key.ac") "
+    pub opaque struct Key { number: i32 }
+    impl Copy for Key {}
+    pub fn issue = n: i32 -> Key { Key(n) }
+    pub fn code = k: Key -> i32 { k.number }"
+  accept file "import key; fn main = () -> i32 { let k = issue(21); code(k) + code(k) }"
+  accept file "let m = import!(key); fn main = () -> i32 { let k = m.issue(21); m.code(k) + m.code(k) }"
+  for expr in ["Key(42)", "k.number", "k.number = 0; 42"] do
+    reject file ("import key; fn main = () -> i32 { let k = issue(42); " ++ expr ++ " }")
+  -- 解构要求 Move，在读取字段之前已经被拒绝。
+  reject file "import key; fn main = () -> i32 { let k = issue(42); let Key(n) = k; n }" "TYPE"
+  reject file "let m = import!(key); fn main = () -> i32 { let k = m.issue(42); k.number }"
   reject file "import vault; fn main = () -> i32 { let b = make(42); let z = take(b); inspect(b) }" "MOVED"
   IO.FS.writeFile (dir / "wrap.ac") "
     struct Inner { secret: i32 }
@@ -70,4 +82,4 @@ def main : IO Unit := IO.FS.withTempDir fun root => do
   accept file "import wrap; fn main = () -> i32 { let a = ticket(42); readLabel(a) }"
   reject file "import wrap; fn main = () -> i32 { let a = ticket(42); a.label }"
   reject file "import wrap; fn main = () -> i32 { let a = ticket(42); let b = clone(a); 0 }"
-  IO.println "Opaque records OK: owner, callers, aliases, generics, wrappers, Move and public API"
+  IO.println "Opaque records OK: owner, callers, aliases, generics, wrappers, Copy, Move and public API"

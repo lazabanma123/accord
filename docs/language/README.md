@@ -175,7 +175,7 @@ pub fn twice = x: mut T -> i32 restrict!(Score, T) {
 - L2 先匹配 `Vec(T)`、`Result(T, E)`、`Option(Owned(T))` 等数据类型，再用裸形参补齐其余变量。每个变量必须对应同一种类型。数字字面量按特化后的形参类型检查。只出现在返回值里的类型仍须显式声明和传入，类型构造器参数也保留显式写法。
 - 当前原型在调用点给齐特化所需的各组实参。可以从以 `Self` 为第一参数的方法调用推导简单约束。接口重名、重复实现、签名不符、缺失实现和歧义都须处理。复杂约束请写 `restrict!(Score, T)`。也可写显式类型参数，如 `fn id = T: Type -> x: T -> T { x }` 与 `id(i32, 42)`。
 - [高阶类型示例](../../examples/hkt.ac)把 `Both` 与 `Left` 作为不同的 `Type -> Type` 实参。两者在 i32 上都用已有的具体 Pair 结构，分别更新两个字段或仅左侧字段。经高阶形参传递时仍只接受这种一元构造器对 i32 的应用。类型实参在进入普通调用前消去。实例先登记再处理函数体，相同的递归实例可以回到已登记的过程。
-- [语法展开](../../Accord/Frontend/Syntax.lean)使用 `fn sq = x: Expr -> Expr { quote { mul(#x, #x) } }` 和 `sq!(tick(c))`。调用参数按语法插入，tick 会执行两次。若只想执行一次，先用 let 绑定值。Stmt 插入时带独立作用域，Decl 生成一项声明，Decls 可以生成多项。[生成实现的例子](../../examples/generated.ac)先展开再选择实现。每次展开给模板中的单名 let 分配独立名字。暂不支持完整的定义处名字解析、跨模块卫生、导出模板或任意代码操作语法树。同名的普通 Expr 结构可以单独使用，与语法模板同时声明时拒绝。
+- [语法展开](../../Accord/Frontend/Syntax.lean)使用 `fn sq = x: Expr -> Expr { quote { mul(#x, #x) } }` 和 `sq!(tick(c))`。调用参数按语法插入，tick 会执行两次。若只想执行一次，先用 let 绑定值。Stmt 插入时带独立作用域，Decl 生成一项声明，Decls 可以生成多项。[生成实现的例子](../../examples/generated.ac)先展开再选择实现。每次展开给模板中的单名 let 分配独立名字。暂不支持完整的定义处名字解析、跨模块卫生、导出表达式和语句模板或任意代码操作语法树。同名的普通 Expr 结构可以单独使用，与语法模板同时声明时拒绝。
 - [静态长度示例](../../examples/staging.ac)在 `let A = make_array(n)` 需要长度，会沿直接调用回溯到 `let n = bump(31)`。编译期解释 bump 一次，把整数结果带回生成物。L2 用 `Array(i32, n)` 和 `array_len(A)` 检验静态长度。该布局求值路径只传递整数。无法确认写回或分支后的值时保守拒绝。L2 辅助函数限可独立检查的普通函数，允许自身的循环、递归和临时堆。L2 不允许执行外部调用，L1 的授权不会传给编译器。
 - L1 的 [`Array(u8, 4096)`](../../Tests/fixtures/arrays.ac) 是定长整数数组。用 `array_repeat` 初始化，`array_get` 读取，`array_set` 返回写入后的数组。下标可以用十六进制字面量，读取的整数可直接参与[位运算](../../Tests/fixtures/bits/chip8.ac)。
 - [检查入口](../../Accord/Frontend/Stage.lean)将具体程序交给既有的调用、所有权和投影检查。`--check` 和 `--api` 都会执行所需的 L2 计算，运行期的 main 只在执行模式调用。
@@ -240,6 +240,22 @@ provide_square!();
 - 连续的 `first!(); second!();` 依次处理同一段后续声明，second 接收 first 的输出。模板可用 `#source` 保留输入，也可替换整个片段。每次变换消耗 L2 展开次数和词元预算，最终程序仍须通过常规检查。
 
 ## L2 声明生成器
+
+普通模块和路径依赖可以用 `pub fn` 导出结果为 `Decl` 或 `Decls` 的声明生成器和声明模板。例如在 `rules.ac` 里定义
+
+```accord
+pub fn provide = () -> Decl { quote { fn answer = () -> i32 { 42 } } }
+```
+
+在另一个文件中直接导入后调用
+
+```accord
+import rules;
+provide!();
+fn main = () -> i32 { answer() }
+```
+
+声明宏只随直接 `import` 进入当前文件。私有宏、间接依赖和 `import!` 取到的模块值不会带入可调用的宏。生成的名字在使用处解析，所需的其他库和宏也要在那里导入。同名宏报错。宏可以接收直接导入的非泛型结构体或枚举名，无法借此读取其他模块的私有字段。生成物继续接受普通可见性、资源和能力检查，展开使用同一份 L2 预算。可运行的边界用例见[路径包测试](../../Tests/Checks/CheckPackages.lean)。
 
 [列式存储示例](ecs.md)用 `ecs!(Particle, Particles)` 读取一个 `Copy` 行类型，生成多列 `Vec` 和按行访问的方法。
 

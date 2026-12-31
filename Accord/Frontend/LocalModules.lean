@@ -204,11 +204,27 @@ private def merge (m : Module) (part : Part) : Module :=
 
 open Stage
 
+-- 只向直接 import 的文件公开类型名和声明宏。缓存命中也必须比较宏体。
+private structure Exports where
+  names : List String
+  concrete : List Token
+  generators : Array Token
+  deriving BEq
+
+private def publicPart (m : Module) (generators : Array Token) : Exports := Id.run do
+  let mut concrete := []
+  for d in m.records do
+    if d.parameters.isEmpty && m.publicTypes.contains d.name.text then concrete := d.name :: concrete
+  for d in m.enums do
+    if d.parameters.isEmpty && m.publicTypes.contains d.name.text then concrete := d.name :: concrete
+  return ⟨m.publicTypes,concrete,generators⟩
+
 -- 只缓存模块自身的解析结果。绑定、可见性、全局特化和权限仍按当前依赖闭包检查。
 private structure Parsed where
   source : SourceUnit
   part : Part
-  importedTypes : List (List String)
+  exports : Exports
+  imported : List Exports
   ordinary : Array Token
   expanded : Array Token
   dotCalls : Bool
@@ -223,7 +239,7 @@ structure Cache (specialize : Stage.Reflect.Prepare) where
 def Cache.empty {specialize : Stage.Reflect.Prepare} : Cache specialize := ⟨{}⟩
 
 private def parsePart (specialize : Stage.Reflect.Prepare) (source : SourceUnit) (key : String)
-    (types : Std.HashMap String (List String)) (target : IntTarget) (before : Limits)
+    (available : Std.HashMap String Exports) (target : IntTarget) (before : Limits)
     (entry : Array Token) : Check Parsed := do
   let (locals,libs,body) ← Imports.split (← if key.isEmpty then pure entry else Parse.lexSource source)
   let (bindings,body) ← Values.extract body source.scope
@@ -232,18 +248,19 @@ private def parsePart (specialize : Stage.Reflect.Prepare) (source : SourceUnit)
   let mut direct := #[]
   for k in locals do
     let resolved := (source.scope.resolve k.text).key
-    let some names := types[resolved]? | throw (k.error s!"IMPORT: 尚未加载 {k.text}")
+    let some ex := available[resolved]? | throw (k.error s!"IMPORT: 尚未加载 {k.text}")
     if direct.contains resolved then throw (k.error s!"IMPORT: 重复导入 {k.text}")
     direct := direct.push resolved
-    imported := imported.push names
-    known := names ++ known
-  let (ts,ordinary,after) ← Stage.Reflect.expand specialize libs body target before
+    imported := imported.push ex
+    known := ex.names ++ known
+  let (ts,ordinary,after,exposed) ← Stage.Reflect.expand specialize libs body target before
+    (imported.flatMap (·.generators)) (imported.toList.flatMap (·.concrete))
   let platforms ← Stdlib.platformsFor (ordinary ++ bindings.libraries) target
   let m ← Parse.tokens ts target none (platforms.flatMap (·.2.handles)) known
   let localLibs := ordinary.toList.map (·.text)
   let part : Part := {key, direct := direct.toList, libs := localLibs, ast := m, bindings,
                       isolated := !source.scope.name.isEmpty}
-  return ⟨source,part,imported.toList,ordinary,ts,hasDotCall ts,before,after⟩
+  return ⟨source,part,publicPart m exposed,imported.toList,ordinary,ts,hasDotCall ts,before,after⟩
 
 private def prepareCore (specialize : Stage.Reflect.Prepare) (src : SourceText) (target : IntTarget)
     (limits : Limits) (old : Option (Cache specialize)) :
@@ -252,13 +269,13 @@ private def prepareCore (specialize : Stage.Reflect.Prepare) (src : SourceText) 
   if src.modules.isEmpty && !(entry.zipIdx.any fun (t,i) =>
       t.text == "Module" || (t.text == "import" && entry[i+1]?.any (·.text == "!"))) then
     let (imports,body) ← Stdlib.split entry
-    let (ts,libs,left) ← Stage.Reflect.expand specialize imports body target limits
+    let (ts,libs,left,_) ← Stage.Reflect.expand specialize imports body target limits
     let m ← Stdlib.parseWithImports libs ts target
     return ((m, ts, left, hasDotCall ts),Cache.empty,0)
   let mut fresh : Std.HashMap String Parsed := {}
   let mut reused := 0
   let mut parts : Array Part := #[]
-  let mut types : Std.HashMap String (List String) := {}
+  let mut available : Std.HashMap String Exports := {}
   let mut imports : Array Token := #[]
   let mut tokens := #[]
   let mut left := limits
@@ -267,15 +284,15 @@ private def prepareCore (specialize : Stage.Reflect.Prepare) (src : SourceText) 
     -- 相同词元在新的公开类型名下能有不同的解析。L2 预算沿导入顺序传递。
     let cached := (old.bind fun c => c.files[key]?).filter fun p =>
       p.source == source && p.before == left &&
-        p.part.direct.map (fun n => types[n]?) == p.importedTypes.map some
+        p.part.direct.map (fun n => available[n]?) == p.imported.map some
     let p ← match cached with
       | some p => pure p
-      | none => parsePart specialize source key types target left entry
+      | none => parsePart specialize source key available target left entry
     if cached.isSome then reused := reused + 1
     if old.isSome then fresh := fresh.insert key p
     left := p.after
     methods := methods || p.dotCalls
-    types := types.insert key p.part.ast.publicTypes
+    available := available.insert key p.exports
     parts := parts.push p.part
     for lib in p.ordinary do
       if !imports.any (·.text == lib.text) then imports := imports.push lib
