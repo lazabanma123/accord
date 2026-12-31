@@ -16,6 +16,8 @@ structure Part where
   direct : List String
   libs : List String
   ast : Module
+  -- 依赖包的模块即使只通过普通 import 打开，也拥有独立的声明身份。
+  isolated : Bool := false
   bindings : Bindings := {}
   -- import! 只授予已选择的限定成员，不能顺带开放短方法名。
   selectedLocals : List String := []
@@ -29,7 +31,7 @@ namespace Values
 private def marker := "__#import#"
 
 -- 文件顶层只允许静态绑定。块内保留 let 的位置，由后面的 AST 遍历决定其作用域。
-def extract (ts : Array Token) : Except String (Bindings × Array Token) := do
+def extract (ts : Array Token) (scope : Package.Scope) : Except String (Bindings × Array Token) := do
   let mut info : Bindings := {}
   let mut out := #[]
   let mut i := 0
@@ -53,10 +55,11 @@ def extract (ts : Array Token) : Except String (Bindings × Array Token) := do
     let mut rhs := ts[eq+1]!
     let mut stop := eq+2
     if let some (std,k,last) := request then
+      let path := if std then (if k.text.isEmpty then "std" else "std." ++ k.text)
+                  else (scope.resolve k.text).key
       if std then
         if !k.text.isEmpty then info := {info with libraries := info.libraries.push k}
-      else info := {info with qualified := k.text :: info.qualified}
-      let path := if std then (if k.text.isEmpty then "std" else "std." ++ k.text) else k.text
+      else info := {info with qualified := path :: info.qualified}
       rhs := {k with text := marker ++ path}
       stop := last
     else
@@ -482,12 +485,12 @@ private def process (ctx : Context) (parts : Array Part) : Resolve (Array Part) 
 
 def lower (parts : Array Part) (target : IntTarget) (limits : Stage.Limits) :
     Except String (Array Part × Array Token × Stage.Limits) := do
-  if !parts.any (·.bindings.active) then return (parts,#[],limits)
+  if !parts.any (fun p => p.isolated || p.bindings.active) then return (parts,#[],limits)
   let qualified := parts.toList.flatMap (·.bindings.qualified)
   let mut spaces : Std.HashMap String Space := {}
   let mut templates : Std.HashMap String (Nat × Func) := {}
   for p in parts, i in [:parts.size] do
-    let s ← describe p (qualified.contains p.key)
+    let s ← describe p (p.isolated || qualified.contains p.key)
     spaces := spaces.insert p.key s
     let mut seen : Std.HashSet String := {}
     for f in p.ast.funcs do

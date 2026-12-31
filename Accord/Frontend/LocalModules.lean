@@ -226,19 +226,23 @@ private def parsePart (specialize : Stage.Reflect.Prepare) (source : SourceUnit)
     (types : Std.HashMap String (List String)) (target : IntTarget) (before : Limits)
     (entry : Array Token) : Check Parsed := do
   let (locals,libs,body) ← Imports.split (← if key.isEmpty then pure entry else Parse.lexSource source)
-  let (bindings,body) ← Values.extract body
+  let (bindings,body) ← Values.extract body source.scope
   let mut known := bindings.top.toList.map (·.1.text)
   let mut imported := #[]
+  let mut direct := #[]
   for k in locals do
-    let some names := types[k.text]? | throw (k.error s!"IMPORT: 尚未加载 {k.text}")
+    let resolved := (source.scope.resolve k.text).key
+    let some names := types[resolved]? | throw (k.error s!"IMPORT: 尚未加载 {k.text}")
+    if direct.contains resolved then throw (k.error s!"IMPORT: 重复导入 {k.text}")
+    direct := direct.push resolved
     imported := imported.push names
     known := names ++ known
   let (ts,ordinary,after) ← Stage.Reflect.expand specialize libs body target before
   let platforms ← Stdlib.platformsFor (ordinary ++ bindings.libraries) target
   let m ← Parse.tokens ts target none (platforms.flatMap (·.2.handles)) known
   let localLibs := ordinary.toList.map (·.text)
-  let part : Part := {key, direct := locals.toList.map (·.text), libs := localLibs,
-                      ast := m, bindings}
+  let part : Part := {key, direct := direct.toList, libs := localLibs, ast := m, bindings,
+                      isolated := !source.scope.name.isEmpty}
   return ⟨source,part,imported.toList,ordinary,ts,hasDotCall ts,before,after⟩
 
 private def prepareCore (specialize : Stage.Reflect.Prepare) (src : SourceText) (target : IntTarget)

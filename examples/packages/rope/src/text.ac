@@ -1,0 +1,8 @@
+let tree = import!(sumtree.summary);
+
+pub fn line_count = (left_breaks: i32, right_breaks: i32) -> i32 {
+    let left = tree.Summary(left_breaks);
+    let right = tree.Summary(right_breaks);
+    let total = tree.merge(left, right);
+    total.breaks + 1
+}

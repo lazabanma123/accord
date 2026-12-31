@@ -162,6 +162,39 @@ private def headers (src : FilePath) : IO Unit := do
     let restored ← s.build "删除最近前缀"
     unless restored.code == original.code do throw (IO.userError "父目录前缀未恢复")
 
+-- 包内的文件和导入文字都没变时，清单也能把同一条边指向不同源码根。
+private def packages (root : FilePath) : IO Unit := do
+  for name in ["app","rope","first","other"] do
+    IO.FS.createDirAll (root / name / "src")
+    IO.FS.writeFile (root / name / "accord.toml") ""
+  let manifest := fun (name : String) => "[dependencies]\ntree = { path = '../" ++ name ++ "' }"
+  let config := root / "rope" / "accord.toml"
+  let file := root / "app" / "src" / "main.ac"
+  IO.FS.writeFile (root / "app" / "accord.toml") "[dependencies]\nrope = { path = '../rope' }"
+  IO.FS.writeFile file "import rope.text; fn main = () -> i32 { count() }"
+  IO.FS.writeFile (root / "rope" / "src" / "text.ac")
+    "let t = import!(tree.value); pub fn count = () -> i32 { t.n() }"
+  IO.FS.writeFile config (manifest "first")
+  IO.FS.writeFile (root / "first" / "src" / "value.ac") "pub fn n = () -> i32 { 41 }"
+  let other := root / "other" / "src" / "value.ac"
+  IO.FS.writeFile other "pub fn n = () -> i32 { 42 }"
+  withSession #["--emit-c",file.toString] fun s => do
+    let old ← s.build "首次读取包依赖"
+    discard (s.build "相同包闭包" true)
+    IO.FS.writeFile config (manifest "other")
+    let next ← s.build "仅替换传递依赖的相对路径"
+    unless old.code != next.code && next.reusedFiles == 2 do
+      throw (IO.userError "换包后没有正确复用未变文件或仍沿用旧代码")
+    IO.FS.writeFile config (manifest "app")
+    s.reject "IMPORT: PACKAGE: CYCLE"
+    IO.FS.writeFile config (manifest "other")
+    discard (s.build "修复清单后复用正确快照" true)
+    IO.FS.writeFile other "pub fn n = () -> i32 { 43 }"
+    let changed ← s.build "传递依赖内容变化"
+    unless changed.code != next.code do throw (IO.userError "包内源文件修改未生效")
+    IO.FS.writeFile config ""
+    s.reject "IMPORT: MISSING"
+
 private def permissions (file : FilePath) : IO Unit := do
   let tasks := "import std.concurrency.task; fn inc = n: i32 -> i32 { add(n, 1) }
     fn main = () -> i32 { let n = 41; let j = task.spawn(inc, n); let x = task.result(j); x }"
@@ -220,6 +253,7 @@ private def exports (file : FilePath) : IO Unit := do
 def main : IO Unit := IO.FS.withTempDir fun dir => do
   edits (dir / "local project")
   headers (dir / "src")
+  packages (dir / "packages")
   permissions (dir / "entry.ac")
   exports (dir / "lib.ac")
-  IO.println "Incremental CLI OK: edits, reset, imports, macros, warnings, recovery, grants, host, exports"
+  IO.println "Incremental CLI OK: edits, reset, imports, packages, macros, warnings, recovery, grants, host, exports"

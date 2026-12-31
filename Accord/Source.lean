@@ -1,17 +1,10 @@
 import Accord.Frontend.Imports
+import Accord.Package.Resolve
 
-/-! 每个文件独立选择最近的源码前缀。本地模块只在入口确定的源码根内查找。 -/
+/-! 每个文件独立选择最近的源码前缀。只有清单中声明的直接依赖能切换源码根。 -/
 namespace Accord.SourceText
 open System
-
--- 只把缺失当作继续查找的理由，读不到的文件和断链不能让父目录前缀生效。
-private def present (p : FilePath) : IO Bool := do
-  try
-    discard p.symlinkMetadata
-    return true
-  catch e =>
-    if e matches .noFileOrDirectory .. then return false
-    throw e
+open Package (present projectAt)
 
 private def ancestors (dir : FilePath) : Array FilePath := Id.run do
   let mut dirs := #[dir]
@@ -20,10 +13,6 @@ private def ancestors (dir : FilePath) : Array FilePath := Id.run do
     dirs := dirs.push parent
     current := parent
   return dirs
-
-private def projectAt (dir : FilePath) : IO Bool := do
-  if ← present (dir / "accord.toml") then return true
-  present (dir / ".git")
 
 -- 默认选择最近的 src 或项目标记。独立文件不向任意父目录继承源码。
 private def sourceRoot (dirs : Array FilePath) (root : Option FilePath) : IO FilePath := do
@@ -42,6 +31,7 @@ private def sourceRoot (dirs : Array FilePath) (root : Option FilePath) : IO Fil
 private structure Root where
   dir : FilePath
   explicit : Bool
+  scope : Package.Scope
 
 private def Root.checkChild (root : Root) (d : FilePath) : IO Unit := do
   if (!root.explicit && d.fileName == some "src") || (← projectAt d) then
@@ -58,7 +48,7 @@ private def Root.check (root : Root) (dir : FilePath) : IO Unit := do
 
 private def readUnit (root : Root) (path : FilePath) (file : String) : IO SourceUnit := do
   let some dir := path.parent | throw (IO.userError s!"需要源码文件 {file}")
-  let source : SourceUnit := {file, body := ← IO.FS.readFile path}
+  let source : SourceUnit := {file, body := ← IO.FS.readFile path, scope := root.scope}
   -- 直接检查前缀时不能再把它拼到自己前面。
   if path.extension == some "ach" then return source
   for d in ancestors dir do
@@ -91,9 +81,9 @@ private def atImport {α} (t : Token) (action : IO α) : IO α := do
       | _ => "IO"
     throw (IO.userError s!"IMPORT: {kind}: {t.location}: {t.text}: {e}")
 
-private def resolve (root : Root) (t : Token) : IO FilePath := atImport t do
+private def resolve (root : Root) (t : Token) (relative : String) : IO FilePath := atImport t do
   -- 模块路径仅接受以点分隔的标识符。逐段解析，不能经子项目的链接绕回入口。
-  let parts := t.text.splitOn "."
+  let parts := relative.splitOn "."
   let mut dir := root.dir
   for part in parts.dropLast do
     let candidate := dir / part
@@ -129,7 +119,9 @@ private def loadCore (file : FilePath) (root : Option FilePath) (old : Option Im
     IO (SourceText × ImportsCache) := do
   let path := (← IO.FS.realPath file).normalize
   let some dir := path.parent | throw (IO.userError s!"需要源码文件 {file}")
-  let base : Root := ⟨← sourceRoot (ancestors dir) root, root.isSome⟩
+  let baseDir ← sourceRoot (ancestors dir) root
+  let packages ← Package.load baseDir
+  let base : Root := ⟨baseDir, root.isSome, packages[""]!.scope⟩
   let entry ← readUnit base path file.toString
   let mut modules := #[]
   let initial := scan old entry
@@ -147,19 +139,25 @@ private def loadCore (file : FilePath) (root : Option FilePath) (old : Option Im
         done := done.insert top.name
       continue
     stack := stack.push {top with pending := rest}
-    if done.contains t.text then continue
-    let next ← resolve base t
-    if next == path || names[next]? == some t.text then
+    let target := top.source.scope.resolve t.text
+    if target.path.isEmpty then
+      throw (IO.userError s!"IMPORT: PACKAGE: {t.location}: {t.text} 是包名，请指定包内模块")
+    let key := target.key
+    if done.contains key then continue
+    let project := packages[target.owner]!
+    let owner : Root := ⟨project.src, target.owner.isEmpty && root.isSome, project.scope⟩
+    let next ← resolve owner t target.path
+    if next == path || names[next]? == some key then
       let chain := stack.toList.map fun f => if f.name.isEmpty then entry.file else f.name
-      let cycle := String.intercalate " -> " (chain ++ [t.text])
+      let cycle := String.intercalate " -> " (chain ++ [key])
       throw (IO.userError s!"IMPORT: CYCLE: {t.location}: {cycle} ({next})")
     if let some other := names[next]? then
-      throw (IO.userError s!"IMPORT: ALIAS: {t.location}: {other} 和 {t.text} 指向同一文件 {next}")
-    names := names.insert next t.text
-    let src ← atImport t (readUnit base next next.toString)
+      throw (IO.userError s!"IMPORT: ALIAS: {t.location}: {other} 和 {key} 指向同一文件 {next}")
+    names := names.insert next key
+    let src ← atImport t (readUnit owner next next.toString)
     let pending := scan old src
     if old.isSome then fresh := fresh.insert src.file (src,pending)
-    stack := stack.push ⟨t.text, src, pending⟩
+    stack := stack.push ⟨key, src, pending⟩
   return ({toSourceUnit := entry, modules}, ⟨fresh⟩)
 
 def load (file : FilePath) (root : Option FilePath := none) : IO SourceText := do

@@ -1,0 +1,7 @@
+pub struct Summary {
+    breaks: i32
+}
+
+pub fn merge = (left: Summary, right: Summary) -> Summary {
+    Summary(left.breaks + right.breaks)
+}

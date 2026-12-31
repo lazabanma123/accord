@@ -1,0 +1,2 @@
+[dependencies]
+sumtree = { path = "../sumtree" }

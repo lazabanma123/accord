@@ -1,0 +1,5 @@
+import rope.text;
+
+fn main = () -> i32 {
+    line_count(18, 23)
+}

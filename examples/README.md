@@ -69,6 +69,8 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 本地模块
 
+[本地包依赖](../docs/language/README.md#本地包依赖)用[编辑器入口](packages/editor/src/main.ac)、[Rope](packages/rope/src/text.ac) 和 [SumTree](packages/sumtree/src/summary.ac) 演示跨包导入。两段文本共含 41 个换行符，运行 `lake exe accord examples/packages/editor/src/main.ac` 得到 42 行。示例只合并计数。
+
 [入口](imports/src/main.ac)通过 `import math.digits;` 调用[另一个文件](imports/src/math/digits.ac)公开的 `combine`。从仓库根目录运行 `lake exe accord --native examples/imports/src/main.ac` 得到 42。详见[导入规则](../docs/language/README.md#本地模块)。
 
 [按模块选择加法](module-values/src/main.ac)用 `import!` 分别绑定 [full](module-values/src/math/full.ac) 和 [ones](module-values/src/math/ones.ac)。两者都声明了公开的 `add` 和私有的 `finish`。从仓库根目录运行 `lake exe accord --native examples/module-values/src/main.ac` 得到 42。

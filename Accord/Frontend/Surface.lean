@@ -1,5 +1,6 @@
 import Accord.Frontend.Integer
 import Accord.Frontend.Decimal
+import Accord.Package.Scope
 
 /-! 新 L1 顺序子集。保留位置，以便在执行前报告名字、类型与所有权错误。 -/
 namespace Accord
@@ -9,6 +10,7 @@ structure SourceUnit where
   body : String
   file : String := ""
   header : Option (String × String) := none
+  scope : Package.Scope := {}
   deriving BEq
 
 structure SourceText extends SourceUnit where

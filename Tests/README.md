@@ -38,8 +38,9 @@ lake exe accord --check examples/invalid/moved.ac
 | 函数、固有方法和接口扩展 | `lake exe accord examples/methods.ac` 和 `lake exe accord examples/collection-methods.ac` 都返回 42。`CheckC11` 对照 Clang 结果与清理次数 |
 | 接口实现唯一性、泛型重叠和资源归属 | `lake env lean --run Tests/Checks/CheckCoherence.lean` |
 | 标准库目录、项目源码根和导入可见性 | `lake env lean --run Tests/Checks/CheckImports.lean` |
+| 本地路径依赖、同名模块、菱形去重、包和模块环、跨包权限与移交 | `lake env lean --run Tests/Checks/CheckPackages.lean` |
 | 模块别名、同名文件和旧路径拒绝 | `lake env lean --run Tests/Checks/CheckModuleValues.lean` |
-| 修改目录前缀后的增量检查与恢复 | `lake env lean --run Tests/Checks/CheckIncremental.lean` |
+| 修改目录前缀、包清单和传递依赖后的增量检查与恢复 | `lake env lean --run Tests/Checks/CheckIncremental.lean` |
 | `parent!` 来源、自动归还、提前返回与跨模块调用 | `lake env lean --run Tests/Checks/CheckParentRelease.lean` |
 | 计数池、弱句柄、释放轨迹与私有字段 | `lake env lean --run Tests/Checks/CheckCounted.lean` |
 | 降级与缓存 | `lake build` 运行[解释器回归](Interpreter.lean)，区分 `type_of(make(1))` 与实际调用工厂的堆根和清理事件。`lake env lean --run Tests/Checks/CheckLowerCache.lean` 比较普通编译和缓存编译的结果、诊断及复用数 |

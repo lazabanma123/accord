@@ -60,11 +60,11 @@ F heap
 | `stdlib/collections/vec.ac` | `import std.collections.vec;` | `let v = import!(std.collections.vec);` |
 | `src/math/digits.ac` | `import math.digits;` | `let d = import!(math.digits);` |
 
-在[入口](../../examples/imports/src/main.ac)和其他 `.ac` 文件开头写 `import math.digits;`，从同一个源码根加载 [math/digits.ac](../../examples/imports/src/math/digits.ac)。源码根按[目录源码前缀](#目录源码前缀)的规则从入口确定。路径由点分隔的标识符组成，`std.*` 保留给内置标准库。解析实际路径后仍须在根内，不能跨入另一个项目。
+在[入口](../../examples/imports/src/main.ac)和其他 `.ac` 文件开头写 `import math.digits;`，从同一个源码根加载 [math/digits.ac](../../examples/imports/src/math/digits.ac)。源码根按[目录源码前缀](#目录源码前缀)的规则从入口确定。路径由点分隔的标识符组成，`std.*` 保留给内置标准库。跨项目导入需要声明[本地包依赖](#本地包依赖)。每个模块的实际路径都必须留在所属包的源码根内。
 
 - 直接导入可使用依赖的 `pub fn`、`pub struct`、`pub enum` 和 `pub interface`。公开枚举带出变体，公开接口带出方法。普通名字默认私有。模块之间不自动转发导入。依赖的公开签名不能直接提及本文件的私有类型。
 - 只有入口能声明 `main`。依赖的 `pub fn` 供调用方使用。`--api` 和 C 导出只公开入口选择的函数。授权仍由调用命令指定。
-- 多条依赖路径到达同一个模块只加载一次。同文件重复写同一条开放导入 `import`、循环导入、两个模块路径指向同一实际文件都会报错。仅用开放导入时沿用共用顶层名字表的规则，跨文件同名声明即使私有也会冲突。
+- 多条依赖路径到达同一个模块只加载一次。同文件重复开放导入、循环导入、同一包内两个不同模块路径指向同一实际文件都会报错。入口项目只用开放导入时仍共用顶层名字表，项目内跨文件同名声明即使私有也会冲突。
 - 每个文件分别选前缀并展开 L2 宏。一个模块导入的宏不改变另一个文件的语法。前缀里的普通声明会随每个文件各插入一次，共享实现应移入独立模块。前缀导入同目录模块时应留意该模块也会继承前缀，可能形成自导入。
 
 用 `let m = import!(math.full);` 把模块绑定到文件、函数或块中，只通过 `m.add` 等限定名访问公开成员。不同的绑定模块可以各有同名函数和私有辅助函数。同一路径可取多个别名。可以写 `let a = m;` 或 `let plus = m.add;`。标准库也支持 `let s = import!(std); let i = s.numeric.int;`。单独的目录不能充当普通模块。旧短路径须改为[目录中的完整路径](../../stdlib/README.md)。函数名保持不变，例如导入 `std.collections.vec` 后仍写 `vec.len(xs)`。
@@ -72,6 +72,29 @@ F heap
 参数 `m: Module` 只在编译期使用。调用时一次给齐实参，编译器按模板和模块路径组合生成函数，别名复用同一实例。实例数受 `--l2-instances` 限制。运行时不能传递、储存或返回模块。见[按模块选择加法](../../examples/module-values/src/main.ac)。
 
 分别运行 `lake env lean --run Tests/Checks/CheckImports.lean` 和 `lake env lean --run Tests/Checks/CheckModuleValues.lean` 验证[开放导入](../../Accord/Frontend/LocalModules.lean)和[绑定模块](../../Accord/Frontend/ModuleValues.lean)。
+
+## 本地包依赖
+
+假设 `editor/`、`rope/` 和 `sumtree/` 并排放置。每个包在根目录放一份 `accord.toml`，源码放在 `src/`。没有依赖时清单可以留空。在 [editor/accord.toml](../../examples/packages/editor/accord.toml) 中声明 Rope 的位置。
+
+```toml
+[dependencies]
+rope = { path = "../rope" }
+```
+
+[编辑器入口](../../examples/packages/editor/src/main.ac)写 `import rope.text;` 就能调用 [rope/src/text.ac](../../examples/packages/rope/src/text.ac) 公开的 `line_count`。也可以写 `let r = import!(rope.text);`，然后调用 `r.line_count(18, 23)`。包名后必须写模块路径。
+
+Rope 在[自己的清单](../../examples/packages/rope/accord.toml)里声明 SumTree。编辑器无需重复声明。若编辑器也想直接导入 `sumtree.summary`，就要在自己的清单里写出这项依赖。从仓库根目录运行下面的示例，检查输出 `OK`，执行返回 42。
+
+```sh
+lake exe accord --check examples/packages/editor/src/main.ac
+lake exe accord examples/packages/editor/src/main.ac
+```
+
+- `path` 相对于声明它的清单目录。只支持本地相对路径，依赖目录必须包含 `accord.toml` 和 `src/`。编译器逐份检查清单，拒绝包依赖环。实际源码按导入加载，同一实际目录下的同一模块只加载一次。
+- 左边的名字是当前包的别名，须为合法标识符，不能使用 `std` 或与源码根下的模块、目录重名。可以换别名，目录名无需和它一致。
+- 包内的 `import util;` 从本包的源码根查找。各依赖包可以有同名模块和私有函数。如果两个模块都公开了 `get`，用 `import!` 分别绑定后调用。入口仍负责授予所需能力。
+- 入口优先读取源码根内的清单。若根为 `src/` 且自身没有项目标记，也会查它的直接上级。独立文件和没有清单的项目仍能照常运行。增量构建每次重读清单，修改本地依赖后可以直接重新构建。
 
 ## 目录源码前缀
 
@@ -81,7 +104,7 @@ F heap
 lake exe accord --trace examples/modules/src/main.ac
 ```
 
-- CLI 默认以向上遇到的第一个 `src` 目录或含 `accord.toml`、`.git` 的目录为查找边界，包含该目录。只检查标记是否存在。都没有时，文件位于当前工作目录树内就以工作目录为界，否则只查源文件所在目录。
+- CLI 默认以向上遇到的第一个 `src` 目录或含 `accord.toml`、`.git` 的目录为查找边界，包含该目录。读取上一级的包清单不会扩大前缀查找范围。都没有时，文件位于当前工作目录树内就以工作目录为界，否则只查源文件所在目录。
 - 非标准布局可用 `lake exe accord --source-root DIR --check FILE.ac`。DIR 必须包含源文件。它替代 `src` 约定，遇到更近的项目标记依然停止。路径按实际文件解析，拒绝指向边界之外的前缀。
 - 两份源码按顺序分词后拼接，诊断保留各自的文件名和行号。前缀可以包含普通声明或导入。拼接后仍要求导入位于所有声明之前，重名和重复导入照常报错。直接传入 `.ach` 时只读取它自身。
 - 所有接收源码的 CLI 模式使用同一规则。`--api-diff` 只读 JSON。Lean 中直接传入字符串时不访问文件系统。需要目录语义时先用 `Accord.SourceText.load` 加载。
