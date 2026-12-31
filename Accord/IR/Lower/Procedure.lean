@@ -76,6 +76,15 @@ def lowerProcedure (fs : Module) (modes : Modes) (f : Func) : Check Procedure :=
   for (arg,t) in f.params do
     if !t.resource then checkPlain fs arg t
     base := (← base.bind arg t).1
+  for (formal,steps) in f.viewParams do
+    let arg ← base.visible {f.name with text := formal}
+    unless params[arg.id-1]? == some .shared do
+      throw (f.name.error "LOAN: 子路径需要共享形参")
+    let path ← steps.mapM fun (idx,k) => do
+      let i ← base.visible idx
+      requireTy idx (.integer .usize) i.ty
+      return (i.id,k)
+    base := {base with views := (arg.id,path) :: base.views}
   if f.result.resource then
     base := {base with output := some base.nextId, nextId := base.nextId + 1}
   let b ← lowerBlock fs f.result base f.name f.body

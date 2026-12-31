@@ -1,4 +1,5 @@
 import Accord.Proof.AccessState
+import Accord.Proof.SlotPath
 
 /-! 解释器对值栈中的描述符、字节和定长数组的实际检查。
     堆上的读取与写入由相邻的 mem 指令负责。在这里只追踪这些操作数和结果。 -/
@@ -281,7 +282,41 @@ theorem child {x p ms} (h : Access.Valid ms f) (ok : storageOp f (.child x p) = 
   cases ok
   exact ⟨_,_,hs,ht,h.live hs,h.live ht,rfl,rfl⟩
 
+inductive ObservedSlot : SlotResult → Stored → Value → Prop where
+  | payload : ObservedSlot .payload (.owned n fields) (.scalar (decode n))
+  | absent : ObservedSlot .absent .vacant (.scalar 0)
+  | field : ObservedSlot .field (.value v) v
+  | item : ObservedSlot (.item layout) (.value v) v
+
+def Inspection (f g : Frame) (b : Nat) (path : SlotPath) (kind : SlotResult) : Prop :=
+  ∃ slot xs part raw v tail, f.env b = some slot ∧ (f.heap.data slot).isSome ∧
+    f.trees[slot]? = some xs ∧ Reaches f xs path part ∧ ObservedSlot kind part v ∧
+    f.stack = .scalar raw :: tail ∧ g.stack = v :: tail ∧
+    g.trees = f.trees ∧ g.heap = f.heap ∧ g.env = f.env ∧ g.exec.remaining = f.exec.remaining
+
+theorem inspection {b path kind ms} (h : Access.Valid ms f)
+    (ok : storageOp f (.inspect b path kind) = .ok g) : Inspection f g b path kind := by
+  simp only [storageOp] at ok
+  obtain ⟨⟨v,r⟩,one,rest⟩ := bind_ok ok
+  have stack := pop_stack one
+  rw [pop_shape one] at rest
+  cases v <;> try contradiction
+  dsimp only at rest
+  split at rest
+  · rename_i slot live
+    split at rest
+    · rename_i xs trees
+      split at rest <;> try contradiction
+      all_goals
+        rename_i hit
+        cases rest
+        exact ⟨slot,xs,_,_,_,_,live,h.live live,trees,inspect_reaches hit,by constructor,
+          stack,rfl,rfl,rfl,rfl,rfl⟩
+    contradiction
+  contradiction
+
 def Bounds (f g : Frame) : StorageOp → Prop
+  | .inspect b path kind => Inspection f g b path kind
   | .arrayRepeat n _ => Repeated f g n
   | .arrayGet _ => ArrayRead f g
   | .arraySet => ArrayWrite f g
@@ -299,6 +334,7 @@ def Bounds (f g : Frame) : StorageOp → Prop
 theorem bounds {ms op} (h : Access.Valid ms f) (ok : storageOp f op = .ok g) : Bounds f g op := by
   cases op with
   | arrayRepeat => exact array_repeat ok
+  | inspect => exact inspection h ok
   | arrayGet => exact array_get ok
   | arraySet => exact array_set ok
   | reserve => exact reserve ok

@@ -1,6 +1,7 @@
 import Accord.IR.Lower.Expr
 import Accord.IR.Lower.Cleanup
 import Accord.IR.Lower.Storage
+import Accord.IR.Lower.Loan
 
 /-! 先在原环境求值，再绑定、替换或交回结果。语句产生的指令只在此处组合一次。 -/
 namespace Accord.Lower
@@ -40,8 +41,8 @@ private def prepare (fs : Module) (c : Context) (expected : Option Ty) (e : Expr
     if b.ty == .storage then throw (x.error "COPY: Buffer 不能克隆")
     if let .handle .. := b.ty then throw (x.error "COPY: 外部句柄不允许 clone")
     -- 复合值已拆到单个叶子。
-    let op := if b.ty.resource then Op.mem (.read b.id) b.label else .get b.id
-    return {ty := b.ty, ops := [op]}
+    let ops ← if b.ty.resource then c.readOps x b else pure [.get b.id]
+    return {ty := b.ty, ops}
   | .var x =>
     if c.local? x then
       let b ← c.lookup x
@@ -99,6 +100,7 @@ private def returnValue (fs : Module) (c : Context) (t : Token) (e : Expr) (ty :
 def lowerReturn (fs : Module) (c : Context) (t : Token) (e : Expr) (result : Ty)
     (frames : List ScopeFrame) : Check (Context × Code) := do
   let (out,ops) ← returnValue fs c t e result
+  checkLoanOps c t ops
   let keep ← handback out t
   let tail ← exitCode out t frames .returned keep
   -- 返回表达式中的调用也会绑定临时值。后续分支不得复用其逻辑编号。
@@ -115,7 +117,8 @@ private def declareValue (fs : Module) (c : Context) (t : Token) (ann : Option T
     -- 枚举克隆只复制激活的叶子。其余位置只保留相同的投影形状。
     if let .clone x := rhs then
       let b ← expectOwner c x
-      return (out,[.duplicate b.id id c.freeSlot b.label (ctx.label id)])
+      if (← c.viewPath x).isEmpty then
+        return (out,[.duplicate b.id id c.freeSlot b.label (ctx.label id)])
     return (out,p.ops ++ [op])
   return (ctx,p.ops ++ [.set id])
 
@@ -188,15 +191,57 @@ private def replaceValue (fs : Module) (c : Context) (target : Token) (rhs : Exp
   let owners := if keep.isSome then old :: c.owners else c.owners
   return ({ctx with owners},ops)
 
+-- 内联字段由包含它的 Copy 值保护。借用数组字段的某一格时先登记
+-- 整个字段的归还，退出时就会先还元素、再依次重建外层记录。
+private def borrowField (fs : Module) (c : Context) (t root key : Token)
+    (mode : Intent) (ann : Option Ty) : Check (Context × List Op) := do
+  let b ← c.lookup root
+  let (ty,ops) ← scalar fs c (.field root key)
+  if let some want := ann then requireTy t want ty
+  let exclusive := mode == .writeback
+  let locked ← lockHost c root exclusive
+  let (out,id) ← locked.bind t ty
+  let mut out := protectSlot out id exclusive
+  if exclusive then
+    let (_,_,save) ← updateField fs out t (.var t) b.id b.ty [.get b.id] (key.text.splitOn ".")
+    let action : SlotReturn := ⟨id,save ++ [.set b.id],[],false⟩
+    out := {out with slotReturns := action :: out.slotReturns}
+  return (out,ops ++ [.set id])
+
 def lowerBind (fs : Module) (c : Context) (t : Token) (ann : Option Ty) (expr : Expr) :
     Check (Context × List Op × Option String) := do
   if let .call k args := expr then
+    if k.text == "#view" then
+      let some ty := ann | throw (k.error "LOAN: 缺少子路径类型")
+      let #[.var src,.var i,.num _ j] := args | throw (k.error "LOAN: 无效的子路径")
+      let (out,ops) ← bindView c t ty src i j
+      return (out,ops,none)
+    if let some mode := k.loan? then
+      let some ty := ann | throw (t.error "LOAN: 借用需要显式类型")
+      match args with
+      | #[.var src] => return (← bindLoan c t ty mode src,[],none)
+      | #[.field root key] =>
+        let (out,ops) ← borrowField fs c t root key mode (some ty)
+        return (out,ops,none)
+      | #[.field root key,.var i] =>
+        let temp := {t with text := s!"#arrayField{c.nextId}"}
+        let (ctx,pre) ← borrowField fs c temp root key mode none
+        let (out,ops) ← bindIndex fs ctx t ty mode temp i none
+        return (out,pre ++ ops,none)
+      | #[.var src,.var i] =>
+        let (out,ops) ← bindIndex fs c t ty mode src i none
+        return (out,ops,none)
+      | #[.var src,.var i,.var len] =>
+        let (out,ops) ← bindIndex fs c t ty mode src i (some len) (k.text == "#mutBox")
+        return (out,ops,none)
+      | _ => throw (t.error "LOAN: 需要局部变量或独立字段")
     if k.text == "#element_take" || k.text == "#element_get" then
       let (out,ops) ← elementRead fs c t ann args
       return (out,ops,none)
   let restore ← if c.captureNames.contains t.text then do
       let .var home := expr | throw (t.error "CAPTURE: 写回目标必须是绑定")
       let b ← c.lookup home
+      if c.loans.any (·.root == b.id) then throw (home.error "CAPTURE_REF: 局部借用不能由闭包持有")
       if c.readOnly.contains b.id then throw (home.error "ACCESS: 不能独占捕获 ref 参数")
       pure (some (b.id,c.nextId))
     else pure none

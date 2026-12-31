@@ -18,6 +18,13 @@ private def recordFields : Active.Fields := [(7,.cell .i32), (8,.cell .i32)]
 #guard Active.extracted protectedRow (.openCell 1 recordFields []) == [8]
 #guard !Active.packs protectedRow {} (.elements (.swapLast 1 2) {size := 8,alignment := 8})
 
+-- 整格交接只保护真实的所有者。不能凭借这个标志越过屏障，或交换受保护的前缀。
+private def slotSwap := Op.elements (.swapLast 1 2) {size := 8, alignment := 8, loan := true}
+#guard Active.packs {rule := some (.marker 0)} {} slotSwap
+#guard !Active.packs {rule := some (.marker 0)} {} (.elements (.swapLast 1 2) default)
+#guard !Active.packs {rule := some .barrier} {} slotSwap
+#guard !Active.packs protectedRow {} slotSwap
+
 -- 直接检查代表程序的端口。只依赖名字之间的关系，不固定降解器的编号。
 private def proc (ps : Array Procedure) (name : String) : IO Projection := do
   let some p := ps.find? (·.name == name) | throw (IO.userError s!"missing {name}")
@@ -253,5 +260,5 @@ def main : IO Unit := do
   unless tally.callsWithNames > 0 && tally.emptyEntries > accepted do
     throw (IO.userError "缺少带资源交接的调用或空帧函数入口")
   IO.println s!"checked={accepted} rejected={rejected} procedures={tally.total} direct={tally.direct} returns={tally.returns} loops={tally.loops} replay={tally.replay} probes={probes}"
-  unless accepted == 74 && rejected == 37 && probes == 7 && tally.seen.length == 30 do
+  unless accepted == 75 && rejected == 38 && probes == 7 && tally.seen.length == 30 do
     throw (IO.userError "样例覆盖变化，请与 CheckC11 的清单核对")

@@ -67,7 +67,7 @@ partial def ty : Parser Ty := do
     return .arrow (if ps == #[.unit] then [] else ps.toList) r
   let t ← next
   if ["ref","mut"].contains t.text then
-    throw (t.error "PARAM: ref 和 mut 只能修饰函数形参")
+    throw (t.error "PARAM: ref 和 mut 只能修饰形参或局部借用")
   if t.text == Stdlib.cellName then
     expect "("
     let a ← ty
@@ -359,8 +359,21 @@ mutual
       let names ← argumentsOf name false
       expect "="
       return .unpack x names (← name)
-    let ann ← if ← accept ":" then some <$> ty else pure none
+    let typed ← accept ":"
+    let mode ← if typed then intent else pure .byValue
+    let ann ← if typed then some <$> ty else pure none
     expect "="
+    if mode != .byValue then
+      let key := {x with text := if mode == .readOnly then "#ref" else "#mut"}
+      let root ← name
+      let place ← path root
+      let src := if root.text == place.text then Expr.var root
+        else Expr.field root {place with text := (place.text.drop (root.text.length+1)).toString}
+      if ← accept "[" then
+        let index ← expr
+        expect "]"
+        return .bind x ann (.call key #[src,index])
+      return .bind x ann (.call key #[src])
     let (rhs,pat) ← bindingValue
     if let some pat := pat then return .bindMatch pat x ann rhs
     return .bind x ann rhs
@@ -451,6 +464,22 @@ mutual
       let p ← peek
       if ← accept "let" then
         let b ← binding
+        if let .bind x ann (.call op args) := b then
+          if op.loan?.isSome then
+            if let #[src,idx] := args then
+              unless ← accept "else" do throw (x.error "BOUNDS: 按下标借用必须提供 else 退出分支")
+              let no ← block
+              let i := {x with text := s!"#index{(← get).pos}"}
+              let guard := {x with text := "#inBounds"}
+              let inputs := #[src,Expr.var i]
+              code := code.push (.bind i (some (.integer .usize)) idx)
+              code := code.push (.branch guard (.call guard inputs) #[] no)
+              code := code.push (.bind x ann (.call op inputs))
+            else code := code.push b
+            -- 两种局部借用均不能进入闭包环境。实际读写权限跟随 op。
+            modify fun s => {s with locals := (x.text,.readOnly) :: s.locals}
+            expect ";"
+            continue
         code := code.push b
         let names := match b with
           | .bind x .. | .bindMatch _ x .. => [x]

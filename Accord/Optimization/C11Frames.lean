@@ -19,6 +19,9 @@ private def visitOp {m : Type → Type} [Monad m] (v : Nat → m Nat) (op : Op) 
   | .gather xs => return .gather (← fields xs)
   | .seal r xs => return .seal r (← fields xs)
   | .openCell r xs slots => return .openCell r (← fields xs) slots
+  | .storage (.inspect root path result) =>
+    let path ← path.mapM fun (i,col) => do return (← v i,col)
+    return .storage (.inspect root path result)
   | .elements e l =>
     let e ← match e with
       | .append x y ty => pure (ElementOp.append x (← field y ty) ty)

@@ -19,6 +19,9 @@ lake exe accord --check examples/invalid/moved.ac
 
 | 要验证的行为 | 命令 |
 | --- | --- |
+| 局部借用与宿主冲突 | `lake exe accord examples/lexical-loans.ac` 返回 42，`lake exe accord --heap-limit 5 examples/lexical-loans.ac` 返回 22。`lake exe accord --check examples/invalid/loan-busy.ac` 应拒绝仍被独占的宿主，报告 `LOAN_BUSY` |
+| 下标、越界、退栈与资源计数 | `lake env lean --run Tests/Checks/CheckVecRecords.lean` 比对解释器与 Clang，覆盖[嵌套循环](fixtures/loan-control.ac)、[可空载荷](fixtures/loan-variant.ac)、分配失败与提前归还。`lake env lean --run Tests/Checks/CheckLowerCache.lean` 核对换下标和换字段列的区别 |
+| 跨函数借读和嵌套独占 | `lake exe accord --heap-limit 16 Tests/fixtures/loan-matrix.ac` 用 16 个槽完成 135 次更新，返回 42。改成 15 时最后一次封箱失败，返回 −999。`CheckVecRecords` 另核对两条路径上的释放数 |
 | L2 六种反射视图、局部别名、嵌套遮蔽、预算及 L1 擦除 | `lake env lean --run Tests/Checks/CheckViewLoops.lean` |
 | 未激活的资源列经 mut 写回 | `lake exe accord --heap-limit 1 Tests/fixtures/return-activation.ac` 返回 42。`CheckC11` 对照分配和释放各一次 |
 | 字段写回与提前返回 | `lake exe accord --trace examples/update.ac` 返回 9，两个对象各释放一次。`CheckC11` 另核对成功路径和失败前写入 |

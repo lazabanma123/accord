@@ -73,6 +73,13 @@ def main (args : List String) : IO Unit := do
     if array_get(d, 1) != (-9223372036854775808) { return -4; }
     if array_get(e, 1) != 18446744073709551615 { return -5; }
     42")
+  verify tool ("struct S { a: Array(i32,3), n: i32 } impl Copy for S {} " ++ entry "
+    let s = S(array_repeat(3,7), 28);
+    let original = s;
+    { let x: mut i32 = s.a[1] else { return -1; }; x = 14; }
+    if array_get(original.a,1) != 7 { return -2; }
+    let x: mut i32 = s.a[3] else { return s.n + array_get(s.a,1); };
+    x")
   let start := "let a: Array(i32, 2) = array_repeat(2, 0); "
   verify tool (entry (start ++ "array_get(a, 2)")) true
   verify tool (entry (start ++ "a = array_set(a, 2, 42); 0")) true
@@ -91,4 +98,4 @@ def main (args : List String) : IO Unit := do
     | .error msg => unless msg.contains why do throw (IO.userError s!"{s}\n{msg}")
     | .ok _ => throw (IO.userError s!"缺少 {why} 拒绝 {s}")
   IO.println layout
-  IO.println "Fixed arrays OK: 4 results, 3 bounds failures, 9 static rejections"
+  IO.println "Fixed arrays OK: 5 results, 3 bounds failures, 9 static rejections"

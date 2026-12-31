@@ -1,0 +1,65 @@
+import std.collections.vec;
+
+fn peek = (row: ref Vec(Owned(i32)), j: usize) -> i32 {
+    let cell: ref Owned(i32) = row[j] else { return -101; };
+    cell.read()
+}
+
+fn read_cell = (rows: ref Vec(Vec(Owned(i32))), i: usize, j: usize) -> i32 {
+    let row: ref Vec(Owned(i32)) = rows[i] else { return -100; };
+    peek(row, j)
+}
+
+fn create = n: i32 -> Result(Vec(Owned(i32)), AllocError) {
+    let row = Vec.try_new(Owned(i32), 3).try!();
+    let x = heap.new(n);
+    let y = heap.new(n + 1);
+    let z = heap.new(n + 2);
+    let a = row.try_push(x).try!();
+    let b = row.try_push(y).try!();
+    let c = row.try_push(z).try!();
+    Ok(row)
+}
+
+fn run = () -> Result(i32, AllocError) {
+    let rows = Vec.try_new(Vec(Owned(i32)), 3).try!();
+    let start = 0;
+    while start < 9 {
+        let row = create(start).try!();
+        let m = rows.try_push(row).try!();
+        start = start + 3;
+    }
+    // 共 16 个资源槽。外层 1 个，每行各 1 个封箱、1 个向量缓冲区、3 个 Owned。
+    // 每轮按下标重读前一轮的结果，内外两层都经过首格、中间格和末格。
+    let cycle = 0;
+    while cycle < 15 {
+        cycle = cycle + 1;
+        let expected = cycle - 1;
+        let i: usize = 0;
+        while i < 3 {
+            let j: usize = 0;
+            while j < 3 {
+                let pre = read_cell(rows, i, j);
+                if pre != expected { return Ok(-5); }
+                expected = expected + 1;
+                {
+                    let row: mut Vec(Owned(i32)) = rows[i] else { return Ok(-1); };
+                    let cell: mut Owned(i32) = row[j] else { return Ok(-2); };
+                    cell.write(cell.read() + 1);
+                    if cell.read() != pre + 1 { return Ok(-3); }
+                }
+                if read_cell(rows, i, j) != pre + 1 { return Ok(-4); }
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+    }
+    Ok(42)
+}
+
+fn main = () -> i32 {
+    match run() {
+        Ok(n) => { return n; }
+        Err(_) => { return -999; }
+    }
+}

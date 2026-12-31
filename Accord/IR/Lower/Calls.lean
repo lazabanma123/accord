@@ -50,6 +50,11 @@ def arguments (c : Context) (t : Token) (f : Func)
       let .var x := arg | throw (t.error "ARG: 资源或写回实参需要已绑定的名字")
       let b ← c.lookup x
       requireTy x ty b.ty
+      if !c.views.isEmpty || !f.viewParams.isEmpty then
+        let path ← c.viewPath x
+        let expected := (f.viewParams.lookup formal.text).getD []
+        unless (path.isEmpty || mode == .shared) && path.map Prod.snd == expected.map Prod.snd do
+          throw (x.error "LOAN: 不能将槽位视图当作完整的根传递")
       if (mode.exclusive && readers.contains b.id) ||
           actuals.any (fun (p,id) => id == b.id && (p.exclusive || mode.exclusive)) then
         throw (x.error s!"ALIAS: {x.text} 与独占实参重叠")

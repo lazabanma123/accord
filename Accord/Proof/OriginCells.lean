@@ -164,7 +164,7 @@ theorem elements {op l} (h : Sourced ps f) (ok : Run.elements f op l = .ok g) :
   case take =>
     repeat' first | contradiction | split at rest
     all_goals
-      rename_i part hit _
+      rename_i part hit _ _
       obtain ⟨b,one,eq⟩ := bind_ok rest
       have hb := unpack (f := {f with trees := f.trees.insert s #[part]})
         ⟨h.stack,h.vars,h.result,h.trees.insert s (by simpa [Parts] using xs.last hit)⟩ one

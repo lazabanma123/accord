@@ -106,7 +106,7 @@ private def lexFile (src file : String) : Except String (Array Token) := do
           while i < chars.size && chars[i]!.isDigit do i := i+1
       else if ["&&","->","=>","==","!=","<=",">=","<<",">>"].contains pair then
         i := i + 1
-      else if pair == "||" || !"(){}:;,.+-*/%=<>!#\"&|^".toList.contains c then
+      else if pair == "||" || !"(){}[]:;,.+-*/%=<>!#\"&|^".toList.contains c then
         throw ((Token.mk "" line (start+1) file false).error s!"无法识别字符 {c}")
       -- parent!(x) 是签名标注，保留括号并让标记穿过 L2。
       if c == '(' && out.size ≥ 2 && out.back!.text == "!" && out[out.size-2]!.text == "parent" then
@@ -353,10 +353,17 @@ structure ReleasePlan where
   tags : List (Token × Nat)
   deriving Inhabited, Repr
 
--- 修饰词属于形参，不构造可存储的类型。内部生成的捕获形参没有源码声明。
+-- 修饰词属于形参或局部绑定，不构造可存储的类型。内部生成的捕获形参没有源码声明。
 inductive Intent where
   | byValue | readOnly | writeback
   deriving Inhabited, Repr, BEq
+
+-- 仅供 let 展开。词法器不把 # 和源码标识符合成一个名字。
+def Token.loan? (t : Token) : Option Intent :=
+  match t.text with
+  | "#ref" => some .readOnly
+  | "#mut" | "#mutBox" => some .writeback
+  | _ => none
 
 structure Func where
   name : Token
@@ -380,6 +387,9 @@ structure Func where
   restores : List String := []
   outputs : Option (List Ty) := none
   widths : List Nat := []
+  -- 降级时生成。共享形参沿这些下标和静态列读取实参的子树。
+  -- 随签名进入增量缓存键，调用者无须检查目标的函数体。
+  viewParams : List (String × List (Token × Option Nat)) := []
   constraints : List (Token × Token) := []
   inferred : List Token := []
   instantiatedAt : Option Token := none

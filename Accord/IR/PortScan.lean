@@ -144,6 +144,7 @@ def containers : Op → List Nat
 -- 必须有物理槽的名字。共享实参可指向同一槽。
 def roots : Op → List Nat
   | .storage (.child x parent) => [x,parent]
+  | .storage (.inspect x ..) => [x]
   | .launch x _ => [x]
   | .host s none => if s.sync then [1] else []
   | op => containers op
@@ -156,6 +157,7 @@ def needed : Op → List Nat
   | op => roots op
 
 def valid : Op → Bool
+  | .storage (.inspect x path _) => x != 0 && !path.isEmpty
   | .seal b fs | .openCell b fs _ => b != 0 && !(ResultPorts.owners fs).contains b
   | .elements k _ => match k with
     | .relocate x y => x != 0 && y != 0 && x != y

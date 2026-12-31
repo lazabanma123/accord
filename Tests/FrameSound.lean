@@ -321,8 +321,8 @@ private def denied (p : Procedure) :=
     | .error e => e.startsWith "ACCESS:"
     | _ => false
 
-private def readItem := Op.elements (.get 1 3 2) ⟨1,1,[],.slots⟩
-private def writeItem := Op.elements (.set 1 2 3) ⟨1,1,[],.slots⟩
+private def readItem := Op.elements (.get 1 3 2) {size := 1, alignment := 1}
+private def writeItem := Op.elements (.set 1 2 3) {size := 1, alignment := 1}
 
 #guard (checkProcedures #[via .shared readItem]).toOption.isSome
 #guard (checkProcedures #[via .owned writeItem]).toOption.isSome

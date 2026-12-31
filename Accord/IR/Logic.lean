@@ -118,7 +118,7 @@ private def block (specs : Specs) (start : State) (ops : List Op) : Check State 
           let (v,r) := s.fresh
           s := {r with vars := r.vars.insert id v}
     | .storage .reserve => s := ((s.unknown 2).unknown).unknown
-    | .storage (.arrayRepeat ..) => s := s.unknown 1
+    | .storage (.arrayRepeat ..) | .storage (.inspect ..) => s := s.unknown 1
     | .storage .arraySet => s := s.unknown 3
     | .storage (.child ..) => pure ()
     | .storage .size | .storage .alignment | .storage (.packValue _) | .storage (.unpackValue _) => s := s.unknown 1

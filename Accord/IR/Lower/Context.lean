@@ -13,6 +13,22 @@ structure Binding where
   label : String
   deriving Inhabited
 
+-- alias 有独立的词法编号，访问时使用 root 的同一个实际槽。
+-- source 是本次借用的直接来源，独占再借时只暂停这个可见名字。
+structure LocalLoan where
+  alias : Option Nat
+  source : Nat
+  root : Nat
+  exclusive : Bool
+
+-- 只保存退出时要执行的普通指令和需收回的临时所有者。
+-- first 取本次借用分配的第一个编号，跨块退出时按帧边界逆序归还。
+structure SlotReturn where
+  first : Nat
+  ops : List Op
+  owners : List Nat := []
+  boxed : Bool := false
+
 structure Context where
   library : Option String := none
   modes : Modes := []
@@ -32,11 +48,27 @@ structure Context where
   restores : List (Nat × Nat) := []
   captureNames : List String := []
   readOnly : List Nat := []
+  loans : List LocalLoan := []
+  -- 同一个根可沿不同路径借读。路径属于可见的名字，不能只按根编号查询。
+  views : List (Nat × SlotPath) := []
+  slotReturns : List SlotReturn := []
+
+def Context.visible (c : Context) (x : Token) : Check Binding := do
+  let some b := c.vars.find? (·.token.text == x.text)
+    | throw (x.error s!"UNBOUND: {x.text}")
+  if c.loans.any (fun l => l.exclusive && l.source == b.id) then
+    throw (x.error s!"LOAN_BUSY: {x.text} 正被独占借用，请在借用块之外使用")
+  return b
+
+def Context.viewPath (c : Context) (x : Token) : Check SlotPath := do
+  return (c.views.lookup (← c.visible x).id).getD []
 
 def Context.lookup (c : Context) (x : Token) : Check Binding := do
   -- 最近的声明即使已移交也遮蔽外层。位置随绑定标识保存。
-  let some b := c.vars.find? (·.token.text == x.text)
-    | throw (x.error s!"UNBOUND: {x.text}")
+  let visible ← c.visible x
+  let b := match c.loans.find? (·.alias == some visible.id) with
+    | some l => {visible with id := l.root}
+    | none => visible
   if (c.restores.lookup b.id).isSome then
     throw (x.error s!"CAPTURE_BUSY: {x.text} 正由闭包独占，退出闭包作用域后才能访问")
   if let some atMove := c.moved.lookup b.id then
@@ -44,6 +76,12 @@ def Context.lookup (c : Context) (x : Token) : Check Binding := do
   if b.ty.resource && (c.state.env b.id).isNone then
     throw (x.error s!"RESOURCE: {x.text} 缺少有效所有者")
   return b
+
+def Context.readOps (c : Context) (x : Token) (b : Binding) : Check (List Op) := do
+  let read := Op.mem (.read b.id) b.label
+  let path ← c.viewPath x
+  if path.isEmpty then return [read]
+  return [read,.storage (.inspect b.id path .payload)]
 
 def Context.bind (c : Context) (x : Token) (ty : Ty) : Check (Context × Nat) := do
   let prior := c.vars.find? (·.token.text == x.text)

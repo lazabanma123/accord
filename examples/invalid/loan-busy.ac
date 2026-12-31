@@ -1,0 +1,18 @@
+import std.collections.vec;
+
+// 即使已经最后一次使用 x，独占借用也要等到当前块结束。
+fn run = () -> Result(i32, AllocError) {
+    let values = Vec.try_new(i32, 1).try!();
+    let n = values.try_push(21).try!();
+    let x: mut i32 = values[0] else { return Ok(-1); };
+    x = 42;
+    let k = values.try_push(0).try!();
+    Ok(42)
+}
+
+fn main = () -> i32 {
+    match run() {
+        Ok(n) => { return n; }
+        Err(_) => { return -99; }
+    }
+}

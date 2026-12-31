@@ -176,6 +176,30 @@ theorem slice_bounds {capacity cursor size alignment first last : Nat}
 -- 64 位长度和 6 位对齐之上保存当前游标，随原槽移动和交接。
 private def layoutBase : Nat := 2 ^ 70
 
+-- 整个查询都在同一帧、同一棵树上完成。只读取已初始化前缀，
+-- 不取出原元素，不创建别名所有者，也不把路径存入可返回的值。
+def Stored.project? (item : Stored) : Option Nat → Option Stored
+  | none => some item
+  | some i => match item with
+    | .owned _ fields => fields[i]?
+    | _ => none
+
+def inspectPath (f : Frame) (xs : Array Stored) : SlotPath → Option Stored
+  | [] => none
+  | (i,k) :: rest =>
+    match f.vars[i]? with
+    | some (.scalar n) =>
+      if 0 ≤ n then
+        match xs[n.toNat]? with
+        | some item =>
+          if rest.isEmpty then item.project? k
+          else match item.project? k with
+            | some (.owned _ children) => inspectPath f children.toArray rest
+            | _ => none
+        | none => none
+      else none
+    | _ => none
+
 def storageOp (f : Frame) (op : StorageOp) : Check Frame := do
   let push := fun (r : Frame) (n : Int) => {r with stack := .scalar n :: r.stack}
   if let .child x parent := op then
@@ -249,6 +273,14 @@ def storageOp (f : Frame) (op : StorageOp) : Check Frame := do
     unless layout / 64 ≥ size && 2 ^ (layout.toNat % 64) ≥ alignment do
       throw "LAYOUT: 存储大小或对齐不足"
     return push r v
+  | .inspect block path result, .scalar _ =>
+    let some slot := f.env block | throw "RESOURCE: 槽位宿主失效"
+    let some xs := f.trees[slot]? | throw "BOUNDS: 缺少初始化元素"
+    match result, inspectPath f xs path with
+    | .payload, some (.owned data _) => return push r (decode data)
+    | .absent, some .vacant => return push r 0
+    | .field, some (.value v) | .item _, some (.value v) => return {r with stack := v :: r.stack}
+    | _,_ => throw "BOUNDS: 槽位路径或载荷无效"
   | _, _ => throw "内部错误：存储操作的载荷类型不匹配"
 
 def popArgs (f : Frame) (count : Nat) : Check (List Value × Frame) := do
@@ -426,6 +458,10 @@ def openCell (initial : Frame) (root : Nat) (fields : List (Nat × Ty)) : Check 
         exec.events := f.exec.events.map (·.push s!"Move Owned #{root} -> #{id}")}
   return f
 
+-- 枚举内部的占位不能作为独立的资源元素暴露。
+def loanPart (l : CellLayout) (part : Option Stored) : Bool :=
+  !l.loan || (part matches some (.owned ..))
+
 -- 原始块仍在 E 的堆中。解释器只保存已初始化前缀，用下标访问；
 -- 移交整串时不改变元素配额，pop 后旧块不再承担该元素的清理义务。
 def elements (f : Frame) (op : ElementOp) (l : CellLayout) : Check Frame := do
@@ -455,6 +491,7 @@ def elements (f : Frame) (op : ElementOp) (l : CellLayout) : Check Frame := do
     return note {r with trees := r.trees.insert slot (xs.push part)} s!"Buffer push index={xs.size}"
   | .take _ item ty _ =>
     let some part := xs.back? | throw "BOUNDS: 空缓冲区"
+    unless loanPart l (some part) do throw "BUFFER: 借用的元素必须是完整对象"
     let rest := xs.pop
     let r ← openCell {f with trees := f.trees.insert slot #[part]} block [(item,ty)]
     let trees := if rest.isEmpty then r.trees else r.trees.insert slot rest
@@ -462,6 +499,7 @@ def elements (f : Frame) (op : ElementOp) (l : CellLayout) : Check Frame := do
   | .swapLast _ index =>
     let some (.scalar i) := f.vars[index]? | throw "BUFFER: 缺少下标"
     unless 0 ≤ i && i.toNat < xs.size do throw "BOUNDS: 元素未初始化"
+    unless loanPart l xs[i.toNat]? do throw "BUFFER: 借用的元素必须是完整对象"
     let updated := xs.swapIfInBounds i.toNat (xs.size - 1)
     return note {f with trees := f.trees.insert slot updated} s!"Buffer swap-last index={i}"
   | .set _ index item =>

@@ -204,10 +204,35 @@ theorem take {hint root} (h : Tracked root f)
   all_goals try contradiction
   split at rest
   all_goals try contradiction
+  split at rest
+  all_goals try contradiction
   obtain ⟨r,opened,eq⟩ := bind_ok rest
   have hs := pop h.toWithin h.attached src (by assumption) opened
   cases eq
   exact hs _
+
+-- 只收回实际拥有的元素。开箱后出现的枚举占位是另一层的字段，
+-- 不会让这一次取出的整格变为占位。
+theorem loan_take {hint} (checked : l.loan)
+    (tr : InBlock g f block id ty) (ok : elements f (.take block id ty hint) l = .ok g) :
+    g.vacant = f.vacant := by
+  obtain ⟨s,part,_,src,_,last,packed⟩ := tr
+  unfold elements at ok
+  dsimp only at ok
+  split at ok <;> try contradiction
+  obtain ⟨slot,live,rest⟩ := bind_ok ok
+  cases Except.ok.inj (live.symm.trans src)
+  split at rest <;> try contradiction
+  split at rest <;> try contradiction
+  rename_i v hit
+  split at rest <;> try contradiction
+  rename_i valid
+  have eq := congrArg List.getLast? last
+  rw [List.getLast?_concat,content,Array.getLast?_toList,hit] at eq
+  cases Option.some.inj eq
+  cases packed
+  case object => assumption
+  all_goals simp [loanPart,checked] at valid
 
 /-- 只度量这次交出的名字。普通值和空列都没有对象清理义务。 -/
 def debt (f : Frame) (id : Nat) (ty : Ty) : Nat :=

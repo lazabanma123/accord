@@ -1,4 +1,5 @@
 import Accord.IR.Lower.Procedure
+import Accord.IR.Lower.Views
 import Accord.IR.Allocation
 import Accord.IR.Loans
 import Accord.IR.Logic
@@ -58,6 +59,7 @@ private def compileCore (fs : Module) (entry : Bool) (cache : Option LowerCache)
   for f in fs.funcs do checkResolved f.name f.signature
   let (fs,parentTickets) ← Parent.run fs
   let (fs,modes) ← Expand.runWithModes fs parentTickets
+  let (fs,modes) ← Views.run fs modes
   -- lowerProcedure 只读取当前函数的函数体。其他声明按原顺序保留，包括
   -- 特化、布局、模块可见性和 FFI 契约。普通编译不构造缓存键或保存过程。
   let context := if cache.isSome then

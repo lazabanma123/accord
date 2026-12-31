@@ -87,6 +87,7 @@ def closeScopes (c : Context) (t : Token) (frames : List ScopeFrame)
   let mut chunks : Array Code := #[]
   let mut moved := c.moved
   let mut pending := c.restores
+  let mut slots := c.slotReturns
   for frame in frames do
     let mut returns := #[]
     let base := frame.entry
@@ -103,13 +104,23 @@ def closeScopes (c : Context) (t : Token) (frames : List ScopeFrame)
         moved := moved.filter (·.1 != home)
       else
         returns := returns.push (.get field) |>.push (.set home)
+    while let action :: rest := slots do
+      if action.first < base.nextId then break
+      slots := rest
+      for id in action.owners do
+        let some (next,[.free _]) := st.unwind [id]
+          | throw (t.error "LOAN_MOVE: 退出时必须归还完整的槽位")
+        st := next
+      returns := returns ++ action.ops.toArray
     let locals := (L1.Resume.locals base.state.toState c.owners).filter (!keep.contains ·)
     let some (out, ops) := st.unwind locals
       | throw (t.error "SCOPE: 无法清理局部对象")
     -- 归还之后、释放之前的表才是本层清理方法读取的环境。按层拼接，避免把外层归还提前。
     if !returns.isEmpty then chunks := chunks.push (.block returns.toList)
     if !ops.isEmpty then
-      chunks := chunks.push (← releaseCode {c with state := st, moved, restores := pending} ops)
+      let ready := {c with
+        state := st, moved, restores := pending, loans := base.loans, slotReturns := slots}
+      chunks := chunks.push (← releaseCode ready ops)
     st := out
     if dest.isNone || (frame.isLoop && dest != some .returned) then
       if moved.any (fun (id,_) => id < base.nextId && (base.moved.lookup id).isNone) then

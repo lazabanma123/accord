@@ -530,6 +530,86 @@ private def layout (m : Module) (t : Token) (ty : Ty) : Gen Layout := do
   modify fun s => {s with code := before}
   return v
 
+-- 和形参共用展开布局，各叶只登记别名。没有第二个所有者或 Release 计划。
+private def borrowPlace (m : Module) (env : Env) (x : Token) (ty : Ty)
+    (op : Token) (intent : Intent) (e : Expr) : Gen Env := do
+  let src ← argumentName op e
+  let alias := fun (dst : Token) (a : Ty) (home : Token) =>
+    emit (.bind dst (some a) (.call op #[.var home]))
+  let some (value,rest) ← locate env src | do
+    emit (.bind x (some ty) (.call op #[e]))
+    return (x.text,none) :: env
+  unless rest.isEmpty do
+    let .leaf k _ := value | throw (src.error "FIELD: 需要独立的字段")
+    emit (.bind x (some ty) (.call op #[.field k {src with text := String.intercalate "." rest}]))
+    return (x.text,none) :: env
+  requireType x (some ty) value.ty
+  if let .leaf t a := value then
+    alias x a t
+    return (x.text,none) :: env
+  let v ← layout m x ty
+  if let some marker := (lookup env src).bind (·.marker) then alias x .unit marker
+  else emit (.bind x (some .unit) .unit)
+  unless v.leaves.map Prod.snd == value.leaves.map Prod.snd do
+    throw (x.error "LOAN: 源布局与借用不一致")
+  for (dst,a) in v.leaves, (home,_) in value.leaves do alias dst a home
+  return (x.text,some ⟨v,some x,false,false,intent⟩) :: env
+
+-- 在检查过字段权限的宿主上只开放槽位。只有标准库中具体化的 Vec
+-- 才能走这里，普通记录即使有同名字段也不能把原始 Buffer 当作容器。
+private def indexed (m : Module) (env : Env) (site : Token) (src : Expr) :
+    Gen (Expr × Option (String × Token)) := do
+  let path ← argumentName site src
+  let some (v,rest) ← locate env path | return (src,none)
+  match v with
+  | .leaf k _ =>
+    if rest.isEmpty then return (.var k,none)
+    return (.field k {path with text := String.intercalate "." rest},none)
+  | .product n #[("buffer",.leaf b .storage),("len",.leaf len (.integer .usize))] =>
+    unless m.libraries.contains "collections.vec" && n.startsWith "Vec[" do
+      throw (site.error "LOAN: 需要标准库 Vec")
+    return (.var b,some (n,len))
+  | _ => throw (site.error "LOAN: 下标需要 Vec 或 Array")
+
+private def borrowIndex (m : Module) (env : Env) (x : Token) (ty : Ty) (op : Token)
+    (intent : Intent) (src : Expr) (index : Token) : Gen Env := do
+  let (base,vec) ← indexed m env op src
+  let mut args := #[base,.var index]
+  if let some (n,len) := vec then
+    unless n == "Vec[" ++ toString ty ++ "]" do throw (x.error s!"TYPE: 无法从 {n} 借用 {ty}")
+    -- 同时锁住具名宿主的标记。后续访问在源位置报冲突，不必等到
+    -- 实参展开后才指向内部的 buffer 或 len。字段宿主仍只冻结自身。
+    if intent == .writeback then
+      if let .var host := src then
+        if let some key := (lookup env host).bind (·.marker) then
+          emit (.bind (← fresh x "host") (some .unit) (.call op #[.var key]))
+    args := args.push (.var len)
+    if intent == .readOnly && (compound m ty || ty.resource) then
+      -- 只保留宿主、已求值的下标和静态列号。读取子树不执行 take，
+      -- 即使同一根上还有另一个视图，也不需要暂时撤掉任何所有者。
+      let h ← fresh x "source"
+      let count ← fresh x "length"
+      emit (.bind count (some (.integer .usize)) (.call op #[.var len]))
+      emit (.bind h (some .storage) (.call op #[base]))
+      let view := fun (dst : Token) (a : Ty) (k : Nat) =>
+        emit (.bind dst (some a) (.call {op with text := "#view"} #[.var h,.var index,.num op k]))
+      if !compound m ty then
+        view x ty 0
+        return (x.text,none) :: env
+      let v ← layout m x ty
+      emit (.bind x (some .unit) .unit)
+      for (dst,a) in v.leaves, j in [:v.leaves.length] do view dst a (j+1)
+      return (x.text,some ⟨v,some x,false,false,intent⟩) :: env
+    if compound m ty then
+      let box ← fresh x "slot"
+      let v ← layout m x ty
+      emit (.bind x (some .unit) .unit)
+      emit (.bind box (some (.cell ty)) (.call {op with text := "#mutBox"} args))
+      emit (.openCell box ty v.leaves)
+      return (x.text,some ⟨v,some x,false,false,intent⟩) :: env
+  emit (.bind x (some ty) (.call op args))
+  return (x.text,none) :: env
+
 private def receive (m : Module) (ms : Modes) (env : Env) (t : Token) (e : Expr)
     (ty : Ty) (fill : Option Token := none) (restore : List Token := []) : Gen (Layout × Array Expr) := do
   let .call target args ← rewrite m ms env e (fill.map (·.text))
@@ -825,6 +905,22 @@ private def scopeCallback (m : Module) (ms : Modes) (s : Stmt) : Gen Stmt := do
 private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array Stmt) : Gen Unit := do
   let mut env := start
   for stmt in body do
+    if let .branch p (.call k #[src,.var i]) _ no := stmt then
+      if k.text == "#inBounds" then
+        let (base,vec) ← indexed m env k src
+        let len := match vec with
+          | some (_,n) => Expr.var n
+          | none => .call {p with text := "#arrayLength"} #[base]
+        let test := Expr.binary {p with text := "<"} (.var i) len
+        emit (.branch p test #[] (← isolate (block m ms env no)))
+        continue
+    if let .bind x (some a) (.call op args) := stmt then
+      if let some intent := op.loan? then
+        env ← match args with
+          | #[src] => borrowPlace m env x a op intent src
+          | #[src,.var i] => borrowIndex m env x a op intent src i
+          | _ => throw (op.error "LOAN: 无效的借用位置")
+        continue
     let prepare := fun (e : Expr) (wrap : Expr → Stmt) (nested : Bool) => do
       let p ← plan m env e nested
       let inner ← materialize m ms env p

@@ -169,7 +169,7 @@ theorem elements {op l} (h : Valid ms f) (access : respects ms [] (.elements op 
   case take.refl =>
     repeat' first | contradiction | split at rest
     all_goals
-      rename_i part _ _
+      rename_i part _ _ _
       obtain ⟨b,one,eq⟩ := bind_ok rest
       have start := h.edit (g := {f with trees := f.trees.insert i #[part]}) access.1 atBlock rfl rfl rfl
         (fun _ ne => by simp [Std.HashMap.getElem?_insert,Ne.symm ne])

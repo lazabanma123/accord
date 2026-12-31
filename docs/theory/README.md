@@ -18,6 +18,16 @@ open SHITalgebra
 #guard (E.check [5] (.seq (.request 5) (.part (.core (.block [.create 1 1 0]))))).isNone
 ```
 
+### 词法借用怎样接入执行证明
+
+[路径可达性](../../Accord/Proof/SlotPath.lean)的 `inspect_reaches` 给出每一步实际使用的下标、已构造的元素和字段。沿路径继续下降需要当前项有子树。[读取证明](../../Accord/Proof/StorageSafetyBounds.lean)的 `inspection` 由执行成功和当前权限推出宿主仍活跃，结果来自相应槽位，树、堆、所有者环境与剩余分配额度保持不变。
+
+独占交接只对装有实际所有者的整格执行。[交换](../../Accord/Proof/ElementAccess.lean)和[取出](../../Accord/Proof/ElementTransfer.lean)分别证明受保护的标记保持、借入的根不是空置列。即使元素为 `None`，外层仍有封箱，内部无效的载荷列继续按枚举规则检查。普通元素操作沿用原有检查。
+
+读取与交接的安全证明接入同一个 `Accord.Run.Safety.runSource_sound`。另有独立的 [`slot_roundtrip`](../../Accord/Proof/SlotPath.lean) 核对数组操作本身。对任意有效下标，先换到末尾再取出，得到的正是原位置的元素。把新元素追加到同一前缀再交换回去，结果等于只改这一格，其他元素和顺序均保持。
+
+定理覆盖检查通过的 L1 参考执行，未把源码到 IR 的逐值等价、容器业务逻辑或 C11 生成代码的正确性作为已证结论。[解释器与 Clang 对照](../../Tests/Checks/CheckVecRecords.lean)另行核对退出后的值和清理次数。
+
 ## 按问题查证明
 
 | 想了解什么 | 阅读入口 |

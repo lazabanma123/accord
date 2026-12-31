@@ -4,6 +4,8 @@
 
 用 `Vec.try_new(i32, 4)` 创建向量，再用 `xs.try_push(1)` 和 `xs.len()` 操作它。需要 `xs.fold(...)` 或 `xs.try_map(...)` 时导入 `std.collections.iter`。多参数集合操作请在一对括号内给齐实参。见[方法调用规则](../docs/language/README.md#方法调用)和[集合示例](../examples/collection-methods.ac)。
 
+要读写向量中的 Move 元素，用[词法借用](../docs/language/README.md#词法借用)。例如 `let row: ref Vec(i32) = rows[i] else { return -1; };`。改成 `mut` 可以在块内修改这一行，退出时自动归还。需要一个独立的 Copy 值时仍用 `rows.get(i)`。
+
 ## 基础与平台
 
 | 目录 | 导入名 | 用途 |

@@ -25,7 +25,24 @@ private def implicitParam (src : String) : Check Module := do
   let m ← Stage.prepare src
   return {m with funcs := m.funcs.map fun f => {f with intents := []}}
 
-private def checks (src : String) : Check Unit := do
+-- 相同的字段类型、函数名和签名，唯有资源列不同。复用旧的过程会读到 42。
+private def column := "import std.collections.vec;
+  struct Pair { a: Owned(i32), b: Owned(i32) }
+  fn read = p: ref Owned(i32) -> i32 { p.read() }
+  fn run = () -> Result(i32, AllocError) {
+    let cells = Vec.try_new(Pair, 1).try!();
+    let a = heap.new(42);
+    let b = heap.new(11);
+    let both = Pair(a, b);
+    let n = cells.try_push(both).try!();
+    let box: ref Pair = cells[0] else { return Ok(-1); };
+    Ok(read(box.a))
+  }
+  fn main = () -> i32 {
+    match run() { Ok(n) => { return n; } Err(_) => { return -999; } }
+  }"
+
+private def checks (src loans : String) : Check Unit := do
   let start ← Stage.prepare src
   let cold ← run start .empty 0 2 42
   let same ← run start cold 2 0 42
@@ -69,7 +86,15 @@ private def checks (src : String) : Check Unit := do
   let (_,_,lib,_,_) ← compileCached library false .empty
   reject library lib "main"
 
+  let layoutA ← run (← Stage.prepare column) .empty 0 7 42
+  let layoutB ← run (← Stage.prepare (column.replace "read(box.a)" "read(box.b)")) layoutA 0 7 11
+  discard (run (← Stage.prepare column) layoutB 0 7 42)
+  -- 单改下标实参，读行的过程仍可复用。
+  let original ← run (← Stage.prepare loans) .empty 0 14 42
+  let shifted := loans.replace "let left: ref Vec(i32) = rows[0]" "let left: ref Vec(i32) = rows[1]"
+  discard (run (← Stage.prepare shifted) original 13 1 (-5))
+
 def main : IO Unit := do
-  match checks (← IO.FS.readFile "examples/move.ac") with
+  match checks (← IO.FS.readFile "examples/move.ac") (← IO.FS.readFile "examples/lexical-loans.ac") with
   | .ok _ => IO.println "lower cache OK"
   | .error err => throw (IO.userError err)

@@ -103,7 +103,7 @@ static inline void ac_ensure_space(ac_cell *p, size_t n, size_t width, uint64_t 
 }
 
 static inline void ac_seal(ac_cell *p, ac_slot *fields, size_t n) {
-    if (!p || p->items) ac_fail("RESOURCE");
+    if (!p || p->length || p->dense_stride) ac_fail("RESOURCE");
     ac_ensure_space(p, n ? n : 1, sizeof(ac_slot), n ? n : 1);
     for (size_t i = 0; i < n; ++i) p->items[i] = fields[i];
     p->length = n;
@@ -112,9 +112,14 @@ static inline void ac_seal(ac_cell *p, ac_slot *fields, size_t n) {
 static inline void ac_open(ac_cell *p, ac_slot *out, size_t n) {
     if (!p || !p->items || p->dense_stride || n != p->length) ac_fail("RESOURCE");
     for (size_t i = 0; i < n; ++i) out[i] = p->items[i];
-    free(p->items);
-    p->items = NULL;
-    p->length = p->capacity = 0;
+    /* The empty shell owns its storage until free or reseal. A lexical
+       projection can put back the same fields without allocating. */
+    p->length = 0;
+}
+
+static inline const ac_slot *ac_slot_at(const ac_cell *p, ac_value index) {
+    if (!p || !p->items || p->dense_stride || index.neg || index.bits >= p->length) ac_fail("BOUNDS");
+    return &p->items[index.bits];
 }
 
 static inline void ac_check_buffer(const ac_cell *p, uint64_t stride, uint64_t alignment) {
@@ -137,6 +142,30 @@ static inline ac_slot ac_take(ac_cell *p, uint64_t stride, uint64_t alignment) {
     if (!p->length) ac_fail("BOUNDS");
     if (p->dense_stride) ac_fail("BUFFER");
     return p->items[--p->length];
+}
+
+/* swap-last + take, and its inverse. The host is exclusive until handback.
+   Only slot descriptors move. The object and its children stay allocated. */
+static inline ac_cell *ac_lend_slot(ac_cell *p, ac_value index, uint64_t stride, uint64_t alignment) {
+    ac_check_buffer(p, stride, alignment);
+    ac_cell *item = ac_slot_at(p, index)->r;
+    if (!item) ac_fail("BUFFER");
+    --p->length;
+    if (index.bits != p->length) p->items[index.bits] = p->items[p->length];
+    return item;
+}
+
+static inline void ac_return_slot(ac_cell *p, ac_value index, ac_cell *item,
+                                  uint64_t stride, uint64_t alignment) {
+    ac_check_buffer(p, stride, alignment);
+    if (!item || !p->items || p->dense_stride || p->length >= p->capacity ||
+        p->length >= p->value.bits / stride || index.neg || index.bits > p->length) ac_fail("BUFFER");
+    if (index.bits != p->length) {
+        if (!p->items[index.bits].r) ac_fail("BUFFER");
+        p->items[p->length] = p->items[index.bits];
+    }
+    p->items[index.bits] = (ac_slot){.r = item};
+    ++p->length;
 }
 
 /* Use character addresses and memcpy, including for unaligned packed fields.

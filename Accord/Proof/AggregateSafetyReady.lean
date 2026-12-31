@@ -374,8 +374,10 @@ def ElementReady (f : Frame) (op : ElementOp) (l : CellLayout) : Prop :=
         ∃ layout : Int, ∃ tail, f.stack = .scalar layout :: tail ∧ t ≠ s ∧ t ∉ f.trees ∧ layout.toNat < (2^70) ∧
         layout.toNat / 64 > size ∧ layout.toNat % 64 ≥ raw.toNat % 64
     | .append _ id ty => Buffer.fits size l.size (xs.size+1) ∧ CanPack f s id ty
-    | .take _ id ty _ => ∃ v, xs.back? = some v ∧ ty.resource = OwnedPart v ∧ ¬Occupied f id
-    | .swapLast _ index => ∃ i : Int, f.vars[index]? = some (.scalar i) ∧ 0 ≤ i ∧ i.toNat < xs.size
+    | .take _ id ty _ => ∃ v, xs.back? = some v ∧ loanPart l (some v) ∧
+        ty.resource = OwnedPart v ∧ ¬Occupied f id
+    | .swapLast _ index => ∃ i : Int, f.vars[index]? = some (.scalar i) ∧ 0 ≤ i ∧ i.toNat < xs.size ∧
+        loanPart l xs[i.toNat]?
     | .set _ index id => ∃ i : Int, f.vars[index]? = some (.scalar i) ∧ 0 ≤ i ∧ i.toNat < xs.size ∧
         (∃ v, xs[i.toNat]? = some (.value v)) ∧ (f.vars[id]?).isSome
     | .get _ _ index => ∃ i : Int, f.vars[index]? = some (.scalar i) ∧ 0 ≤ i ∧ i.toNat < xs.size ∧
@@ -463,9 +465,13 @@ theorem elements_ready {op l} (h : Access.Verified code (n+1) d p root)
       exact iff_of_false (by rintro ⟨_,err⟩; contradiction) (fun fail => full fail.1)
   · split
     · rename_i part back
-      rw [success_map]
       conv => rhs; simp only [back,Option.some.injEq,exists_eq_left']
-      exact take_ready valid before.last.data bound
+      split
+      · rename_i checked
+        rw [success_map,and_iff_right checked]
+        exact take_ready valid before.last.data bound
+      · rename_i no
+        exact iff_of_false (by rintro ⟨_,err⟩; contradiction) (fun h => no h.1)
     · rename_i empty
       exact iff_of_false (by rintro ⟨_,err⟩; contradiction) (by rintro ⟨_,k,_⟩; exact empty _ k)
   · split
@@ -515,9 +521,13 @@ theorem elements_ready {op l} (h : Access.Verified code (n+1) d p root)
     conv => rhs; simp only [atIdx,Option.some.injEq,Value.scalar.injEq,exists_eq_left']
     split
     · rename_i idx
-      exact iff_of_true ⟨_,rfl⟩ (by simpa using idx)
+      simp only [Bool.and_eq_true,decide_eq_true_eq] at idx
+      rw [and_iff_right idx.1,and_iff_right idx.2]
+      split
+      · exact iff_of_true ⟨_,rfl⟩ (by assumption)
+      · exact iff_of_false (by rintro ⟨_,err⟩; contradiction) (by assumption)
     · rename_i bad
-      exact iff_of_false (by rintro ⟨_,err⟩; contradiction) (by simpa using bad)
+      exact iff_of_false (by rintro ⟨_,err⟩; contradiction) (fun h => bad (by simp [h.1,h.2.1]))
   · rw [subsequent]
     apply exists_congr
     intro t

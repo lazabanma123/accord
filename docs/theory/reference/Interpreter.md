@@ -257,6 +257,22 @@
 
 [循环局部值](../../../Accord/Proof/OperandSafetyLoop.lean)只继承能被测试条件和正常回边共同保持的入口种类。两边都能继续时只保留共同的事实。仅一边能继续时采用该边的结果。提前返回不向下一轮提供局部值，嵌套循环与显式跳出、继续暂按未知处理。临时栈、条件标签和初始堆标志不会跟着继承。[回归测试](../../../Tests/Checks/CheckOperandSafety.lean)在第一轮写回整数 3，第二轮成功用它创建对象。改为写回空记录，整槽投影和值栈高度不变，整表复核报 `RESOURCE_INPUT`。
 
+例如下面这个程序在内层循环直接用外层变量创建对象，仍可能收到 `RESOURCE_INPUT`。即使没有容器和局部借用，循环入口也需要满足同样的标量前提。可以像[按行构造示例](../../../Tests/fixtures/loan-matrix.ac)一样，用独立函数的标量形参接收初值。
+
+```accord
+fn main = () -> i32 {
+    let start = 0;
+    while start < 9 {
+        let limit = start + 3;
+        while start < limit {
+            let p = heap.new(start);
+            start = p.read() + 1;
+        }
+    }
+    42
+}
+```
+
 当前搜索先尝试标签 0 的分支关系。不满足这个猜测的安全过程可能需要更精细的分析。
 
 [inputs](../../../Accord/Proof/OperandSafety.lean)在实际走到某条指令时给出所需的栈顶标量，固定槽创建还给出槽为空的结论。证明覆盖直接调用和闭包应用。[字段不变量](../../../Accord/Proof/Origin.lean)递归进入记录、闭包捕获和存储树，默认的函数来源证明不要求字段为标量。

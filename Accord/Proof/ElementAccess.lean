@@ -71,6 +71,35 @@ theorem swap (ok : elements f (.swapLast block index) l = .ok g) :
       · exact .refl _
     · exact .refl _
 
+-- 交换的源是对象。如果第一列原来是标量标签，那么交换一定不涉及它。
+private theorem keep_first (xs : Array Stored) (i : Nat) (v : Value)
+    (idx : i < xs.size) (own : loanPart l xs[i]?) (loan : l.loan)
+    (head : xs[0]? = some (.value v)) :
+    (xs.swapIfInBounds i (xs.size - 1))[0]? = some (.value v) := by
+  have nz : i ≠ 0 := by
+    rintro rfl
+    simp [loanPart,loan,head] at own
+  have last : xs.size - 1 < xs.size := by omega
+  have ne : xs.size - 1 ≠ 0 := by omega
+  simp [Array.swapIfInBounds,idx,last,Array.getElem?_swap,nz,ne,head]
+
+theorem loan_swap {s v} (loan : l.loan) (ok : elements f (.swapLast block index) l = .ok g)
+    (live : liveSlot f block = .ok s)
+    (head : (content f s).head? = some (.value v)) :
+    (content g s).head? = some (.value v) := by
+  unfold elements at ok
+  dsimp only at ok
+  split at ok <;> try contradiction
+  obtain ⟨slot,src,rest⟩ := bind_ok ok
+  cases Except.ok.inj (src.symm.trans live)
+  repeat' first | contradiction | split at rest
+  rename_i _ i _ valid checked
+  cases rest
+  simp only [Bool.and_eq_true,decide_eq_true_eq] at valid
+  rw [List.head?_eq_getElem?,content,Array.getElem?_toList] at head ⊢
+  simp only [Std.HashMap.getElem?_insert,beq_self_eq_true,↓reduceIte,Option.getD_some]
+  exact keep_first _ _ _ valid.2 checked loan head
+
 def Read (f g : Frame) (block id index : Nat) : Prop :=
   ∃ s i v, liveSlot f block = .ok s ∧ f.vars[index]? = some (.scalar i) ∧ 0 ≤ i ∧
     (content f s)[i.toNat]? = some (.value v) ∧ g.vars[id]? = some v ∧

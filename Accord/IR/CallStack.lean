@@ -14,7 +14,7 @@ def storage (n : Nat) : StorageOp → Nat
   | .arraySet => n - 2
   | .byte | .initialize .. | .arrayGet _ | .request | .valid => n - 1
   | .reserve => n + 1
-  | .arrayRepeat .. | .size | .alignment | .child .. | .packValue _ | .unpackValue _ => n
+  | .arrayRepeat .. | .size | .alignment | .child .. | .packValue _ | .unpackValue _ | .inspect .. => n
 
 def height (n : Nat) : Op → Nat
   | .text (.literal _) | .push _ | .get _ | .available | .worker .. | .mem (.read _) _ => n + 1

@@ -1,5 +1,6 @@
 import Accord.IR.Lower.Context
 import Accord.IR.Lower.Layout
+import Accord.IR.Lower.Loan
 
 /-! 容器边界上的资源交接。先检查布局和所有权，再生成与 Op.effects 对应的装拆箱或元素指令。 -/
 namespace Accord.Lower
@@ -57,6 +58,13 @@ def openCell (fs : Module) (base : Context) (src : Token) (ty : Ty)
       let (next,slot) ← c.receive k id
       c := next
       slots := slots.push slot
+  if let action :: rest := c.slotReturns then
+    if action.first == parent.id && action.owners == [parent.id] && action.boxed then
+      -- 留住已经分配的外壳。归还时先把现有字段装回原壳，再归还宿主。
+      let owners := ResultPorts.owners ids.toList ++ action.owners
+      let back := {action with owners, ops := .seal parent.id ids.toList :: action.ops}
+      for (id,_) in ids do c := protectSlot c id true
+      return ({c with slotReturns := back :: rest},[.openCell parent.id ids.toList slots.toList])
   let some (st,[.free id]) := c.state.unwind [parent.id]
     | throw (src.error "RESOURCE: 无法解构 Owned")
   let out := {c with state := st, moved := (id,src) :: c.moved}
@@ -95,6 +103,9 @@ def elementRead (fs : Module) (c : Context) (t : Token) (ann : Option Ty)
     if ty.resource then throw (t.error "COPY: vec.get 不能复制 Owned，请用 vec.pop 移出")
     let index ← c.lookup i
     requireTy i (.integer .usize) index.ty
+    let path ← c.viewPath x
+    if !path.isEmpty then
+      return (bound,[read,.storage (.inspect b.id (path ++ [(index.id,none)]) (.item w)),.set id])
     return (bound,[read,.elements (.get b.id id index.id) w,.drop])
   let slot := if ty.resource then bound.freeSlot else 0
   let ops := [read,Op.elements (.take b.id id ty slot) w,.mem (.write b.id 0) b.label]

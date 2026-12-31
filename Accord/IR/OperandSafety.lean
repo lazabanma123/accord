@@ -6,6 +6,7 @@ namespace Accord.OperandSafety
 
 def stored : StorageOp → Nat
   | .reserve => 3
+  | .inspect _ _ .payload | .inspect _ _ .absent => 1
   | .request | .valid | .initialize .. | .packValue .. | .size | .alignment | .byte | .arrayGet _ => 1
   | _ => 0
 

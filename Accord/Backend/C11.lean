@@ -468,9 +468,52 @@ private def attempt (pool : Option String) : Emit Unit := do
   snapshot s!"ac_num({cell} != NULL, 0)"
   if let some backing := pool then push (.scalar backing)
 
+private def denseRead (l : CellLayout) (fromPtr : String) : Emit String := do
+  let ptr ← freshName
+  line s!"const unsigned char *{ptr} = {fromPtr};"
+  match l.elements with
+  | .slots => fail "元素缺少紧凑布局"
+  | .scalar signed =>
+    return s!"ac_load_number({ptr}, {l.size}, {if signed then 1 else 0})"
+  | .flat cols =>
+    let mut args := #[]
+    let mut signs := #["0"]
+    for col in cols, i in [:cols.length] do
+      let v ← freshName
+      line s!"ac_value {v} = ac_load_number({ptr} + {col.offset}, {col.bytes}, {if col.signed then 1 else 0});"
+      args := args.push v
+      if col.signed then signs := signs.push s!"((unsigned){v}.neg << {i})"
+    return s!"ac_inline_record({arrayArgs args.toList}, {String.intercalate " | " signs.toList})"
+
+-- 路径在编译期展开。每次从仍受保护的根读取，不导出指针或分配子对象。
+private def inspectSlot (root : Nat) (path : SlotPath) (result : SlotResult) : Emit Unit := do
+  line s!"ac_drop({← value});"
+  let mut cell := s!"r{root}"
+  for (i,field) in path, pos in [:path.length] do
+    let last := pos + 1 == path.length
+    if last then
+      if let .item l := result then
+        let layout := s!"UINT64_C({l.size}), UINT64_C({l.alignment})"
+        if l.elements matches .slots then
+          return ← snapshot s!"ac_element({cell}, v{i}, {layout})"
+        return ← snapshot (← denseRead l s!"ac_dense_at({cell}, v{i}, {layout})")
+    let item ← freshName
+    line s!"const ac_slot *{item} = ac_slot_at({cell}, v{i});"
+    if let some j := field then
+      line s!"{item} = ac_slot_at({item}->r, ac_num(UINT64_C({j}), 0));"
+    if last && (result matches .field) then
+      line s!"if ({item}->r) ac_fail(\"COPY\");"
+      return ← snapshot s!"ac_copy({item}->v)"
+    if last && (result matches .absent) then
+      line s!"if ({item}->r) ac_fail(\"MATCH\");"
+      return ← snapshot "ac_num(0, 0)" true
+    cell := item ++ "->r"
+  snapshot s!"ac_read({cell})"
+
 private def storage (op : StorageOp) (immediateStore : Bool) : Emit Unit := do
   requireGeneral
   match op with
+  | .inspect root path kind => inspectSlot root path kind
   | .arrayRepeat n w => snapshot s!"ac_array_repeat(UINT64_C({n}), {w}, {← value})"
   | .arrayGet signed =>
     let idx ← value
@@ -515,24 +558,11 @@ private def denseStore (l : CellLayout) (toPtr : String) (id : Nat) : Emit Unit 
       line s!"ac_array_write({ptr} + {col.offset}, {col.bytes}, v{id}.{member});"
 
 private def denseLoad (p : Procedure) (id : Nat) (l : CellLayout) (fromPtr : String) : Emit Unit := do
-  let ptr ← freshName
-  line s!"const unsigned char *{ptr} = {fromPtr};"
-  match l.elements with
-  | .slots => fail "元素缺少紧凑布局"
-  | .scalar signed =>
-    store p id false s!"ac_load_number({ptr}, {l.size}, {if signed then 1 else 0})"
-  | .flat cols =>
-    let mut args := #[]
-    let mut signs := #["0"]
-    for col in cols, i in [:cols.length] do
-      let v ← freshName
-      line s!"ac_value {v} = ac_load_number({ptr} + {col.offset}, {col.bytes}, {if col.signed then 1 else 0});"
-      args := args.push v
-      if col.signed then signs := signs.push s!"((unsigned){v}.neg << {i})"
-    store p id false s!"ac_inline_record({arrayArgs args.toList}, {String.intercalate " | " signs.toList})"
+  store p id false (← denseRead l fromPtr)
 
 private def elements (p : Procedure) (op : ElementOp) (l : CellLayout) : Emit Unit := do
   requireGeneral
+  if l.loan then fail "LOAN: 独占槽位交接必须在同一个直线段中配对"
   let layout := s!"UINT64_C({l.size}), UINT64_C({l.alignment})"
   let variant := (← get).variant
   let atIndex := fun (x i : Nat) => match variant with
@@ -563,6 +593,25 @@ private def create (p : Procedure) (id : Nat) : Emit Unit := do
   match ← pop with
   | .pending initial cell => store p id true s!"ac_init_cell({cell}, {initial})"
   | item => store p id true s!"ac_new({← asValue item})"
+
+-- 只合并同一个独占借用生成的两个连续交接，普通 pop、replace 不参与。
+-- 检查每一次访问的块、布局和方向。不能跨语句或跨控制流边界。
+private def loanPair (p : Procedure) (x : Nat) (rest : List Op) : Emit Bool := do
+  let .elements first l :: .mem (.write a 0) _ :: .mem (.read b) _ ::
+      .elements second other :: .mem (.write c 0) _ :: _ := rest | return false
+  unless l.loan && other.loan && x == a && x == b && x == c &&
+      l.size == other.size && l.alignment == other.alignment do return false
+  requireGeneral
+  let layout := s!"UINT64_C({l.size}), UINT64_C({l.alignment})"
+  match first,second with
+  | .swapLast u i,.take v y ty _ =>
+    unless u == x && v == x && ty.resource do return false
+    store p y true s!"ac_lend_slot(r{x}, v{i}, {layout})"
+  | .append u y ty,.swapLast v i =>
+    unless u == x && v == x && ty.resource do return false
+    line s!"ac_return_slot(r{x}, v{i}, r{y}, {layout});"
+  | _,_ => return false
+  return true
 
 private def ops (ps : Array Procedure) (p : Procedure) (xs : List Op) (exiting := false) : Emit Unit := do
   let general := (← get).general
@@ -649,7 +698,9 @@ private def ops (ps : Array Procedure) (p : Procedure) (xs : List Op) (exiting :
       store p x true (if general then s!"ac_duplicate(r{src})" else s!"ac_new(*r{src})")
     | .mem (.move x y) _ => store p y true s!"r{x}"
     | .mem (.read x) _ =>
-      if let some (k, layout) := BufferAccess.fuse x rest then
+      if ← loanPair p x rest then
+        skip := 5
+      else if let some (k, layout) := BufferAccess.fuse x rest then
         -- get/set 只访问元素，不动缓冲区头部。保留读、写原有的失败顺序。
         requireGeneral
         if (← get).variant == .ordinary then line s!"if (!r{x}) ac_fail(\"RESOURCE\");"

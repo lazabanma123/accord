@@ -72,6 +72,8 @@ structure CellLayout where
   alignment : Nat
   fields : List (Nat × Bool) := []  -- 字段位宽和有符号性
   elements : ElementRepr := .slots
+  -- 词法独占借用只在整格拥有的元素上交换和接回，不能把枚举的占位当成元素。
+  loan : Bool := false
   deriving Inhabited
 
 -- 元素交接由本指令投影，整块读写单独检查。取出普通值时 slot 为 0。
@@ -84,6 +86,17 @@ inductive ElementOp where
   | relocate (src dst : Nat)
   deriving Inhabited
 
+-- 从唯一活根沿只读路径观察槽位。每步记录下标绑定和可选的装箱字段号。
+-- 最后一步可读资源载荷、装箱内的值字段或直接存放的 Copy 元素。
+inductive SlotResult where
+  | payload
+  | absent
+  | field
+  | item (layout : CellLayout)
+  deriving Inhabited
+
+abbrev SlotPath := List (Nat × Option Nat)
+
 inductive StorageOp where
   | arrayRepeat (count width : Nat)
   | arrayGet (signed : Bool)
@@ -92,6 +105,7 @@ inductive StorageOp where
   | child (owner parent : Nat)
   | valid | request | size | alignment | byte | initialize (block size alignment : Nat)
   | packValue (fields : List (Nat × Bool)) | unpackValue (fields : List (Nat × Bool))
+  | inspect (block : Nat) (path : SlotPath) (result : SlotResult)
   deriving Inhabited
 
 -- 字面量指向程序内不可变的 UTF-8 数据，不创建资源槽。

@@ -213,10 +213,12 @@ theorem Tags.opened (old : Tags b n f) (tr : Opened f g box fields) :
     assumption
 
 -- 未证实的覆盖或交换可能破坏标签。逐项追加不能产生新的空列。
-def TagElements (n : Rule) (f : Frame) : ElementOp → Prop
+def TagElements (b : Option Nat) (n : Rule) (f g : Frame) : ElementOp → Prop
   | .take _ _ ty _ => n = .barrier → ty.resource
   | .append _ x ty => ty.resource → x ∉ f.vacant
-  | .swapLast .. | .set .. => False
+  | .swapLast block _ => ∀ s, liveSlot f block = .ok s →
+      Rule.valid b (content f s) n → Rule.valid b (content g s) n
+  | .set .. => False
   | _ => True
 
 private theorem snoc (flat : b = none ∨ b = some 0) (prev : Tagged b n xs) (sub : Child b n v) (ne : v ≠ .vacant) :
@@ -249,10 +251,20 @@ private theorem init (flat : b = none ∨ b = some 0) (prev : Tagged b n (xs ++ 
   have was := head (List.mem_append_right _ (List.mem_singleton.mpr gap.symm))
   exact (Barrier.pop was (owned rfl)).1 gap
 
-theorem Tags.elements {op} (old : Tags b n f) (safe : ElementInputs b f op) (input : TagElements n f op)
+theorem Tags.elements {op} (old : Tags b n f) (safe : ElementInputs b f op) (input : TagElements b n f g op)
     (tr : Effect f g op) : Tags b n g ∧ (n = .barrier → g.vacant ⊆ f.vacant) := by
   cases op
-  case swapLast | set => contradiction
+  case set => contradiction
+  case swapLast =>
+    obtain ⟨s,src,_,keep,same,_,perm⟩ := tr
+    refine ⟨?_,fun _ => by rw [same]; exact List.Subset.refl _⟩
+    intro j
+    by_cases eq : j = s
+    · subst j
+      obtain ⟨head,kids⟩ := old s
+      exact ⟨fun h => input s src (head (perm.mem_iff.mpr h)),
+        fun n ys h => kids n ys (perm.mem_iff.mpr h)⟩
+    simpa only [content,keep.2.2 j eq] using old j
   case append =>
     obtain ⟨s,v,_,_,_,added,col⟩ := tr
     obtain ⟨keeps,hd,less,empty⟩ := packing (b := b) (n := n) (fun j _ => old j) col

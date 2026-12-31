@@ -1,0 +1,55 @@
+import std.collections.vec;
+
+fn tick = n: mut usize -> usize {
+    n = n + 1;
+    n - 1
+}
+
+fn run = () -> Result(i32, AllocError) {
+    let rows = Vec.try_new(Vec(i32), 2).try!();
+    let a = Vec.try_new(i32, 1).try!();
+    let b = Vec.try_new(i32, 1).try!();
+    let u = a.try_push(19).try!();
+    let v = b.try_push(20).try!();
+    let m = rows.try_push(a).try!();
+    let n = rows.try_push(b).try!();
+
+    let count = 0;
+    while count < 3 {
+        let row: mut Vec(i32) = rows[0] else { return Ok(-1); };
+        count = count + 1;
+        // 这个 break 留在 row 的作用域里。
+        while true {
+            let x: mut i32 = row[0] else { return Ok(-2); };
+            x = x + 1;
+            break;
+        }
+        let k = row.try_push(count).try!();
+        // 这两个出口都要还原外层槽，下一轮才能再次独占同一行。
+        if count == 1 { continue; }
+        break;
+    }
+
+    let i: usize = 0;
+    let total = 0;
+    while true {
+        let row: ref Vec(i32) = rows[tick(i)] else {
+            if i < 4 { continue; }
+            break;
+        };
+        let x: ref i32 = row[0] else { return Ok(-3); };
+        total = total + x;
+    }
+    if i != 4 { return Ok(-4); }
+    let left: ref Vec(i32) = rows[0] else { return Ok(-5); };
+    if left.len() != 3 { return Ok(-6); }
+    let y: ref i32 = left[1] else { return Ok(-7); };
+    Ok(total + y)
+}
+
+fn main = () -> i32 {
+    match run() {
+        Ok(n) => { return n; }
+        Err(_) => { return -999; }
+    }
+}

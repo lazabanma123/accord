@@ -58,12 +58,24 @@
 | 要查的问题 | 对应实现 |
 | --- | --- |
 | 名字指向哪个绑定，复合值怎样布局 | [绑定和资源状态](../../Accord/IR/Lower/Context.lean)、[数据布局](../../Accord/IR/Lower/Layout.lean) |
+| 当前位置能否再借，怎样通过函数读子资源 | [词法权限](../../Accord/IR/Lower/Loan.lean)、[只读路径特化](../../Accord/IR/Lower/Views.lean) |
 | 实参怎样求值，谁取得所有权 | [临时实参的求值次序](../../Accord/Frontend/Temporaries.lean)、[表达式](../../Accord/IR/Lower/Expr.lean)、[调用](../../Accord/IR/Lower/Calls.lean) |
 | 绑定、替换、返回和容器读写生成哪些操作 | [值的移交](../../Accord/IR/Lower/Values.lean)、[装拆箱和元素操作](../../Accord/IR/Lower/Storage.lean) |
 | 何时建堆、汇合分支、退出作用域 | [块和控制流](../../Accord/IR/Lower/Block.lean)、[清理和归还](../../Accord/IR/Lower/Cleanup.lean) |
 | 如何组装普通函数、外部函数和回调 | [过程生成与访问检查](../../Accord/IR/Lower/Procedure.lean) |
 
 缓存保存分配器和借用检查之前的过程。命中缓存也会检查字节视图权限与模块可见性，再对整组过程检查分配器依赖、借用、资源投影、交接槽号、[入口与整槽操作的端口](../../Accord/IR/PortScan.lean)、[形参及结果权限](../../Accord/IR/Access.lean)、[直接调用的签名、同名参数与函数值目标](../../Accord/IR/CallCheck.lean)、[堆与写回变量](../../Accord/IR/FrameInputs.lean)、[传值实参数量](../../Accord/IR/CallStack.lean)、[返回布局](../../Accord/IR/ReturnCheck.lean)、[归还资源名](../../Accord/IR/ExitPorts.lean)、[返回控制](../../Accord/IR/ReturnControl.lean)和逻辑契约。[资源计划](../../Accord/IR/Plan.lean)定义 `checkProcedures` 和 `CheckedProcedures`，[交接证明](../../Accord/Proof/Handoff.lean)可直接使用这个边界。
+
+### 借用一个槽位
+
+[解析器](../../Accord/Frontend/Parser.lean)把按下标的借用拆成一次 `usize` 求值、范围分支和成功后的绑定。越界臂沿用原环境。[块检查](../../Accord/IR/Lower/Block.lean)拒绝能落到绑定处的失败臂。绑定到普通变量时，别名和原名指向同一根，独占再借只暂停直接来源。没有运行期的锁表。
+
+对 [Vec 的子资源](../../examples/lexical-loans.ac)分两种情况处理。
+
+- 共享读保留宿主。路径记录每步的下标变量和可选的装箱字段号。`inspect` 从同一个根逐层读取。传给普通 `ref` 形参时，按路径形状特化过程，把下标作为额外的 `usize` 实参。相同形状共享过程，列号变化会使降级缓存失效。当前每个展开模块最多有 256 份这类特化，不能把资源路径传给外部函数。
+- 独占借用冻结宿主。普通值在退出时写回。Move 元素用已有的交换、取出、追加和反向交换交接。复合元素保留原来的封箱。宿主不可见时内部序列可以暂时缩短，逻辑长度保持不变。[退栈](../../Accord/IR/Lower/Cleanup.lean)按跨过的帧逆序还原，内层先归还，随后才能清理宿主。返回值和 `.try!()` 错误值先求值，再退栈。
+
+[C11 后端](../../Accord/Backend/C11.lean)只合并同一块内标记为借用、根和布局一致的相邻交接。[槽位辅助函数](../../Accord/Backend/C11/Cells.h)移动槽位描述，复用原封箱的空间。修改内层向量仍可能自行申请内存。这里没有承诺所有值都免复制。
 
 ### 怎样指认同一次操作
 

@@ -114,7 +114,7 @@ private def invalid : List (String × String) :=
     ("CALLBACK","ffi-concurrent"), ("L2","ffi-l2"),
     ("ARITY","group"), ("SCOPE","jump-owner"), ("TYPE","mixed-int"), ("PARTIAL","partial-field"),
     ("RELEASE","release-manual"), ("TASK_BUSY","slot-busy task-busy task-escape"),
-    ("TASK_CAPABILITY","task-worker"), ("LIMIT","unbounded-instances")]
+    ("TASK_CAPABILITY","task-worker"), ("LIMIT","unbounded-instances"), ("LOAN_BUSY","loan-busy")]
   [("primitives/release-pool","INTERFACE"), ("primitives/shared-write","ACCESS")] ++
     groups.flatMap fun (why,names) => (names.splitOn " ").map fun n => ("invalid/" ++ n,why)
 
@@ -204,7 +204,8 @@ def main (args : List String) : IO Unit := do
     ("calls",42,0), ("clamp",5,0), ("clone",42,2), ("collection-methods",42,5),
     ("contract",42,0), ("control-flow",42,6), ("curry",42,0),
     ("derive",42,0), ("generated",42,0), ("groups",42,0),
-    ("hkt",84,0), ("integers",42,0), ("interfaces",42,0), ("lambda",42,3), ("methods",42,0), ("move",42,1),
+    ("hkt",84,0), ("integers",42,0), ("interfaces",42,0), ("lambda",42,3), ("lexical-loans",42,6),
+    ("methods",42,0), ("move",42,1),
     ("move-result",42,2), ("move-swap-result",7,3), ("mut-result",42,2), ("mut-swap",7,2),
     ("mut-swap-arena",35,3), ("mut-swap-branch",35,3), ("mut-swap-result",7,3),
     ("owned-audio",42,2), ("owned-list",42,3), ("pair",42,2), ("positive",42,1),

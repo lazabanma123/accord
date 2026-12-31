@@ -78,7 +78,7 @@ mutual
       let (b,ty) ← c.ownedPayload x
       let l ← cellLayout fs x ty
       let unpack := if l.fields.isEmpty then [] else [Op.storage (.unpackValue l.fields)]
-      return (ty,.mem (.read b.id) b.label :: unpack)
+      return (ty,(← c.readOps x b) ++ unpack)
     | .binary t a b => do
       if let .var x := a then
         if t.text == "-" && !c.local? x && fs.funcs.any (·.name.text == x.text) then
@@ -86,6 +86,14 @@ mutual
       let some op := Binary.parse t.text | throw (t.error "未知运算")
       return ← lowerBinary fs c t op a b expected
     | .call t args => do
+      if t.text == "#arrayLength" then
+        -- 只查询布局，失败分支仍可访问来源。这里不能执行借用或求值任意表达式。
+        let ty ← match args with
+          | #[.var x] => do pure (← c.lookup x).ty
+          | #[.field x key] => do pure (← scalar fs c (.field x key)).1
+          | _ => throw (t.error "LOAN: 数组需要已绑定的名字或字段")
+        let .fixedArray _ n := ty | throw (t.error "LOAN: 下标需要 Vec 或 Array")
+        return (.integer .usize,[.push n])
       if t.text.startsWith "#field_" then
         let #[base] := args | throw (t.error "FIELD: 缺少接收者")
         let (ty,ops) ← scalar fs c base
@@ -169,14 +177,14 @@ mutual
             let .var x :: rest := args.toList | throw (t.error "TYPE: 需要 Buffer 绑定")
             let b ← c.lookup x
             requireTy x .storage b.ty
-            let read := Op.mem (.read b.id) b.label
+            let read ← c.readOps x b
             if t.text == "buffer_byte" then
               let [index] := rest | throw (t.error "ARITY: 需要字节索引")
               let (ty,ops) ← scalar fs c index (some (.integer .usize))
               requireTy t (.integer .usize) ty
-              return (.integer .u8,read :: ops ++ [.storage .byte])
+              return (.integer .u8,read ++ ops ++ [.storage .byte])
             unless rest.isEmpty do throw (t.error "ARITY: 只需要一个存储块")
-            return (.integer .usize,[read,.storage (if t.text == "buffer_size" then .size else .alignment)])
+            return (.integer .usize,read ++ [.storage (if t.text == "buffer_size" then .size else .alignment)])
           if t.text == "copy" then
             if let [.var x] := args.toList then
               throw (t.error s!"UNBOUND: 没有内置 copy，Copy 值可直接绑定，显式复制请用 clone({x.text})")

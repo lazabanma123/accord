@@ -1,5 +1,6 @@
 import Accord.Proof.Origin
 import Accord.Proof.TreeCleanup
+import Accord.Proof.SlotPath
 
 /-! 整槽读写和字节操作只能产生标量、定长标量数组或由标量构成的记录。
     释放子树可移除闭包，不会加入新的闭包。 -/
@@ -41,7 +42,32 @@ theorem duplicate {src x label msg} (h : Sourced ps f)
   obtain ⟨_,read,create⟩ := bind_ok ok
   exact (h.memory read).memory create
 
+private theorem viaSlot {xs i k part} (good : Parts ps xs) (hop : SlotHop f xs i k part) :
+    Safe ps part := by
+  obtain ⟨n,item,_,_,_,atIndex,field⟩ := hop
+  have h := good item (Array.mem_of_getElem? atIndex)
+  cases k with
+  | none => cases field; exact h
+  | some j =>
+    cases h with
+    | owned all => exact all part (List.mem_of_getElem? field)
+    | _ => contradiction
+
+private theorem viaPath {xs path part} (good : Parts ps xs) (reach : Reaches f xs path part) :
+    Safe ps part := by
+  induction reach with
+  | last hop => exact viaSlot good hop
+  | descend hop _ step =>
+    cases viaSlot good hop with
+    | owned all => exact step (by simpa [Parts] using all)
+
+private theorem storedValue {xs path v} (good : Parts ps xs)
+    (hit : inspectPath f xs path = some (.value v)) : Known ps v := by
+  cases viaPath good (inspect_reaches hit) with
+  | value h => exact h
+
 theorem storage {op} (h : Sourced ps f) (ok : storageOp f op = .ok g) : Sourced ps g := by
+  have trees := h.trees
   simp only [storageOp] at ok
   split at ok
   · repeat' first | contradiction | split at ok
@@ -57,6 +83,7 @@ theorem storage {op} (h : Sourced ps f) (ok : storageOp f op = .ok g) : Sourced 
     | contradiction
     | (cases rest; first
        | exact h.pushed .fixed
+       | exact h.pushed (storedValue (trees (by assumption)) (by assumption))
        | exact ⟨h.stack.cons .scalar,h.vars,h.result,h.trees⟩
        | exact ⟨((h.stack.cons .scalar).cons .scalar).cons .scalar,h.vars,h.result,h.trees⟩)
     | (obtain ⟨⟨z,rr⟩,step,k⟩ := bind_ok rest

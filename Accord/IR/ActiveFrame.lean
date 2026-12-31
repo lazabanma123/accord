@@ -250,7 +250,8 @@ def tagSafe (b : Option Nat) (r : Run.StoredShape.Rule) (s : State) : Op → Boo
     | .barrier => endSafe s fs
   | .elements (.take _ _ t _) _ => r != .barrier || t.resource
   | .elements (.append _ x t) _ => !t.resource || !s.possible.contains x
-  | .elements (.swapLast ..) _ | .elements (.set ..) _ => false
+  | .elements (.swapLast ..) l => l.loan && b == some 0 && r != .barrier
+  | .elements (.set ..) _ => false
   | _ => true
 
 def packs (table : Table) (s : State) (op : Op) :=
@@ -258,7 +259,8 @@ def packs (table : Table) (s : State) (op : Op) :=
 
 def extracted (table : Table) : Op → List Nat
   | .openCell _ xs _ => ResultPorts.owners (xs.drop (Run.StoredShape.width table.bound xs.length))
-  | .elements (.take _ x t _) _ => if (table.bound.isSome && t.resource) && table.rule != some .barrier then [x] else []
+  | .elements (.take _ x t _) l =>
+    if !l.loan && (table.bound.isSome && t.resource) && table.rule != some .barrier then [x] else []
   | _ => []
 
 -- 循环入口可以把结果名列为可能空置。新列在交接之前还没有绑定。

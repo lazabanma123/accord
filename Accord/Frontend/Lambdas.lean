@@ -81,7 +81,7 @@ def liftLambda (f : Func) (outer : List (String × Intent)) : Except String (Fun
   for (x,written) in captureNames f do
     let some mode := outer.lookup x.text | continue
     if mode == .readOnly then
-      throw (x.error "CAPTURE_REF: 匿名函数不能保存 ref 形参")
+      throw (x.error "CAPTURE_REF: 匿名函数不能保存 ref 形参或局部借用")
     let t := {x with text := s!"#capture{args.size}"}
     types := types.push t
     params := params.push (x,Ty.named t.text)

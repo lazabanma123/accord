@@ -3891,4 +3891,63 @@ private def mixed := include_str "../examples/collection-methods.ac"
 
 end MethodCalls
 
+namespace LexicalLoans
+
+private def nested := include_str "../examples/lexical-loans.ac"
+#guard Aggregates.runs nested 6 42 6
+#guard Aggregates.runs nested 5 22 5
+#guard Aggregates.runs (include_str "fixtures/loan-control.ac") 6 42 7
+#guard Aggregates.runs (include_str "fixtures/loan-variant.ac") 4 42 4
+
+-- 字段写回保留其他字段。再借暂时冻结直接来源，离开内层块恢复。
+#guard result ("struct P { x: i32, y: i32 } impl Copy for P {} " ++
+  mainFn "let p = P(7,0); { let y: mut i32 = p.y; { let z: mut i32 = y; z = 34; } y = y + 1; } p.x + p.y") == some 42
+#guard result (mainFn "let a: Array(i32,2) = array_repeat(2,7);
+  { let x: mut i32 = a[1] else { return -1; }; x = 35; }
+  let x: ref i32 = a[0] else { return -2; }; x + array_get(a,1)") == some 42
+#guard result (mainFn "let array_len = 3; let a: Array(i32,2) = array_repeat(2,7);
+  let x: ref i32 = a[2] else { return 42; }; x") == some 42
+#guard result ("struct S { a: Array(i32,3), n: i32 } impl Copy for S {} " ++
+  mainFn "let s = S(array_repeat(3,7), 28);
+    { let x: mut i32 = s.a[1] else { return -1; }; x = 14; }
+    let y: ref i32 = s.a[1] else { return -2; }; s.n + y") == some 42
+#guard result ("struct S { a: Array(i32,3), n: i32 } impl Copy for S {} " ++
+  mainFn "let s = S(array_repeat(3,7), 42);
+    let x: mut i32 = s.a[3] else { return s.n; }; x") == some 42
+#guard result (mainFn "let v = heap.new(21); let r: ref Owned(i32) = v;
+  let s: ref Owned(i32) = v; r.read() + s.read()") == some 42
+
+#guard rejects (mainFn "let v = 42; let r: ref i32 = v; r = 0; v") "LOAN_READONLY"
+#guard rejects (mainFn "let v = 42; let r: ref i32 = v; v = 0; r") "LOAN_READONLY"
+#guard rejects (mainFn "let v = 42; let r: ref i32 = v; let m: mut i32 = v; m") "LOAN_READONLY"
+#guard rejects (mainFn "let v = 42; let m: mut i32 = v; m = 0; v") "LOAN_BUSY"
+#guard rejects (mainFn "let v = 42; let m: mut i32 = v; let n: mut i32 = m; m") "LOAN_BUSY"
+#guard rejects (mainFn "let v = 42; { let m: mut i32 = v; m = 41; } m") "UNBOUND"
+#guard rejects (mainFn "let v = heap.new(42); let m: mut Owned(i32) = v; let y = m; y.read()") "LOAN_MOVE"
+#guard rejects "fn bad = x: Owned(i32) -> Owned(i32) { let m: mut Owned(i32) = x; m }
+  fn main = () -> i32 { let p = heap.new(42); let k = bad(p); k.read() }" "LOAN_MOVE"
+
+private def beforeEdit (code : String) := nested.replace "let n = row.try_push" (code ++ " let n = row.try_push")
+#guard rejects (beforeEdit "let a = rows.len();") "LOAN_BUSY"
+#guard rejects (beforeEdit "let a: ref Vec(i32) = rows[1] else { return Ok(()); };") "LOAN_BUSY"
+#guard rejects (beforeEdit "let a = row;") "LOAN_MOVE"
+#guard rejects (beforeEdit "let a = fn x: i32 -> usize { row.len() };") "CAPTURE_REF"
+#guard rejects (beforeEdit "let a = see(rows);" ++ " fn see = v: ref Vec(Vec(i32)) -> usize { v.len() }") "LOAN_BUSY"
+#guard rejects (beforeEdit "let a = see(rows);" ++ " fn see = v: mut Vec(Vec(i32)) -> usize { v.len() }") "LOAN_BUSY"
+#guard rejects (nested.replace "let row: mut" "let row: ref") "LOAN_READONLY"
+#guard rejects (nested.replace "else { return Err(InvalidLayout); }" "") "BOUNDS"
+#guard rejects (nested.replace "return Err(InvalidLayout);" "let a = 42;") "BOUNDS"
+#guard rejects (nested.replace "let row: mut Vec(i32)" "let row: mut Vec(u8)") "TYPE"
+#guard rejects (beforeEdit "let b: ref Buffer = row.buffer;") "VEC_PRIVATE"
+#guard rejects (beforeEdit "let r = rows.try_push(row);") "LOAN_BUSY"
+#guard rejects "import std.collections.vec;
+  fn bad = rows: mut Vec(Owned(i32)) -> i32 {
+    let x: mut Owned(i32) = rows[0] else { return -1; };
+    let y: Option(Owned(i32)) = Some(x);
+    0
+  }
+  fn main = () -> i32 { 0 }" "LOAN_MOVE"
+
+end LexicalLoans
+
 end Accord.Tests

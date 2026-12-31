@@ -1,0 +1,41 @@
+import std.collections.vec;
+
+fn run = () -> Result(i32, AllocError) {
+    let opts = Vec.try_new(Option(Owned(i32)), 2).try!();
+    let none: Option(Owned(i32)) = None;
+    let k = opts.try_push(none).try!();
+    let p = heap.new(42);
+    let some: Option(Owned(i32)) = Some(p);
+    let n = opts.try_push(some).try!();
+    {
+        let empty: mut Option(Owned(i32)) = opts[0] else { return Ok(-1); };
+        match empty {
+            Some(_) => { return Ok(-2); }
+            None => {}
+        }
+    }
+    {
+        let v: mut Option(Owned(i32)) = opts[1] else { return Ok(-3); };
+        match v {
+            Some(x) => { x.write(21); }
+            None => { return Ok(-4); }
+        }
+    }
+    let first: ref Option(Owned(i32)) = opts[0] else { return Ok(-5); };
+    match first {
+        Some(_) => { return Ok(-6); }
+        None => {}
+    }
+    let v: ref Option(Owned(i32)) = opts[1] else { return Ok(-7); };
+    match v {
+        Some(x) => { return Ok(x.read() * 2); }
+        None => { return Ok(-8); }
+    }
+}
+
+fn main = () -> i32 {
+    match run() {
+        Ok(n) => { return n; }
+        Err(_) => { return -999; }
+    }
+}

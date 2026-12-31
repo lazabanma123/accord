@@ -77,6 +77,29 @@ fn main = () -> i32 {
     match r { Ok(n) => { return n; } Err(_) => { return -1; } }
 }"
 
+private def borrowedRow := "import std.collections.vec;
+struct Row { head: usize, count: i32 }
+impl Copy for Row {}
+fn run = () -> Result(i32, AllocError) {
+    let rows = Vec.try_new(Row, 2).try!();
+    // 容量充足但此时没有元素，失败路径仍然可以追加。
+    let first: mut Row = rows[0] else {
+        let id = rows.try_push(Row(9, 7)).try!();
+        {
+            let row: mut Row = rows[id - 1] else { return Ok(-1); };
+            let count: mut i32 = row.count;
+            count = count + 35;
+        }
+        let saved: ref Row = rows[0] else { return Ok(-2); };
+        if saved.head != 9 { return Ok(-3); }
+        return Ok(saved.count);
+    };
+    Ok(first.count)
+}
+fn main = () -> i32 {
+    match run() { Ok(n) => { return n; } Err(_) => { return -999; } }
+}"
+
 def main (args : List String) : IO Unit := do
   let tool ← if args == ["--msvc"] then pure Native.Toolchain.msvc else Native.clang
   let src ← IO.FS.readFile "Tests/fixtures/vec-document.ac"
@@ -106,4 +129,12 @@ fn main = () -> i32 { let v = Vec.try_new(Wrapped, 1); 0 }" "RELEASE"
   reject ((escape.replace "fn bad = v: mut Vec(Owned(i32))"
     "struct Item { data: Owned(i32) } fn bad = v: mut Vec(Item)").replace
       "let result = vec.try_push(v, x);" "let y = Item(x); let result = vec.try_push(v, y);") "ARENA_ESCAPE"
-  IO.println "Vec records OK: 14 interpreter/C11 comparisons and 6 rejections"
+  -- 借出期间没有新增所有者。恰好卡住内层扩容时，try! 仍要先还原槽位。
+  let nested ← IO.FS.readFile "examples/lexical-loans.ac"
+  compare tool nested [(none,42,6), (some 5,22,5), (some 4,-99,4)]
+  compare tool (nested.replace "rows[0] else { return Err" "rows[2] else { return Err") [(some 5,21,5)]
+  compare tool (← IO.FS.readFile "Tests/fixtures/loan-control.ac") [(none,42,7)]
+  compare tool (← IO.FS.readFile "Tests/fixtures/loan-variant.ac") [(some 4,42,4)]
+  compare tool borrowedRow [(some 1,42,1)]
+  compare tool (← IO.FS.readFile "Tests/fixtures/loan-matrix.ac") [(some 16,42,16), (some 15,-999,15)]
+  IO.println "Vec records OK: 23 interpreter/C11 comparisons and 6 rejections"

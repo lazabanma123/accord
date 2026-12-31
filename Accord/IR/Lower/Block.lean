@@ -82,6 +82,7 @@ private def matchPorts (base : Context) (xs : List Token) (resume : Bool) :
       ops := ops.push (.port (.create b.id slot 0))
     else
       let b ← expectOwner c x
+      requireMovable c x b.id
       let some (out,[.free id]) := c.state.unwind [b.id]
         | throw (x.error "MATCH: 无法移交载荷")
       c := {c with state := out, moved := (id,x) :: c.moved}
@@ -110,6 +111,7 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
     pieces := pieces.push (.block (.fresh id slot (c.label id) :: links))
   for stmt in stmts do
     if !falls then throw (pos.error "UNREACHABLE: 跳转后仍有语句")
+    let before := c
     let op ← match stmt with
       | .seal dst storage ty fields => do
         let (out,ops) ← sealCell fs c dst storage ty fields
@@ -129,7 +131,9 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
         for (x,ty) in fields do
           let b ← c.lookup x
           requireTy x ty b.ty
-          if ty.resource then keep := b.id :: keep
+          if ty.resource then
+            requireMovable c t b.id
+            keep := b.id :: keep
           ids := ids.push (b.id,ty)
         let tail ← exitCode c t frames .returned keep
         falls := false
@@ -138,7 +142,9 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
         throw (t.error "内部错误：复合语句尚未展开")
       | .mark x take => do
         let b ← c.lookup x
-        if take then c := {c with moved := (b.id,x) :: c.moved}
+        if take then
+          requireMovable c x b.id
+          c := {c with moved := (b.id,x) :: c.moved}
         pure (.block [])
       | .vacant x ty => do
         let (bound,id) ← c.bind x ty
@@ -151,8 +157,17 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
           c := bound
           pure (.block [.pack 0, .set id])
       | .inactive names => do
-        let ids ← names.mapM fun x => do return (← c.lookup x).id
-        pure (.block [.inactive ids])
+        let mut ids := #[]
+        let mut checks := #[]
+        for x in names do
+          let b ← c.lookup x
+          let path ← c.viewPath x
+          if path.isEmpty then ids := ids.push b.id
+          else
+            checks := checks ++ #[Op.mem (.read b.id) b.label,
+              .storage (.inspect b.id path .absent),.drop]
+        unless ids.isEmpty do checks := checks.push (.inactive ids.toList)
+        pure (.block checks.toList)
       | .ports xs resume => do
         let (out,ops) ← matchPorts c xs resume
         c := out
@@ -163,6 +178,7 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
         pure (.block ops)
       | .attempt t init x yes no => do
         let (ty,ops,parent) ← tryAllocation fs c t init
+        checkLoanOps c t ops
         let a ← lowerBlock fs result c t yes frames false (some (x,ty,parent))
         let b ← lowerBlock fs result {c with nextId := a.nextId, numbers := a.numbers} t no frames
         warnings := warnings ++ a.warnings ++ b.warnings
@@ -208,18 +224,27 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
         pure b.code
       | .branch t e yes no => do
         let test ← condition fs c t e
+        checkLoanOps c t test
         let a ← lowerBlock fs result c t yes frames
         let b ← lowerBlock fs result {c with nextId := a.nextId, numbers := a.numbers} t no frames
+        if t.text == "#inBounds" && b.falls then
+          throw (t.error "BOUNDS: 借用的 else 分支必须 return、break 或 continue")
         warnings := warnings ++ a.warnings ++ b.warnings
         c := {c with nextId := b.nextId, numbers := b.numbers}
         falls := a.falls || b.falls
         pure (.seq (.block test) (.branch a.code b.code))
       | .loop t e body => do
         let test ← condition fs c t e
+        checkLoanOps c t test
         let b ← lowerBlock fs result c t body frames true
         warnings := warnings ++ b.warnings
         c := {c with nextId := b.nextId, numbers := b.numbers}
         pure (.loop test b.code)
+    match stmt, op with
+    | .bind t .., .block ops | .assign t .., .block ops | .write t .., .block ops
+    | .seal t .., .block ops | .openCell t .., .block ops | .scatter t .., .block ops
+    | .discard t .., .block ops => checkLoanOps before t ops
+    | _,_ => pure ()
     pieces := pieces.push op
   if pos.text == "#type_of" then
     unless pieces.all (·.allOps (respects base.params base.readOnly)) do

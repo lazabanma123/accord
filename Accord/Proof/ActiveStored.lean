@@ -27,12 +27,17 @@ private theorem append_safe {e label}
   all_goals simpa [packWidth,ElementInputs] using safe
 
 private theorem expose {e label} (out : ElementOutputs table.bound f g e)
+    (transfer : BufferProof.Effect f g e) (ok : elements f e label = .ok g)
     (safe : table.rule = some .barrier → g.vacant ⊆ f.vacant) :
     g.vacant ⊆ f.vacant ++ extracted table (.elements e label) := by
   by_cases b : table.rule = some .barrier
   · exact fun _ m => List.mem_append_left _ (safe b m)
   cases e <;> simp only [ElementOutputs,extracted,b,ne_eq,List.append_nil, bne_iff_ne,not_false_eq_true,
     Bool.and_eq_true,and_true] at out ⊢ <;> try exact out
+  by_cases loan : label.loan
+  · rw [BufferProof.loan_take loan transfer ok]
+    exact fun _ mem => List.mem_append_left _ mem
+  simp only [loan,Bool.not_false,true_and]
   split at out
   · rename_i h
     simp only [h]
@@ -70,8 +75,8 @@ private theorem sealRule {b n fields x} (fit : Fits s f) (ok : tagSafe b n s (.s
     obtain ⟨pre,eq⟩ := List.getLast?_eq_some_iff.mp last
     exact ⟨pre,id,ty,eq,by simpa using plain⟩
 
-private theorem elementTag {b n e label} (fit : Fits s f) (ok : tagSafe b n s (.elements e label)) :
-    TagElements n f e := by
+private theorem elementTag {b n e label} (fit : Fits s f) (ok : tagSafe b n s (.elements e label))
+    (ran : elements f e label = .ok g) : TagElements b n f g e := by
   cases e <;> first | trivial | contradiction | skip
   case append =>
     intro owned gap
@@ -79,6 +84,15 @@ private theorem elementTag {b n e label} (fit : Fits s f) (ok : tagSafe b n s (.
   case take =>
     rintro rfl
     simpa [tagSafe] using ok
+  case swapLast =>
+    cases n with
+    | barrier => simp [tagSafe] at ok
+    | marker n =>
+      simp [tagSafe] at ok
+      obtain ⟨loan,rfl⟩ := ok
+      intro j live head
+      simp only [Rule.valid,tagRegion,width] at head ⊢
+      exact BufferProof.loan_swap loan ran live head
 
 def StoredStep (table : Table) (f g : Frame) : Op → Prop
   | .invoke .. => True
@@ -134,11 +148,11 @@ theorem stored_step (h : Bound table s f) (safe : packs table s op)
     have tr := BufferProof.effect bound ok
     obtain ⟨out,v⟩ := h.2.base.elements (append_safe h.1 widthOk) tr
     cases tag : table.rule
-    · exact ⟨out,expose (table := table) v (by simp [tag])⟩
+    · exact ⟨out,expose (table := table) v tr ok (by simp [tag])⟩
     have before := h.2
     rw [tag] at before tagOk
-    obtain ⟨tags,live⟩ := before.tags.elements (append_safe h.1 widthOk) (elementTag h.1 tagOk) tr
-    exact ⟨out.withTags tags,expose (table := table) v fun eq => live (Option.some.inj (tag.symm.trans eq))⟩
+    obtain ⟨tags,live⟩ := before.tags.elements (append_safe h.1 widthOk) (elementTag h.1 tagOk ok) tr
+    exact ⟨out.withTags tags,expose (table := table) v tr ok fun eq => live (Option.some.inj (tag.symm.trans eq))⟩
   case apply =>
     unfold step at ok
     cases route with
