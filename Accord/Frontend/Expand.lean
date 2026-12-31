@@ -875,7 +875,7 @@ private def lower (m : Module) (ms : Modes) (env : Env) (f : Func) : Gen Func :=
     releases := []
     restores := []
     privateFields := m.hiddenFields f
-    privateClone := (m.hiddenFields f).filter fun (_,lib) => lib.startsWith "#" || m.privateClone.contains lib}
+    privateClone := (m.hiddenFields f).filter fun (_,lib) => lib.startsWith "#"}
   let mut names := env
   let mut intents := f.intents
   let mut widths := #[]

@@ -2065,7 +2065,6 @@ def raw := "extern \"C\" struct Pending { release finish; }
 private def sharedLib := include_str "../examples/tasks.ac"
 private def ownedLib := include_str "../examples/task-owned.ac"
 private def failedLib := include_str "../examples/task-failure.ac"
-private def parallelLib := include_str "../examples/par.ac"
 #guard schedule sharedLib == schedule demo
 #guard diff sharedLib demo == some []
 #guard (run ownedLib 1).map (·.value) == some 42
@@ -2089,15 +2088,6 @@ private def usingTask (body : String) := "import std.concurrency.task; fn work =
 #guard rejects (usingTask "let n = result(t); let A = Array(i32, n); array_len(A)") "L2"
 
 -- 先启动两个任务，按声明顺序等待。非交换的合并函数可以区分反序取值。
-#guard schedule parallelLib == some ["Start task 2@0","Start task 3@0","Join task 2@0","Join task 3@0"]
-#guard (run parallelLib).map (·.value) == some 42
-#guard (run (parallelLib.replace "upper, add" "upper, sub")).map (·.value) == some (-2)
-#guard (run ("import std.concurrency.task; " ++ parallelLib)).map (·.value) == some 42
-#guard rejects parallelLib "CAPABILITY"
-#guard rejects (parallelLib.replace "import std.experiments.concurrency.par;" "import std.concurrency.task;") "MACRO"
-#guard rejects (parallelLib.replace "fn lower" "extern \"C\" fn effect: i32 -> i32 with IO mock identity;
-   fn lower" |>.replace "sub(x, 1)" "effect(x)") "TASK_CAPABILITY"
-
 end TaskTests
 
 namespace ContractTests
@@ -3014,290 +3004,6 @@ fn main = () -> i32 {
 
 end Vectors
 
-namespace SharedHandles
-open Aggregates
-
-private def scopeCase := include_str "../examples/rc.ac"
-private def escaped := include_str "../examples/rc-return.ac"
-private def moved := include_str "../examples/invalid/rc-moved.ac"
-private def hidden := include_str "../examples/invalid/rc-private.ac"
-
--- 一个条目占用载荷和链表节点两份配额。查询会重建节点，不应把节点释放误计为载荷回收。
-#guard Calls.oom scopeCase 1
-#guard runs scopeCase 2 42 7
-#guard runs escaped 2 42 6
-#guard (checkSource escaped).toOption.any fun ps =>
-  (Boundary.summarize ps "keep").needs == ["Alloc"] && (Boundary.summarize ps).needs == ["Alloc"]
-#guard runs (scopeCase.replace "fn main" "fn value_size = x: i32 -> usize {0} fn main") 2 42 7
-
-private def log (s : String) (limit : Nat) :=
-  (runSource s true (heapLimit := some limit)).toOption.map fun out =>
-    out.events.filter fun e =>
-      ["Call rc_new","Call rc_share","Call rc_settle","F value","Return keep"].contains e
-
-private def lifetime := #["Call rc_new","Call rc_share","Call rc_settle","Call rc_settle","F value"]
-#guard log scopeCase 2 == some lifetime
-#guard log escaped 2 == some #["Call rc_new","Call rc_share","Call rc_settle","Return keep",
-  "Call rc_settle","F value"]
-
-private def withHandle (body : String) (pre := "") :=
-  "import std.runtime.rc; " ++ pre ++ mainFn
-    ("let serial = 0; let pool = rc_runtime(serial); let a = rc_new(pool, 42); " ++ body)
-
-#guard rejects moved "MOVED"
-#guard rejects hidden "RC_PRIVATE"
-#guard rejects (withHandle "let Strong(tag, id) = a; 0") "RC_PRIVATE"
-#guard rejects (withHandle "let forged = Strong(1, 1); 0") "RC_PRIVATE"
-#guard rejects (withHandle "let b = clone(a); 0") "RC_PRIVATE"
-#guard rejects (withHandle "rc_settle(pool, a); 0") "PRIVATE"
-#guard rejects (withHandle "let x: u8 = rc_count(pool, a); 0") "TYPE"
-#guard rejects (withHandle "0" "struct Bad { bad: Strong } impl Copy for Bad {} ") "COPY"
-#guard rejects (withHandle "let h = heap.new(a); 0") "PARENT"
-#guard rejects (withHandle "pool = rc_runtime(serial); 0") "PARENT"
-#guard rejects (withHandle "let x = heap.new(42); let h = rc_new(pool, x); 0") "TYPE"
-#guard rejects (withHandle "let h = rc_new(pool, true); 0") "TYPE"
-#guard rejects (withHandle "let w = Wrapper(a); 0" "struct Wrapper { nested: Strong } ") "RC_PRIVATE"
-#guard rejects (escaped.replace " parent!(pool)" "") "PARENT"
-#guard runs (withHandle "twice(pool, a, a)" "fn twice = (pool: mut RcRuntime, a: ref Strong, b: ref Strong) -> i32 {
-  let x = rc_read(pool, a);
-  let y = rc_read(pool, b);
-  match x {
-    Some(i) => { match y { Some(j) => { return i + j; } None => { return -1; } } }
-    None => { return -2; }
-  }
-}") 2 84 4
-#guard runs (withHandle "let b = pass(a); rc_count(pool, b)"
-  "fn pass = h: Strong -> Strong { h } ") 2 1 3
-
--- 每一轮只归还该轮的增持。替换 Option 时也必须归还原活动载荷。
-private def repeated := withHandle "let i = 0;
-  while i < 200 {
-    let b = rc_share(pool, a);
-    if rc_count(pool, a) != 2 { return -3; }
-    i = i + 1;
-  }
-  if rc_count(pool, a) != 1 { return -4; }
-  42"
-#guard (log repeated 2).any fun events =>
-  (events.filter (· == "Call rc_settle")).size == 201 && (events.filter (· == "F value")).size == 1
-private def overwrite := withHandle "let b = rc_share(pool, a);
-  b = rc_share(pool, a);
-  if rc_count(pool, a) != 2 { return -2; }
-  42"
-#guard runs overwrite 2 42 7
-#guard log overwrite 2 == some #["Call rc_new","Call rc_share","Call rc_share",
-  "Call rc_settle","Call rc_settle","Call rc_settle","F value"]
-
--- 错池返回 None，非活动载荷不得触发归还。
-private def inactive := withHandle "let other = rc_runtime(serial);
-  let missing = rc_share(other, a);
-  42"
-#guard runs inactive 2 42 2
-#guard log inactive 2 == some #["Call rc_new","Call rc_share","Call rc_settle","F value"]
-
--- 替换成功臂中的凭证会先归还旧份额，原件仍能读到 35。
-private def replace := "import std.runtime.rc;
-fn main = () -> i32 {
-    let serial = 0;
-    let pool = rc_runtime(serial);
-    let a = rc_new(pool, 35);
-    let b = rc_new(pool, 7);
-    let copy = rc_share(pool, a);
-    match copy {
-        None => { return -1; }
-        Some(old) => {
-            old = b;
-            if rc_count(pool, a) != 1 { return -2; }
-            let x = rc_read(pool, a);
-            let y = rc_read(pool, old);
-            match x {
-                Some(i) => { match y { Some(j) => { return i + j; } None => { return -3; } } }
-                None => { return -4; }
-            }
-        }
-    }
-}"
-#guard runs replace 4 42 13
-#guard log replace 4 == some #["Call rc_new","Call rc_new","Call rc_share","Call rc_settle",
-  "Call rc_settle","F value","Call rc_settle","F value"]
-
--- 非末次归还不腾出配额。末次归还后下一个对象可以复用两份配额。
-#guard Calls.oom (withHandle "{ let copy = rc_share(pool, a); } let b = rc_new(pool, 7); rc_count(pool, b)") 2
-private def reuse := "import std.runtime.rc;
-fn main = () -> i32 {
-    let serial = 0;
-    let pool = rc_runtime(serial);
-    {
-        let a = rc_new(pool, 35);
-        { let copy = rc_share(pool, a); }
-        if rc_count(pool, a) != 1 { return -1; }
-    }
-    let last = rc_new(pool, 42);
-    let answer = rc_read(pool, last);
-    match answer { Some(x) => { return x; } None => { return -2; } }
-}"
-#guard runs reuse 2 42 8
-#guard log reuse 2 == some (lifetime ++ #["Call rc_new","Call rc_settle","F value"])
-#guard result (scopeCase.replace "rc.new(pool, 42)" "rc.new(pool, -42)") == some (-42)
-
-end SharedHandles
-
-namespace Graphs
-open Aggregates
-
-private def demo := include_str "../examples/graph.ac"
-private def holes := include_str "../examples/slotmap.ac"
-private def privateGraph := include_str "../examples/invalid/graph-private.ac"
-private def moved := include_str "../examples/invalid/graph-moved.ac"
-
--- 建图的第二块申请失败时，前一块由作用域清理。成功时复用同一槽，不再扩容。
-#guard runs demo 0 (-1) 0
-#guard runs demo 1 (-1) 1
-#guard runs demo 2 42 2
-#guard runs holes 1 42 1
-#guard (runSource demo true (target := {wordSize := .bits16})).toOption.any (·.value == 42)
-#guard (runSource demo true).toOption.any fun r =>
-  (r.events.filter (· == "Buffer set index=1")).size == 2 &&
-  (r.events.filter (·.startsWith "Buffer grow")).isEmpty
-#guard rejects privateGraph "GRAPH_PRIVATE"
-#guard rejects moved "MOVED"
-#guard rejects (holes.replace "let x =" "map.free = 10; let x =") "SLOTMAP_PRIVATE"
-#guard rejects (demo.replace "graph.remove(g, old)" "slotmap.remove(g.nodes, old)") "GRAPH_PRIVATE"
-
--- 同一旧 ID 在新节点已经占用原槽位后也不能删除节点或连接边。
-#guard runs (demo.replace "let stale =" "let duplicate = graph.remove(g, old);
-    match duplicate {Some(_) => {return -20;} None => {}}
-    let rejected = graph.try_connect(g, a, old);
-    match rejected {Ok(linked) => {if linked {return -21;}} Err(_) => {return -22;}}
-    let stale =") 2 42 2
-
--- 初始容量一。触发一次节点扩容、两次边扩容，删除时保留末项换位后的非关联自环。
-private def edges := "import std.experiments.collections.graph;
-
-fn test = g: Graph -> a: NodeId -> b: NodeId -> i32 {
-    let first = graph.try_connect(g, a, b);
-    let tail = graph.try_connect(g, b, b);
-    let loop = graph.try_connect(g, a, a);
-    let back = graph.try_connect(g, b, a);
-    if graph.edge_count(g) != 4 { return -1; }
-    let dup = graph.try_connect(g, a, b);
-    match dup { Ok(added) => { if added {return -2;} } Err(_) => {return -3;} }
-    let val = graph.remove(g, a);
-    match val {Some(old) => { if old != 35 {return -4;} } None => {return -5;} }
-    if graph.edge_count(g) != 1 {return -6;}
-    if graph.has_edge(g, b, b) {
-        let old = graph.remove(g, a);
-        match old {None => {} Some(_) => {return -7;}}
-        let stale = graph.try_connect(g, b, a);
-        match stale { Ok(added) => { if added {return -8;} } Err(_) => {return -9;} }
-        let invalid = NodeId(100, 1);
-        let missing = graph.try_connect(g, invalid, a);
-        match missing { Ok(added) => { if added {return -10;} } Err(_) => {return -11;} }
-        if graph.edge_count(g) == 1 {return 42;}
-    }
-    return -12;
-}
-
-fn main = () -> i32 {
-    let made = Graph.try_new(1);
-    match made {
-        Ok(g) => {
-            let first = graph.try_add(g, 35);
-            let second = graph.try_add(g, 99);
-            match first {
-                Ok(a) => {
-                    match second {
-                        Ok(b) => { return test(g, a, b); }
-                        Err(_) => { return -3; }
-                    }
-                }
-                Err(_) => { return -2; }
-            }
-        }
-        Err(_) => { return -1; }
-    }
-}"
-#guard runs edges 3 42 5
-
--- 复用两个空槽后再扩容，失败时保留两个新值。
-private def freeChain := "import std.experiments.collections.slotmap;
-fn main = () -> i32 {
-    let made = SlotMap.try_new(2);
-    match made {
-        Ok(map) => {
-            let first = slotmap.try_insert(map, 5);
-            let second = slotmap.try_insert(map, 7);
-            let x = slotmap.remove(map, NodeId(0, 1));
-            let y = slotmap.remove(map, NodeId(1, 1));
-            let z = slotmap.remove(map, NodeId(1, 1));
-            match z {Some(_) => {return -2;} None => {}}
-            let n = slotmap.try_insert(map, 7);
-            let m = slotmap.try_insert(map, 35);
-            let out = slotmap.try_insert(map, 1);
-            match out {Ok(_) => {return -3;} Err(_) => {}}
-            let a = slotmap.get(map, NodeId(1, 2));
-            let b = slotmap.get(map, NodeId(0, 2));
-            match a {
-                Some(left) => {
-                    match b {Some(right) => {return left + right;} None => {return -4;}}
-                }
-                None => {return -5;}
-            }
-        }
-        Err(_) => {return -1;}
-    }
-}"
-#guard runs freeChain 1 42 1
-
--- 节点扩容失败后，已有节点和边都应保持有效。
-private def failed := "import std.experiments.collections.graph;
-fn main = () -> i32 {
-    let made = Graph.try_new(1);
-    match made {
-        Ok(g) => {
-            let added = graph.try_add(g, 42);
-            let id = NodeId(0, 1);
-            let link = graph.try_connect(g, id, id);
-            let extra = graph.try_add(g, 7);
-            match extra { Ok(_) => {return -2;} Err(_) => {} }
-            if graph.has_edge(g, id, id) {
-                let old = graph.remove(g, id);
-                match old { Some(n) => { return n; } None => {} }
-            }
-            return -3;
-        }
-        Err(_) => {return -1;}
-    }
-}"
-#guard runs failed 2 42 2
-
--- 边界夹具仅提高首个世代，仍用标准库源码中的删除、复用和退役逻辑。
-private def nearLimit :=
-  let source := include_str "../stdlib/experiments/collections/slotmap.ac"
-  let seeded := (source.replace "NodeSlot(1, true, value, 0)" "NodeSlot(4294967294, true, value, 0)").replace
-    "NodeId(length - 1, 1)" "NodeId(length - 1, 4294967294)"
-  (seeded ++ "fn main = () -> i32 {
-    let made = SlotMap.try_new(2);
-    match made {
-        Ok(map) => {
-            let a = map.try_insert(1);
-            let b = map.remove(NodeId(0, 4294967294));
-            let c = map.try_insert(2);
-            let d = map.remove(NodeId(0, 4294967295));
-            match d { Some(n) => { if n != 2 {return -2;} } None => {return -3;} }
-            let e = map.try_insert(3);
-            match e {
-                Ok(new) => { if new.index == 1 {return 42;} return -4; }
-                Err(_) => {return -5;}
-            }
-        }
-        Err(_) => { return -1; }
-    }
-}").replace "slotmap." "slotmap_"
-#guard runs nearLimit 1 42 1
-
-end Graphs
-
 namespace ConditionalInterfaces
 open Aggregates
 
@@ -3364,18 +3070,8 @@ private def output := "import std.lang.reflect; import std.core.result;
 #guard rejects (output.replace "let x = r.try!(); Ok(x)"
   "let x = r.try!(); Ok(x) } fn extra = () -> i32 { 0") "单个声明"
 
-private def columnDecl := "import std.experiments.collections.ecs;
-  struct Item { price: i32 } impl Copy for Item {}
-  ecs!(Item, Items); fn main = () -> i32 { 0 }"
-#guard result columnDecl == some 0
-#guard rejects (columnDecl.replace "impl Copy for Item {}" "") "REFLECT"
-#guard rejects (columnDecl.replace "price: i32" "") "REFLECT"
-
 private def derived := include_str "../examples/derive.ac"
 private def access := include_str "../examples/reflect.ac"
-private def dog := include_str "../examples/oop.ac"
-private def removed := dog.replace "impl Speak for Dog { fn speak = d: ref Dog -> i32 { 40 } }" ""
-
 #guard result derived == some 42
 #guard result (derived.replace "Point(20, 99)" "Point(21, 22)") == some 42
 #guard result (derived.replace "Point(20, 99)" "Point(20, 22)") == some (-1)
@@ -3414,22 +3110,6 @@ private def query := "import std.lang.reflect;
 #guard rejects (query.replace "answer()" "fields_of(42)") "找不到函数 fields_of"
 #guard rejects (query.replace "test!(P);" "test!(P); test!(P);") "DUPLICATE"
 #guard rejects (query.replace "if implements" "let v = foreign_api(); if implements") "UNBOUND"
--- 和手写同名实现对照完整调用、移交和释放轨迹。
-private def manual := ((dog.replace "import std.lang.oop;" "").replace
-  "inherit!(Dog, base, Speak);" "").replace "inherit!(Dog, base, Age);"
-    "impl Age for Dog { fn age = self: ref Dog -> i32 { age(self.base) } }"
-  |>.replace "add(x.speak(), x.age())" "add(speak(x), age(x))"
-#guard (runSource dog true).toOption == (runSource manual true).toOption
-#guard result removed == some 3
-#guard result (dog.replace "add(x.speak(), x.age())" "add(speak(x), age(x))") == some 42
-#guard rejects (dog.replace "base, Age" "missing, Age") "REFLECT"
-#guard rejects (dog.replace "fn age: ref Self -> i32" "fn age: ref Self -> i32 -> i32"
-  |>.replace "age = a: ref Animal -> i32" "age = a: ref Animal -> b: i32 -> i32") "REFLECT"
-#guard (runSource dog true (heapLimit := some 1)).toOption.any fun r =>
-  r.value == 42 && r.events.contains "Call #impl[Speak,Dog].speak" &&
-  !r.events.contains "Call #impl[Speak,Animal].speak" &&
-  r.events.contains "Call #impl[Age,Dog].age" && r.events.contains "Call #impl[Age,Animal].age" &&
-  (r.events.filter (fun s => s.startsWith "F " && s != "F heap")).size == 1
 
 end Reflection
 
@@ -3574,26 +3254,6 @@ fn main = () -> i32 {
     42
 }" == some ["FFI spawn","Call #impl[Release,Worker].release","FFI wait_task"]
 
--- 带弱编号的外层对象可自定义清理。销毁 Holder 不改变强份额。
-#guard (run "import std.runtime.rc;
-import std.core.release;
-struct Holder { key: Weak, buf: Owned(i32) }
-impl Release for Holder {
-    fn release = self: Holder -> () { () }
-}
-fn main = () -> i32 {
-    let serial = 0;
-    let pool = rc_runtime(serial);
-    let a = rc_new(pool, 42);
-    {
-        let key = rc_weak(a);
-        let held = Holder(key, heap.new(7));
-    }
-    if rc_count(pool, a) != 1 { return -1; }
-    let answer = rc_read(pool, a);
-    match answer { Some(x) => { return x; } None => { return -2; } }
-}").any (·.value == 42)
-
 -- 借给闭包的完整对象先归还，再由原位置调用一次用户的 Release。
 private def captured := "import std.core.release;
 extern \"C\" fn handoff: (move Owned(i32)) -> () with Audio mock consume;
@@ -3726,84 +3386,6 @@ end ParameterTests
 
 namespace DeclarationTests
 
-private def injected := include_str "../examples/inject.ac"
-
--- 两份词法绑定、写回和清理必须与显式传参的执行轨迹完全一致。
-private def explicitCalls := "
-  struct Counter { cell: Owned(i32) }
-  fn bump = counter: mut Counter -> n: i32 -> i32 {
-    counter.cell.write(add(counter.cell.read(), n));
-    counter.cell.read()
-  }
-  fn step = counter: mut Counter -> i32 { bump(counter, 1) }
-  fn main = () -> i32 {
-    let counter = Counter(heap.new(39));
-    let first = step(counter);
-    {
-      let counter = Counter(heap.new(6));
-      let inner = step(counter);
-      if inner != 7 { return -1; }
-    }
-    if first != 40 { return -2; }
-    bump(counter, 2)
-  }"
-
-#guard result injected == some 42
-#guard (runSource injected true).toOption == (runSource explicitCalls true).toOption
-#guard result (injected.replace "inner != 7" "inner != 8") == some (-1)
-#guard rejects (injected.replace "let counter = Counter(heap.new(39));" "") "TYPE"
-#guard rejects (injected.replace "let inner" "let gone = counter; let inner") "MOVED"
-#guard rejects (injected.replace "fn bump = " "fn bump = counter: mut Counter -> ") "DUPLICATE"
-#guard rejects (injected.replace "let first" "let closure = step; let first") "REFLECT"
-#guard rejects (((injected.replace "fn bump = " "fn bump = other: mut Counter -> ").replace
-  "bump(1)" "bump(counter, 1)").replace "bump(2)" "bump(counter, 2)") "ALIAS"
-#guard (checkSource injected (limits := {tokens := 4})).toOption.isNone
-#guard (checkSource injected (limits := {steps := 4})).toOption.isNone
-
--- 原有声明、局部函数值和另一作用域中的同名调用都不能被误改。
-#guard result "import std.lang.di;
-fn base = n: i32 -> i32 { add(1, n) }
-inject!(value, i32);
-fn read = () -> i32 { value }
-fn main = () -> i32 {
-    let value = 35;
-    let x = read();
-    { let read = base; return add(x, read(6)); }
-}" == some 42
-#guard result "import std.lang.di;
-  fn inc = x: i32 -> i32 { add(x, 1) }
-  inject!(val,i32);
-  fn read = () -> i32 { val }
-  fn apply = read: (i32 -> i32) -> i32 { read(val) }
-  fn main = () -> i32 { let val = 41; apply(inc) }" == some 42
-#guard result "import std.lang.di;
-  inject!(k,i32);
-  fn addk = n: i32 -> i32 { add(n, k) }
-  fn main = () -> i32 { let k = 1; addk(addk(40)) }" == some 42
-
-private def chained := "import std.lang.di;
-inject!(x,i32);
-inject!(y,i32);
-fn both = () -> i32 { add(x, y) }
-fn main = () -> i32 {
-    let x = 35;
-    let y = 7;
-    both()
-}"
-#guard result chained == some 42
-#guard (checkSource chained (limits := {expansions := 1})).toOption.isNone
-
-private def contract := "import std.lang.di;
-import std.lang.contract;
-inject!(z,i32);
-pub fn plus = x: i32 -> i32 requires!(x > 0) { add(z, x) }
-fn main = () -> i32 {
-    let z = 35;
-    plus(0)
-}"
-#guard rejects contract "LIR"
-#guard result (contract.replace "plus(0)" "plus(7)") == some 42
-
 -- 独立于 DI 的声明变换。保留 struct、函数头和参数，替换选中的函数体。
 private def rewrite := "import std.lang.reflect;
   fn answer = source: Decls -> Decls {
@@ -3893,65 +3475,6 @@ fn main = () -> i32 { calc(start()) }"
 #guard rejects (rebuild.replace "let code =" "let bad = Statements(0, 0); let code =") "REFLECT"
 
 end BodyViewTests
-
-namespace RuntimeTests
-
--- 仅引入正式 Release 契约。其余声明从库源码复原，保留对错误实现的对照。
-private def standalone (src : String) : String :=
-  (((src.replace "import std.runtime.identity;" "").replace "import std.core.option;" "").replace "import std.core.release;" "").replace "pub fn " "fn "
-
-private def runtime :=
-  "import std.core.release;\n" ++
-  (include_str "../stdlib/core/option.ac") ++ "\n" ++
-  standalone (include_str "../stdlib/runtime/identity.ac") ++ "\n" ++
-  standalone (include_str "../stdlib/runtime/tracing.ac") ++ "\n" ++
-  -- 复原的源码不处在标准库命名空间，限定入口在这里也要换成普通标识符。
-  standalone ((include_str "../stdlib/runtime/rc.ac").replace "pub fn rc." "pub fn api_rc_")
-private def counted := include_str "../examples/runtimes/rc.ac"
-private def traced := include_str "../examples/runtimes/gc.ac"
-
-#guard result (runtime ++ counted) == some 42
-#guard result (runtime ++ traced) == some 42
-#guard result (runtime ++ (include_str "../examples/runtimes/mixed.ac")) == some 42
-
--- 错误实现仍可通过资源检查。样例必须能观察到错池、漏增持和漏掉一条出边。
-#guard result ((runtime.replace "serial = serial + 1;" "serial = 1;") ++ counted) == some (-1)
-#guard result ((runtime.replace "RcQuery(key.id, 1, false, 0, 0)" "RcQuery(key.id, 0, false, 0, 0)") ++ counted) == some (-16)
-#guard result ((runtime.replace "q.right = right;" "q.right = 0;") ++ traced) == some (-9)
-
-private def several := (include_str "../examples/multi-root.ac").replace "import std.runtime.tracing;" ""
-private def weak := (include_str "../examples/counted-weak.ac").replace "import std.runtime.rc;" ""
-#guard result (runtime ++ several) == some 42
-#guard result (runtime ++ weak) == some 42
--- 验证根链时如果提前标记，即使拒绝了错池根，下一次清空也会遗留对象。
-#guard result ((runtime.replace "let valid = gc_read(pool, h);"
-  "if pool.tag == h.tag { gc_mark(pool, h.id); } let valid = gc_read(pool, h);") ++ several) == some (-13)
--- 删掉自动减持，弱读取的值仍然正确，但临时份额会留在池里。
-#guard result ((runtime.replace "rc_decrement(pool, h.tag, h.id);" "") ++ weak) == some (-4)
-#guard rejects (runtime ++ "fn main = () -> i32 {
-   let serial = 0;
-   let p = rc_runtime(serial);
-   let h = rc_new(p, 42);
-   let back = rc_return(p, h);
-   rc_count(p, h)
-}") "MOVED"
-
-private def automatic :=
-  (include_str "../examples/counted-scope.ac").replace "import std.runtime.rc;" ""
-#guard result (runtime ++ automatic) == some 42
--- 移除自动归还的计数更新，左池保留额外份额。即使最终整池清理也无法冒充成功。
-#guard result ((runtime.replace "rc_decrement(pool, h.tag, h.id);" "") ++ automatic) == some (-3)
-
--- 忽略整个 Option 时只归还活动的 Some 载荷。
-#guard result (runtime ++ "fn main = () -> i32 {
-    let serial = 0;
-    let pool = rc_runtime(serial);
-    let first = rc_new(pool, 42);
-    { let copy = rc_share(pool, first); }
-    rc_count(pool, first)
-}") == some 1
-
-end RuntimeTests
 
 namespace C11Tests
 
@@ -4049,18 +3572,6 @@ private def writeBack := mainFn "let n = 0; {
 #guard result writeBack == some 42
 #guard rejects (writeBack.replace "put(42);" "put(42); return n;") "CAPTURE_BUSY"
 
--- 只给普通函数调用注入参数。不能把同名点调用改写成 use(dep, x)。
-private def injected := "import std.lang.di; inject!(dep, i32); fn use = n: i32 -> i32 { dep * 10 + n } " ++
-  mainFn "let x = 2; let dep = 4; use(x)"
-#guard result injected == some 42
-#guard rejects (injected.replace "use(x)" "x.use()") "METHOD"
-#guard rejects (injected.replace "use(x)" "(x).use()") "METHOD"
-#guard result ("import std.lang.di;
-  struct Value { n: i32 }
-  impl Value { fn use = v: ref Value -> i32 { v.n } }
-  inject!(dep, i32);
-  fn use = x: i32 -> i32 { dep * 10 + x } " ++
-  mainFn "let dep = 4; let v = Value(2); use((v).use())") == some 42
 -- 匿名函数提升也不能让一项 Decl 变成多项。
 #guard result "fn provide = () -> Decl {
   quote { fn main = () -> i32 { let double = fn x: i32 -> i32 { x * 2 }; double(21) } }
@@ -4237,35 +3748,6 @@ private def mixed := include_str "../examples/collection-methods.ac"
 #guard result (mixed.replace "fn run" "fn equal = b:i32 -> i32 {0} fn hash = n:i32 -> i32 {n} fn run") == some 42
 #guard result (mixed.replace "import std.collections.iter;\nimport std.collections.hashmap;"
   "import std.collections.hashmap;\nimport std.collections.iter;") == some 42
-#guard result "import std.runtime.rc;
-fn main = () -> i32 {
-    let serial = 0;
-    let rc = rc.runtime(serial);
-    let h = rc.new(42);
-    let read = 2;
-    let got = rc.read(h);
-    if rc.count(rc, h) != 1 { return -2; }
-    match got { Some(x) => { return x; } None => { return -1; } }
-}" == some 42
-#guard result "import std.runtime.rc;
-import std.runtime.gc;
-
-fn main = () -> i32 {
-    let serial = 0;
-    let counts = rc.runtime(serial);
-    let tracer = gc.runtime(serial);
-    let h = counts.new(35);
-    let node = tracer.new(7);
-    let left = counts.read(h);
-    let right = tracer.read(node);
-    let empty: Option(Gc) = None;
-    let result = tracer.collect(empty);
-    match result { Some(n) => { if n != 1 { return -2; } } None => { return -3; } }
-    match left {
-        Some(a) => { match right { Some(b) => { return add(a, b); } None => { return -4; } } }
-        None => { return -5; }
-    }
-}" == some 42
 #guard result "import std.collections.iter;
   fn run = () -> Result(i32, AllocError) {
     let v = Vec.try_new(i32, 1).try!();

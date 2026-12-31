@@ -2,7 +2,7 @@
 
 [双池程序](rc-runtime.ac)用 `left.new(32)` 和 `right.new(32)` 构造两份等值载荷。每个 Runtime 同时管理一个对象，发出的每张凭证独占自己 Arena 的四个字节。Runtime 独占堆上的载荷，最后一次显式归还把 `rt.data` 改为 `None`。Arena 在退出时批量回收存储，单张凭证退出不回退游标。
 
-这里的 `Rc(T)` 是实验自己定义的结构，只实现了 i32。`left.new(32)` 以 `left` 为首参调用 `new`，返回 `Result(Rc(i32), AllocError)`。示例没有导入 [std.runtime.rc](../../stdlib/runtime/rc.ac)，也没有使用外部函数或新增原语。实验复用现有 Arena 与 Owned 的存储支持。每张凭证需要额外的分配空间，与标准库 Rc 的成本不同。
+这里的 `Rc(T)` 是实验自己定义的结构，只实现了 i32。`left.new(32)` 以 `left` 为首参调用 `new`，返回 `Result(Rc(i32), AllocError)`。示例没有导入 外部计数池，也没有使用外部函数或新增原语。实验复用现有 Arena 与 Owned 的存储支持。每张凭证需要额外的分配空间，与只保存编号的句柄成本不同。
 
 ## 复现
 

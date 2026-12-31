@@ -458,7 +458,6 @@ structure Module where
   -- 按调用方记录可见的固有方法与接口，避免把依赖的导入带入当前文件。
   methodScopes : List (String × List String) := []
   privateFields : List (String × String) := []
-  privateClone : List String := []
   handles : Array Handle := #[]
   layouts : Array (String × Nat × Nat) := #[]
   interfaces : Array Interface := #[]

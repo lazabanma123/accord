@@ -9,6 +9,8 @@
 **License:** BSD-3-Clause ([LICENSE](../LICENSE))\
 **Language:** English (Master) · [中文版](TechnicalReport.zh.md)
 
+> **Version note**　Module names and reproduction commands below refer to `9b7d30e`. Several extensions have since moved to `accord-boost`. See the [import migration table](../stdlib/README.md#外部扩展). The current benchmark uses `derive` in place of `godhood`.
+
 ---
 
 ## Summary
@@ -33,7 +35,7 @@ In [move.ac](../examples/move.ac), `let b = a` transfers ownership of the same a
 Three ideas define this release:
 
 1. **A Lean-verified resource model (`SHITalgebra`).** The core resource model lives in a standalone Lean 4 library—**SHITalgebra** (*Scoped Handoff and Invariant Transformation Algebra*)—spanning **260 modules** and **8,923 theorem declarations** (including Lean-generated entries) with **zero `sorryAx`** and only Lean's three standard axioms. It proves prefix resource safety and exit closure for the `E` model, rule irredundance in the fixed whole-slot straight-line model, an exact worst-case lookup bound ($\Theta(m^2)$) for the unindexed functional name environment, and exact output equality (`lower_eq`) for an indexed checker that runs **19.1× faster** on long move chains (`n = 256`).
-2. **A small core language with library-level paradigms and runtimes.** Accord keeps a minimal static core and implements OOP forwarding (`std.lang.oop`), contract macros (emitting conditions checked by LIR), reference-counted pools (`std.runtime.rc`), tracing GC (`std.runtime.tracing`), and a restricted module-level `i32` GC rewrite (`std.forbidden.gc` / [`summon_garbage_collector!()`](../examples/godhood.ac), which collects once with the returned value as root) in `stdlib/`. Expanded code still goes through the same static checker.
+2. **A small core language with library-level paradigms and runtimes.** Accord keeps a minimal static core and implements OOP forwarding (`std.lang.oop`), contract macros (emitting conditions checked by LIR), reference-counted pools (`std.runtime.rc`), tracing GC (`std.runtime.tracing`), and a restricted module-level `i32` GC rewrite (`std.forbidden.gc` / [`summon_garbage_collector!()`](https://github.com/lazabanma123/accord/blob/9b7d30ef8e8eaa1dadf4158ba96487bd7f001f92/examples/godhood.ac), which collects once with the returned value as root) in `stdlib/`. Expanded code still goes through the same static checker.
 3. **Proof-guided C11 optimizations without relaxing language semantics.** Lean proves local properties of the optimizations under explicit assumptions, while differential tests exercise the loop recognizers and generated C. Under Clang `-O2` on archived self-contained microbenchmarks, Accord reaches **`40.05 ms` vs. `40.36 ms`** for hand-written C on `Cells` (12,288 passes, 30 interleaved rounds) and **`98.95 ms`** on 1.07 billion checked integer updates by processing eight elements per vectorized loop iteration (vs. `218.41 ms` for overflow-checked C and `120.86 ms` for unchecked C).
 
 Section 7 states clearly what Lean proves today and what is checked by differential tests and auditing instead.
@@ -52,7 +54,7 @@ Accord addresses these trade-offs in four ways.
 
 1. **Keep the core small.** Core constructs include `let`, `fn`, `struct`/`enum`, `interface`/`impl`, lexical scopes, structured control flow (`if`/`while`/`match`), and automatic cleanup.
 2. **Share one lowering pass.** Computation (**CIR**), resource checking (**RIR**), and scalar contracts (**LIR**) use [the same binding, transfer, and cleanup decisions](architecture/README.md). Resource checks involve `Accord/IR/Lower.lean`, `Accord/IR/Flow.lean`, and `E`.
-3. **Build abstractions in `stdlib/`.** Compile-time L2 functions support quotation, reflection, and declaration and module macros. [Library examples](../examples/README.md) include OOP delegation, contract macros, `std.runtime.rc`, and `std.runtime.tracing`. The reference-counted pool stores `i32` payloads. In [the handle-return example](../examples/rc-return.ac), `Option(Strong) parent!(pool)` identifies the issuing pool for a returned strong handle. At scope exit, the [implementation of `Release` for `Strong`](../stdlib/runtime/rc.ac) returns the handle to that pool. Expanded code undergoes static checking.
+3. **Build abstractions in `stdlib/`.** Compile-time L2 functions support quotation, reflection, and declaration and module macros. [Library examples](https://github.com/lazabanma123/accord/blob/9b7d30ef8e8eaa1dadf4158ba96487bd7f001f92/examples/README.md) include OOP delegation, contract macros, `std.runtime.rc`, and `std.runtime.tracing`. The reference-counted pool stores `i32` payloads. In [the handle-return example](https://github.com/lazabanma123/accord/blob/9b7d30ef8e8eaa1dadf4158ba96487bd7f001f92/examples/rc-return.ac), `Option(Strong) parent!(pool)` identifies the issuing pool for a returned strong handle. At scope exit, the [implementation of `Release` for `Strong`](https://github.com/lazabanma123/accord/blob/9b7d30ef8e8eaa1dadf4158ba96487bd7f001f92/stdlib/runtime/rc.ac) returns the handle to that pool. Expanded code undergoes static checking.
 4. **Use local proofs to guide optimization.** The backend selects fast paths based on static analysis or entry guards. If the guard for a growth loop fails, the program runs the original checked loop.
 
 ---

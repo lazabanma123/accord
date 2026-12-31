@@ -11,6 +11,8 @@ lake exe accord --check examples/invalid/moved.ac
 
 最后一条应以非零状态退出，并报告 `MOVED`。它在不可达分支中读取移交后的旧名，用来区分静态检查和单次解释。
 
+本仓测试只依赖 Accord。迁出的扩展在 `accord-boost/Tests/` 另外核对解释执行、包边界、资源投影和 Clang 结果。两边共用[整槽读写统计](RuntimeChecks.lean)。
+
 ## 专项检查
 
 在 Windows x64 上，涉及 Clang 的命令请在安装了 C++ 工具和 Windows SDK 的 x64 Developer PowerShell 中运行。
@@ -27,7 +29,6 @@ lake exe accord --check examples/invalid/moved.ac
 | 整数显示、十进制解析和 OOM 后的前缀 | `lake exe accord Tests/fixtures/format84.ac`（42），追加 `--heap-limit 1` 到文件名前得到 −2 |
 | 哈希碰撞、扩容失败与集合封装 | `lake env lean --run Tests/Checks/CheckHashMap.lean` |
 | 绑定匹配与自定义错误转交 | [自定义枚举](fixtures/match-binding.ac)返回 42，核对两次调用和提前返回。Lean 断言另测重复、漏臂、错误载荷和展开预算。`CheckProjection` 对照六处 `try!` 与显式匹配的 C 输出和五档配额下的轨迹 |
-| 列式存储与追加回退 | [粒子](../examples/ecs.ac)和[末列失败](fixtures/ecs-rollback.ac)由 `CheckC11` 分别注入四个分配失败点。复现预期见[列式存储](../docs/language/ecs.md) |
 | 范围、闭包和向量映射 | `lake exe accord Tests/fixtures/iter86.ac`（42），[捕获反例](fixtures/iter86-busy.ac) 应报 `CAPTURE_BUSY` |
 | 循环内匹配与跳转清理 | [嵌套匹配](fixtures/iter-control.ac) 在 `--heap-limit 1` 下返回 42，配额为 0 时返回 −1。`CheckC11` 核对四次申请、四次清理和首次申请失败 |
 | Windows 文件、TCP 回环和单调时钟 | `pwsh -NoProfile -File Tests/Checks/CheckPlatform87.ps1` |
@@ -42,11 +43,10 @@ lake exe accord --check examples/invalid/moved.ac
 | 模块别名、同名文件和旧路径拒绝 | `lake env lean --run Tests/Checks/CheckModuleValues.lean` |
 | 修改目录前缀、包清单和传递依赖后的增量检查与恢复 | `lake env lean --run Tests/Checks/CheckIncremental.lean` |
 | `parent!` 来源、自动归还、提前返回与跨模块调用 | `lake env lean --run Tests/Checks/CheckParentRelease.lean` |
-| 计数池、弱句柄、释放轨迹与私有字段 | `lake env lean --run Tests/Checks/CheckCounted.lean` |
 | 降级与缓存 | `lake build` 运行[解释器回归](Interpreter.lean)，区分 `type_of(make(1))` 与实际调用工厂的堆根和清理事件。`lake env lean --run Tests/Checks/CheckLowerCache.lean` 比较普通编译和缓存编译的结果、诊断及复用数 |
 | 直接调用的目标、签名、借读与独占、默认堆、写回变量、值栈、复合返回、出口交接名、单个结果的输入依赖、主帧资源交付限制以及循环和提前返回的栈检查 | `lake build Tests.CallEntry` 验证[手工过程](CallEntry.lean)在检查期被拒绝的原因，并直接执行同一份过程核对解释器的行为 |
 | 嵌套调用、同槽别名、端口、占位、返回列和清理预算 | `lake build` 包含[跨帧回归](FrameSound.lean)（含调用、默认堆和本地读写的端口反例，移动源与目标、槽提示与名字的对照，嵌套捕获和部分应用反例，以及保持槽号与世代却改变缓冲区元素的手工指令）和[容器移交与反例](ElementSound.lean)。`lake env lean docs/theory/reference/Interpreter.lean` 打印[解释器定理](../docs/theory/reference/Interpreter.md)的公理依赖 |
-| 容器与任务的实际名字 | `lake env lean --run Tests/Checks/CheckPresence.lean` 对照合法空箱、未绑定的箱子或缓冲区、缺少任务句柄或输入、父容器与字段重合。仅投影可闭合。缺失或重合的名字报 `RESOURCE_PRESENCE`，递归链表的 `None` 标签改为 `Some` 则报 `RESOURCE_INACTIVE`。装箱和追加缺少普通字段时报 `CALL_INPUT`，补上赋值后与正常链表、多根回收循环均返回 42。另核对分错组的直接调用、动态入口、缺失条目和未被调用过程中的空槽访问。混合记录中，弹出已追加的活对象成功，先弹走普通值、交换尾部或追加空列再访问则拒绝 |
+| 容器与任务的实际名字 | `lake env lean --run Tests/Checks/CheckPresence.lean` 对照合法空箱、未绑定的箱子或缓冲区、缺少任务句柄或输入、父容器与字段重合。仅投影可闭合。缺失或重合的名字报 `RESOURCE_PRESENCE`，递归链表的 `None` 标签改为 `Some` 则报 `RESOURCE_INACTIVE`。装箱和追加缺少普通字段时报 `CALL_INPUT`，补上赋值后与正常链表、带有 `continue` 和 `break` 的资源替换循环均返回 42。另核对分错组的直接调用、动态入口、缺失条目和未被调用过程中的空槽访问。混合记录中，弹出已追加的活对象成功，先弹走普通值、交换尾部或追加空列再访问则拒绝 |
 | 分配依赖与非活动分支 | 同一入口检查 `child` 两端缺失或为空、共享子块、同名两端与合法登记轨迹。另核对 `inactive` 的缺失名字、正常空列与错误标注活对象 |
 | 分配额度 | `lake env lean --run Tests/Checks/CheckQuota.lean` 对照正常拆箱、预算恰好用满和差一份时的 OOM。手写 IR 把普通对象交给 0 号名字，绕开复核后漏退一份额度，复核时报 `RESOURCE_ROOT` |
 | 聚合交接 | `lake env lean --run Tests/Checks/CheckAggregateSafety.lean` 验证同槽借读、字段权限、嵌套对象、装箱标签和不同分配额度 |
@@ -57,7 +57,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 标量与固定槽 | `lake env lean --run Tests/Checks/CheckOperandSafety.lean` 对照同栈高的标量和记录，检查 `RESOURCE_INPUT`，篡改标签、字段与结果位置，核对捕获顺序、闭包返回、两臂合并及第二轮创建时的实际载荷 |
 | 未等待的任务 | `lake env lean --run Tests/Checks/CheckTaskSafety.lean` 验证共享输入的双重借读、跨帧转交、三种伪造摘要和六种提前操作。六种提前操作都在整表复核时报 `RESOURCE_TASK` |
 | 整槽执行条件 | `lake build Tests.FrameSound` 覆盖同一任务表下移交句柄与移走输入、零配额复制占位与活对象、固定槽冲突与动态另选、缺少标量、清理子树的步数边界 |
-| 整槽载荷 | `lake build Tests.CallEntry` 验证直接空读写、反序实参写回及篡改摘要。只把第一个形参置空后，实参 2 的读写报错，实参 1 仍可用。提前返回和循环移动的反例仍分别定位到 1 和 2。`CheckProjection` 另计实际含整槽读写的 160 个过程，要求所有过程的未决清单均为空 |
+| 整槽载荷 | `lake build Tests.CallEntry` 验证直接空读写、反序实参写回及篡改摘要。只把第一个形参置空后，实参 2 的读写报错，实参 1 仍可用。提前返回和循环移动的反例仍分别定位到 1 和 2。`CheckProjection` 另计实际含整槽读写的过程（本仓至少 119 个），要求所有过程的未决清单均为空 |
 | 复合结果和直接调用 | `lake env lean --run Tests/Checks/CheckProjection.lean` 核对所有正例的实参和返回行。[嵌套结果](fixtures/active-nested.ac)和[自定义枚举](fixtures/active-reversed.ac)各返回 42，均只交出一次有效资源。改写内层标签的手写 IR 在旧检查下运行报错，整表复核报 `RESOURCE_RETURN`。对未激活列读写的两段手写 IR 均报 `RESOURCE_INACTIVE` |
 | 实参顺序和单个资源结果 | 同一检查运行[夹在整数之间的枚举](fixtures/active-argument.ac)和[直接返回有效列](fixtures/active-exit.ac)，覆盖补值和移交两臂。去掉或伪造标签、漏报实参或返回行均须被拒绝 |
 | 最终过程与资源投影 | `lake env lean --run Tests/Checks/CheckProjection.lean` 核对指令映射、共享形参和结果权限以及[端口前提](../docs/theory/reference/Interpreter.md#怎样核对端口前提)，对普通形参和空帧分别检查。[解释器回归](Interpreter.lean)另检查 `Vec(Owned(i32))` 的实际交接、缺失和多余的槽号、跨两层重复转借 |

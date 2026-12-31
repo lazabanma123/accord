@@ -117,7 +117,6 @@ private def attachParts (imports : Array Token) (user : Module) (track : Bool) :
     scopes := scopes.push (scopeOf t.text part names lib.primitives track)
     m := {m with
       privateFields := lib.privateFields.map (·,t.text) ++ m.privateFields
-      privateClone := if lib.privateClone then t.text :: m.privateClone else m.privateClone
       funcs := m.funcs ++ part.funcs.map fun f =>
         {f with exported := false, library := some t.text, libraryPrivate := !f.exported}
       interfaces := m.interfaces ++ part.interfaces

@@ -59,13 +59,12 @@ def main (args : List String) : IO Unit := do
       unless Platform.isWindows do throw (IO.userError "--msvc requires Windows")
       pure Toolchain.msvc
     | _ => throw (IO.userError "lake env lean --run Tests/Checks/CheckTasks.lean [--msvc]")
-  let par ← emit "examples/par.ac"
-  expect tool "par" (← overlap par) 42 3 2 2
-  expect tool "parallel pool" (← overlap (← emit "examples/parallel-pool.ac")) 42 6 2 2
+  let pair ← emit "examples/tasks.ac"
+  expect tool "shared tasks" (← overlap pair) 42 3 2 2
   -- 平台启动失败是致命错误，和 can_start 主动拒绝后正常清理走不同路径。
   let start := "if (!ac_thread_start(&job->thread, ac_task_run, job)) {"
   let force := "volatile int fail_start = 1;\n    if (fail_start || !ac_thread_start(&job->thread, ac_task_run, job)) {"
-  expectError tool (← inject par start force) "TASK_START"
+  expectError tool (← inject pair start force) "TASK_START"
   let admission := "examples/task-failure.ac"
   expect tool "admit" (← emit admission (some "examples/hosts/admission.c")) 42 3 2
   IO.FS.withTempDir fun dir => do

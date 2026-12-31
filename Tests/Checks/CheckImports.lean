@@ -187,14 +187,14 @@ private def methods (src : FilePath) : IO Unit := do
     pub interface Speak { fn speak: ref Self -> i32; }
     impl Animal { fn sound = a: ref Animal -> i32 { a.age } }
     impl Speak for Animal { fn speak = a: ref Animal -> i32 { a.sound() } }"
-  let direct := "import std.lang.oop; import animals;
+  let direct := "import animals;
     fn main = () -> i32 { let a = Animal(42); a.speak() }"
   IO.FS.writeFile file direct
   expect #[file.toString] "42"
   IO.FS.writeFile file (direct.replace "a.speak" "a.sound")
   reject "点调用私有方法" file "PRIVATE"
   IO.FS.writeFile (src / "bridge.ac") "import animals; pub fn make = () -> Animal { Animal(42) }"
-  let via := "import std.lang.oop; import bridge; fn main = () -> i32 { "
+  let via := "import bridge; fn main = () -> i32 { "
   IO.FS.writeFile file (via ++ "let a = make(); a.speak() }")
   reject "点调用未直接导入的接口" file "PRIVATE"
   IO.FS.writeFile file (via ++ "let Animal = 0; let a: Animal = make(); a.age }")

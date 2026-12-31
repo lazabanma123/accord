@@ -23,6 +23,8 @@ fn main = () -> i32 {
 
 **旧项目升级**　[调用语法](docs/language/README.md#参数组与调用)已统一使用括号。请将 `f x y` 改成 `f(x, y)`，将 `Vec T` 改成 `Vec(T)`，将 `r |?` 改成 `r.try!()`。编译器和标准库需要一起更新。
 
+计数池、显式 GC、实验容器和扩展宏已单独放入 `accord-boost`。使用过这些模块的项目请参照[导入迁移表](stdlib/README.md#外部扩展)声明本地依赖。
+
 ## 构建与验证
 
 用 elan 安装 [lean-toolchain](lean-toolchain) 指定的 Lean。在仓库根目录运行以下命令。首次获取 Mathlib 和缓存需要联网。

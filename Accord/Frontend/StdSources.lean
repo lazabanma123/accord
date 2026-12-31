@@ -5,8 +5,6 @@ structure Library where
   source : String
   primitives : List String := []
   privateFields : List String := []
-  -- 私有 Move 记录可选择只允许库本身逐字段克隆。
-  privateClone : Bool := false
 
 -- 编译期只收录库内给出的声明生成器，不注册同名指令。
 def templates? : String → Option String
@@ -14,14 +12,8 @@ def templates? : String → Option String
   | _ => none
 
 def generators? : String → Option String
-  | "forbidden.gc" => some (include_str "../../stdlib/forbidden/gc.ac")
-  | "experiments.lang.lift" => some (include_str "../../stdlib/experiments/lang/lift.ac")
-  | "lang.di" => some (include_str "../../stdlib/lang/di.ac")
   | "lang.reflect" => some (include_str "../../stdlib/lang/reflect.ac")
-  | "lang.oop" => some (include_str "../../stdlib/lang/oop.ac")
   | "concurrency.parallel" => some (include_str "../../stdlib/concurrency/parallel.ac")
-  | "experiments.collections.ecs" => some (include_str "../../stdlib/experiments/collections/ecs.ac")
-  | "experiments.concurrency.par" => some (include_str "../../stdlib/experiments/concurrency/par.ac")
   | _ => none
 
 def library? : String → Option Library
@@ -35,17 +27,6 @@ def library? : String → Option Library
   | "platform.io" => some {source := include_str "../../stdlib/platform/io.ac"}
   | "platform.fs" => some {source := include_str "../../stdlib/platform/fs.ac"}
   | "platform.dir" => some {source := include_str "../../stdlib/platform/dir.ac"}
-  | "runtime.identity" => some {source := include_str "../../stdlib/runtime/identity.ac"}
-  | "experiments.collections.slotmap" => some {source := include_str "../../stdlib/experiments/collections/slotmap.ac", privateFields := ["SlotMap"]}
-  | "runtime.gc" => some {source := include_str "../../stdlib/runtime/gc.ac"}
-  | "runtime.tracing" => some {
-      source := include_str "../../stdlib/runtime/tracing.ac", privateClone := true
-      privateFields := ["Gc","GcRuntime","GcNode","GcVisit","GcRoot"]}
-  | "runtime.rc" => some {
-      source := include_str "../../stdlib/runtime/rc.ac", privateClone := true
-      privateFields := ["Strong","Weak","RcRuntime","RcEntry","RcQuery"]}
-  | "experiments.lang.managed" => some {source := include_str "../../stdlib/experiments/lang/managed.ac"}
-  | "experiments.collections.graph" => some {source := include_str "../../stdlib/experiments/collections/graph.ac", privateFields := ["Graph"]}
   | "core.hash" => some {source := include_str "../../stdlib/core/hash.ac"}
   | "collections.hashmap" => some {
       source := include_str "../../stdlib/collections/hashmap.ac",

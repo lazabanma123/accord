@@ -1,4 +1,3 @@
-import std.lang.oop;
 import std.memory.arena;
 import std.core.option;
 import std.core.release;

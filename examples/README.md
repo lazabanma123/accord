@@ -17,11 +17,13 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 [双参匿名函数](lambda.ac)捕获 `total`。两次调用分别提前返回和自然结束，每次都清理本次的 `term`。离开闭包作用域后读到 42。
 
+计数池、图、列式存储、GC、依赖注入和并行宏的示例随 `accord-boost` 分发。原导入名见[外部扩展迁移表](../stdlib/README.md#外部扩展)。
+
 ## 标准库
 
 运行 `lake exe accord --allow Audio --trace examples/release.ac` 查看[自动清理](release.ac)。结果为 42，替换和退出时各调用一次 `release`，仅第二次执行 `handoff`。[手动清理](invalid/release-manual.ac)应报 `RELEASE`。
 
-[派生](derive.ac)自动生成 Copy 和 Eq。[反射](reflect.ac)在 L2 用 Vec 保存字段并生成访问函数。[静态方法复用](oop.ac)演示子类型覆盖和父类型转发。三个程序都返回 42。[不可复制的字段](invalid/derive-owned.ac)和[生成的二次移交](invalid/reflect-moved.ac)应分别报 `COPY` 和 `MOVED`。
+[派生](derive.ac)自动生成 Copy 和 Eq。[反射](reflect.ac)在 L2 用 Vec 保存字段并生成访问函数。两个程序都返回 42。[不可复制的字段](invalid/derive-owned.ac)和[生成的二次移交](invalid/reflect-moved.ac)应分别报 `COPY` 和 `MOVED`。
 
 [条件接口](interfaces.ac)通过 `std.core.eq` 比较可复制的整数对，返回 42。[堆对象对](invalid/copy-required.ac)可以移交，传入带 `restrict!(Copy, T)` 约束的函数则会报错。
 
@@ -37,35 +39,9 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 动态向量
 
-[按列存储粒子](ecs.ac)用 `ecs!(Particle, Particles)` 生成逐字段的 `Vec`。更新一行后直接读位置列，结果为 42。参见[生成规则与失败回退](../docs/language/ecs.md)。
-
 - [标量向量](vec.ac) 在 `--heap-limit 2` 下扩容并返回 42。改为 `--heap-limit 1` 时扩容失败，仍能取回原来的 35。
 - [独占元素](vec-owned.ac) 演示扩容、弹出和作用域清理。用 `--trace` 查看各自的释放顺序。
 - 用 `--check` 检查[重复使用已移入的名字](invalid/vec-moved.ac)和[局部 Arena 逃逸](invalid/vec-arena-escape.ac)，应分别报告 `MOVED` 和 `ARENA_ESCAPE`。
-
-## 用宏接入 GC
-
-[两次自增](godhood.ac)只写普通整数函数。运行 `lake exe accord --trace examples/godhood.ac` 可看到池中的两次加法和返回后的清扫。将 `--trace` 换成 `--native` 可用 Clang 运行，两种方式都返回 42。将头两条声明移到 `default.ach` 可为整个目录的入口启用这个实验。宏支持的直线 `i32` 程序和限制见[模块宏说明](../docs/language/README.md#用模块宏管理整数对象)和[展开测试](../Tests/Checks/CheckGodhood.lean)。
-
-## 运行时原型
-
-[共享头](runtimes/default.ach)导入 [std.runtime.rc](../stdlib/runtime/rc.ac) 和 [std.runtime.tracing](../stdlib/runtime/tracing.ac)。[Rc](runtimes/rc.ac)、[GC](runtimes/gc.ac) 和[两池共存](runtimes/mixed.ac)在解释和原生执行中都返回 42。Rc 可显式归还或随作用域自动归还，GC 需要指定根与清扫时机。
-
-- [自动归还](counted-scope.ac)检查错池拒收、忽略增持结果和最后一份离开作用域后的弱句柄失效。
-- [弱句柄](counted-weak.ac)在临时增持后检查计数恢复，归还给错误的池会拿回原句柄。
-- [多根清扫](multi-root.ac)使用一个环、重复根和一个独立节点，验证错误根不会影响下一轮清扫。
-- [并发容器](parallel-pool.ac)让两个任务各自复用一个槽并拒绝旧 ID。运行 `lake exe accord --allow Thread --native examples/parallel-pool.ac`。三例的指令检查见[资源投影测试](../Tests/Checks/CheckProjection.lean)，分配与释放次数见[原生回归](../Tests/Checks/CheckC11.lean)。
-
-## 图与槽位复用
-
-- [SlotMap](slotmap.ac) 在 `--heap-limit 1` 下复用空槽，旧 ID 返回 `None`。
-- [Graph](graph.ac) 在 `--heap-limit 2` 下删除环中的一个节点并重新连边，返回 42。配额降到 1 时建图失败，返回 -1。
-- 用 `--check` 检查[绕过图接口拆解字段](invalid/graph-private.ac)和[移交后使用原图](invalid/graph-moved.ac)，应分别报告 `GRAPH_PRIVATE` 和 `MOVED`。
-
-## 共享句柄
-
-- [新增的份额先退出](rc.ac)和[原件先退出](rc-return.ac)在 `--heap-limit 2` 下都返回 42。用 `--trace` 观察两次 `Call rc_settle` 和一次 `F value`。
-- [使用已移交的原名](invalid/rc-moved.ac)和[提取内部凭证](invalid/rc-private.ac)应在 `--check` 时被拒绝。
 
 ## 本地模块
 
@@ -89,8 +65,6 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 ## 特化与元编程
 
-[依赖注入](inject.ac)用标准库宏把当前作用域的计数器传给 `step` 和 `bump`。执行 `lake exe accord --trace examples/inject.ac`，内层计数器更新到 7 后释放，外层继续累加到 42。详见[依赖注入宏](../stdlib/lang/di.ac)。
-
 [目录前缀](modules/src/default.ach)中的模块宏为[主文件](modules/src/main.ac)提供带正数前提的 `square`。从仓库根目录运行 `lake exe accord --trace examples/modules/src/main.ac` 看到调用和返回，结果为 36。详见[目录源码前缀](../docs/language/README.md#目录源码前缀)。
 
 [类型函数与查询](type-flow.ac)根据 `Copy` 选择 `T` 或 `Owned(T)`，并从后一个实参确定 `None` 的类型，返回 42。[歧义反例](invalid/ambiguous-type.ac)的两个类型参数选择都满足条件，必须报 `AMBIGUOUS`。
@@ -107,11 +81,9 @@ lake env lean --run Main.lean --check examples/invalid/moved.ac
 
 [泛型句柄](slot-handle.ac)和[普通槽交换](slot-swap.ac)分别演示句柄移交和独占写回。[任务借读期间交换](invalid/slot-busy.ac)会被拒绝。共享句柄下的原子交接目前只在 [Lean 实验](../SHITalgebra/Examples/Atomic.lean)中建模。
 
-[双任务合并](par.ac)用 `std.experiments.concurrency.par` 的声明生成器定义 `both`。在仓库根目录运行 `lake exe accord --allow Thread --trace examples/par.ac`，可见两次启动后两次等待，随后写回并返回 42。当前解释器按确定性顺序模拟任务。
-
 对比[两个任务共享读取](tasks.ac)、[移交输入](task-owned.ac)和[启动失败](task-failure.ac)。在仓库根目录运行 `lake env lean --run Main.lean --allow Thread --trace examples/tasks.ac` 可查看模拟调度中的启动和等待顺序。
 
-用 `lake exe accord --allow Thread --native examples/par.ac` 启动真实线程。[线程测试](../Tests/Checks/CheckTasks.lean)会检查两个任务是否重叠执行。`tasks.ac`、`task-owned.ac` 也可直接替换文件名。带有额外启动策略的例子使用 `lake exe accord --allow Thread --host examples/hosts/admission.c --native examples/task-failure.ac`。将适配器的返回值从 1 改成 0 会拒绝第二个任务，程序等待第一个任务后输出 41。
+用 `lake exe accord --allow Thread --native examples/tasks.ac` 启动真实线程。[线程测试](../Tests/Checks/CheckTasks.lean)会检查两个任务是否重叠执行。也可运行 `examples/task-owned.ac`。带有额外启动策略的例子使用 `lake exe accord --allow Thread --host examples/hosts/admission.c --native examples/task-failure.ac`。将适配器的返回值从 1 改成 0 会拒绝第二个任务，程序等待第一个任务后输出 41。
 
 ## 逻辑契约
 

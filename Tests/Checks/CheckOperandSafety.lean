@@ -163,13 +163,11 @@ def main : IO Unit := do
   let .error why := interpret bad.items | throw (IO.userError "记录载荷未触发解释器中断")
   unless why.contains "需要标量" do throw (IO.userError why)
   for name in ["bump","allocator","arena","vec","vec-owned","try-new","owned-list","move",
-      "tasks","par","ffi-device","godhood","positive","parallel-pool","primitives/counted","primitives/atomic-slot"] do
+      "tasks","ffi-device","positive","primitives/counted","primitives/atomic-slot"] do
     let p ← IO.ofExcept (checkProgram (← SourceText.load s!"examples/{name}.ac")
       (grants := ["Audio","Thread","IO"]))
     unless OperandSafety.Calls.check p.code.items do throw (IO.userError s!"标量复核回归 {name}")
-    let out ← IO.ofExcept p.run
-    if name == "parallel-pool" && out.value != 42 then
-      throw (IO.userError s!"返回列与记录字段的综合样本结果错误 {out.value}")
+    discard (IO.ofExcept p.run)
   for name in ["apply-frame","calls-owned","f64","math-task","parallel88-fold","parallel88-group"] do
     let p ← IO.ofExcept (checkProgram (← SourceText.load s!"Tests/fixtures/{name}.ac")
       (grants := ["Thread"]))

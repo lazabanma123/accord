@@ -1,5 +1,0 @@
-// 可能互传句柄的池必须共用同一份只增不回退的编号源。
-pub fn runtime_id = serial: mut i32 -> i32 {
-    serial = serial + 1;
-    serial
-}

@@ -47,7 +47,7 @@ function compare(source, mode) {
 
 const results = [];
 for (const file of ['Tests/fixtures/iter-control.ac', 'examples/type-flow.ac',
-    'examples/godhood.ac', 'bench/Cells.ac']) {
+    'examples/derive.ac', 'bench/Cells.ac']) {
     for (const mode of ['--check', '--emit-c']) results.push(compare(file, mode));
 }
 if (fingerprints().some((value, i) => value !== initial[i])) throw Error('测量期间编译器发生变化');

@@ -204,7 +204,7 @@ $info = [ordered]@{
 }
 Test-BenchHeap
 $cases = @(
-    New-BenchCase 'godhood' "$root/examples/godhood.ac" '42'
+    New-BenchCase 'derive' "$root/examples/derive.ac" '42'
     New-BenchCase 'cells' "$PSScriptRoot/Cells.ac" '783446508'
     New-BenchCase 'cells-c' "$PSScriptRoot/Cells.c" '783446508'
 )

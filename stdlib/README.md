@@ -13,28 +13,40 @@
 | [text](text/) | `text.str`、`text.string`、`text.utf8`、`text.fmt` | [UTF-8 文本](../docs/language/string.md)、[整数显示与解析](../docs/language/format.md) |
 | [memory](memory/) | `memory.alloc`、`memory.owned`、`memory.arena`、`memory.mem` | 分配、初始化、区域分配与交换。当前 `exchange` 只接收 `Owned(i32)` |
 | [collections](collections/) | `collections.vec`、`collections.hashmap`、`collections.set`、`collections.iter` | 向量、[哈希表与集合](../docs/language/hashmap.md)、[范围和迭代器](../docs/language/iter.md) |
-| [runtime](runtime/) | `runtime.identity`、`runtime.rc`、`runtime.gc`、`runtime.tracing` | 池编号、强弱句柄、显式根与标记清扫 |
 | [concurrency](concurrency/) | `concurrency.task`、`concurrency.parallel` | 启动任务、取回结果、等待和[分段并行](../docs/language/parallel.md) |
 | [platform](platform/) | `platform.bytes`、`platform.process`、`platform.io`、`platform.dir`、`platform.net`、`platform.fs`、`platform.time` | 借用 C 字节视图、进程、[文件、目录、网络与时钟](../docs/language/platform87.md) |
-| [lang](lang/) | `lang.contract`、`lang.reflect`、`lang.di`、`lang.oop` | 契约、反射与派生、参数注入和静态方法转发 |
+| [lang](lang/) | `lang.contract`、`lang.reflect` | 契约、反射与派生 |
 
 导入平台模块不会授予调用者能力。目录、网络和时钟的 Windows 实现见 [hosts/windows.c](hosts/windows.c)，通过 `--host` 选择。
 
-[std.runtime.rc](runtime/rc.ac) 管理 `i32` 载荷。`rc.share` 增持，`parent!(pool)` 和 [Release](core/release.ac) 在退出作用域时把强句柄交回发行池。也可以用 `rc.give_back` 提前归还。参见[两池对照](../examples/counted-scope.ac)。
+## 外部扩展
 
-[std.runtime.gc](runtime/gc.ac) 在 [std.runtime.tracing](runtime/tracing.ac) 上提供 `gc.new`、`gc.link`、`gc.collect` 等入口。旧的 `gc_*` 拼写仍可用。
+`std.core` 仍属于标准库。计数池、显式 GC、实验容器和扩展宏已迁至独立仓库 `accord-boost`，表中列出的旧导入名不再解析。只用标准库时无需下载 Boost。
 
-## 实验与禁术
+每个包使用自己的 `accord.toml`。假设应用目录与 `accord-boost` 同级，在应用的[本地依赖](../docs/language/README.md#本地包依赖)中声明需要的包。
 
-以下模块随编译器分发，方便复现[示例](../examples/README.md)。
+```toml
+[dependencies]
+rc = { path = "../accord-boost/rc" }
+```
 
-| 目录 | 导入名 | 实验边界 |
-| --- | --- | --- |
-| [experiments/collections](experiments/collections/) | `experiments.collections.slotmap`、`experiments.collections.graph` | 用带世代的 ID 连接节点，当前节点载荷为 i32 |
-| [experiments/collections](experiments/collections/) | `experiments.collections.ecs` | [根据 Copy 行生成多列 Vec](../docs/language/ecs.md)，逐行追加、读取和修改 |
-| [experiments/concurrency](experiments/concurrency/) | `experiments.concurrency.par` | 两个工作函数共享一份 `Owned(i32)` 输入 |
-| [experiments/lang](experiments/lang/) | `experiments.lang.managed`、`experiments.lang.lift` | 池内整数操作与受限的 i32 函数组改写 |
-| [forbidden](forbidden/) | `forbidden.gc` | [召唤垃圾回收器](../docs/language/README.md#用模块宏管理整数对象)，以 `program` 的返回值为唯一根收集一次 |
+在应用源码中写 `import rc.pool;`。新导入名的第一段对应清单中的依赖名，可以改名。使用可选值时显式导入 `std.core.option`。以计数池为例，用 `RcRuntime.runtime(serial)` 建池，用 `pool.share(first)` 增持。其余调用和宏所需的配套导入见 Boost 的 `examples/src/demo/`。
+
+| 原导入 | 新导入 |
+| --- | --- |
+| `std.runtime.identity` | `identity.serial` |
+| `std.runtime.rc` | `rc.pool` |
+| `std.runtime.tracing` | `gc.tracing` |
+| `std.runtime.gc` | `gc.api` |
+| `std.experiments.collections.slotmap` | `slotmap.table` |
+| `std.experiments.collections.graph` | `graph.directed` |
+| `std.experiments.collections.ecs` | `ecs.columns` |
+| `std.lang.di` | `di.inject` |
+| `std.lang.oop` | `oop.inherit` |
+| `std.experiments.concurrency.par` | `par.pair` |
+| `std.experiments.lang.managed` | `managed.integer` |
+| `std.experiments.lang.lift` | `lift.integer` |
+| `std.forbidden.gc` | `forbidden.gc` |
 
 ## 从导入名找到实现
 

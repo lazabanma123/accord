@@ -18,7 +18,7 @@ private def runAudited (tool : Toolchain) (file code : String) : IO IO.Process.O
     throw (IO.userError s!"{file}: {err}")
 
 private def compare (tool : Toolchain) (file : String) (expected : Except String (Int × Nat)) : IO Unit := do
-  let grants := if ["examples/par.ac","examples/parallel-pool.ac","examples/task-owned.ac","examples/tasks.ac"].contains file then
+  let grants := if ["examples/task-owned.ac","examples/tasks.ac"].contains file then
       #["--allow","Thread"] else #[]
   let reference ← accord (grants ++ #["--trace",file])
   let emitted ← accord (grants ++ #["--emit-c",file])
@@ -106,14 +106,14 @@ private def deferred : List (String × Int × String) :=
 
 private def invalid : List (String × String) :=
   let groups := [
-    ("AMBIGUOUS","ambiguous-type"), ("MOVED","allocator-moved ffi-moved graph-moved moved owned-moved rc-moved reflect-moved " ++
+    ("AMBIGUOUS","ambiguous-type"), ("MOVED","allocator-moved ffi-moved moved owned-moved reflect-moved " ++
       "shadow-moved specialize-moved twice-taken vec-moved"),
     ("ARENA_ESCAPE","arena-escape vec-arena-escape"), ("ALIAS","call-alias stdlib-alias"),
     ("BALANCE","call-balance missing-return-field"), ("CAPTURE_REF","capture-ref"), ("LIR","clamp contract"),
     ("COPY","copy-heap derive-owned"), ("UNBOUND","copy-owner"), ("INTERFACE","copy-required"),
-    ("CALLBACK","ffi-concurrent"), ("L2","ffi-l2"), ("GRAPH_PRIVATE","graph-private"),
+    ("CALLBACK","ffi-concurrent"), ("L2","ffi-l2"),
     ("ARITY","group"), ("SCOPE","jump-owner"), ("TYPE","mixed-int"), ("PARTIAL","partial-field"),
-    ("RC_PRIVATE","rc-private"), ("RELEASE","release-manual"), ("TASK_BUSY","slot-busy task-busy task-escape"),
+    ("RELEASE","release-manual"), ("TASK_BUSY","slot-busy task-busy task-escape"),
     ("TASK_CAPABILITY","task-worker"), ("LIMIT","unbounded-instances")]
   [("primitives/release-pool","INTERFACE"), ("primitives/shared-write","ACCESS")] ++
     groups.flatMap fun (why,names) => (names.splitOn " ").map fun n => ("invalid/" ++ n,why)
@@ -122,7 +122,7 @@ private def audit (native : List String) : IO Unit := do
   let names := native ++ ["invalid/add-overflow","invalid/div-zero"] ++
     deferred.map Prod.fst ++ invalid.map Prod.fst
   unless names.eraseDups == names do throw (IO.userError "重复的样例")
-  for dir in ["","primitives/","invalid/","modules/src/","runtimes/"] do
+  for dir in ["","primitives/","invalid/","modules/src/"] do
     for file in ← FilePath.readDir ("examples/" ++ dir) do
       if file.fileName.endsWith ".ac" && !names.contains (dir ++ (file.fileName.dropEnd 3).toString) then
         throw (IO.userError s!"请为 {dir}{file.fileName} 指定预期结果")
@@ -150,13 +150,13 @@ private def nativeCLI : IO Unit := IO.FS.withTempDir fun dir => do
   let rejected ← build "examples/invalid/moved.ac"
   unless rejected.exitCode == 1 && rejected.stderr.contains "MOVED:" && !(← path.pathExists) do
     throw (IO.userError "静态拒绝仍生成了程序，或没有报告 MOVED")
-  let saved ← build "examples/godhood.ac"
+  let saved ← build "examples/derive.ac"
   unless saved.exitCode == 0 && saved.stdout.isEmpty do throw (IO.userError s!"--build: {saved.exitCode} {saved.stdout}{saved.stderr}")
   let conflict ← build "examples/invalid/div-zero.ac"
   unless conflict.exitCode == 2 && conflict.stderr.contains "无法创建" do
     throw (IO.userError "--build 应保护已经存在的产物")
   let run ← IO.Process.output {cmd := path.toString}
-  let direct ← accord #["--native","examples/godhood.ac"]
+  let direct ← accord #["--native","examples/derive.ac"]
   for out in [run,direct] do
     unless out.exitCode == 0 && out.stdout.trimAscii == "42" && out.stderr.isEmpty do
       throw (IO.userError s!"原生程序返回异常 {out.exitCode} {out.stdout}{out.stderr}")
@@ -178,9 +178,6 @@ def main (args : List String) : IO Unit := do
   failedRequests tool "examples/try-new.ac" ["-1"]
   failedRequests tool "examples/try-new-result.ac" ["-1","-2","-3"]
   failedRequests tool "examples/try-bind.ac" ["-1","-1","-1","-1"]
-  failedRequests tool "examples/ecs.ac" ["-1","-1","-1","-1"]
-  compare "Tests/fixtures/ecs-rollback.ac" (.ok (43,4))
-  failedRequests tool "Tests/fixtures/ecs-rollback.ac" ["-1","-1","-1","42"]
   compare "Tests/fixtures/match-binding.ac" (.ok (42,0))
   compare "Tests/fixtures/return-activation.ac" (.ok (42,1))
   vectorReads tool
@@ -204,24 +201,22 @@ def main (args : List String) : IO Unit := do
     ("allocator",42,1), ("arena",42,2), ("bindings",42,4), ("bump",42,1), ("capture",18,1),
     ("calls",42,0), ("clamp",5,0), ("clone",42,2), ("collection-methods",42,5),
     ("contract",42,0), ("control-flow",42,6), ("curry",42,0),
-    ("derive",42,0), ("ecs",42,6), ("generated",42,0), ("godhood",42,19), ("graph",42,2), ("groups",42,0),
-    ("hkt",84,0), ("inject",42,2), ("integers",42,0), ("interfaces",42,0), ("lambda",42,3), ("methods",42,0), ("move",42,1),
+    ("derive",42,0), ("generated",42,0), ("groups",42,0),
+    ("hkt",84,0), ("integers",42,0), ("interfaces",42,0), ("lambda",42,3), ("methods",42,0), ("move",42,1),
     ("move-result",42,2), ("move-swap-result",7,3), ("mut-result",42,2), ("mut-swap",7,2),
-    ("mut-swap-arena",35,3), ("mut-swap-branch",35,3), ("mut-swap-result",7,3), ("oop",42,1),
-    ("owned-audio",42,2), ("owned-list",42,3), ("pair",42,2), ("positive",42,1), ("rc",42,7),
-    ("rc-return",42,6), ("reflect",42,0), ("release-route",1,2), ("resource-calls",42,2),
+    ("mut-swap-arena",35,3), ("mut-swap-branch",35,3), ("mut-swap-result",7,3),
+    ("owned-audio",42,2), ("owned-list",42,3), ("pair",42,2), ("positive",42,1),
+    ("reflect",42,0), ("release-route",1,2), ("resource-calls",42,2),
     ("result",42,1), ("scope",6,5), ("self-move",42,1), ("sequential-calls",63,3),
-    ("sicp-l1",42,0), ("sicp-l2",42,0), ("slot-swap",42,2), ("slotmap",42,1),
+    ("sicp-l1",42,0), ("sicp-l2",42,0), ("slot-swap",42,2),
     ("specialize",43,1), ("staging",42,0), ("stdlib",42,2), ("try-new",42,1),
-    ("par",42,3), ("task-owned",42,1), ("tasks",42,3),
-    ("parallel-pool",42,6), ("multi-root",42,84), ("counted-weak",42,20), ("counted-scope",42,12),
+    ("task-owned",42,1), ("tasks",42,3),
     ("try-new-result",42,3), ("try-bind",42,4), ("type-flow",42,1), ("update",9,2), ("vec",42,2), ("vec-owned",7,4),
     ("writeback",84,1),
     ("modules/src/main",36,0),
     ("primitives/atomic-slot",42,4), ("primitives/borrow",42,1), ("primitives/counted",42,2),
     ("primitives/interleave",35,1), ("primitives/rc-runtime",32,7), ("primitives/resume",42,2),
-    ("primitives/slab",42,2), ("primitives/tracegc",42,34),
-    ("runtimes/gc",42,92), ("runtimes/mixed",42,6), ("runtimes/rc",42,26)]
+    ("primitives/slab",42,2), ("primitives/tracegc",42,34)]
   for (name,value,count) in examples do
     compare s!"examples/{name}.ac" (.ok (value,count))
   compare "examples/invalid/add-overflow.ac" (.error "OVERFLOW")

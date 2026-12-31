@@ -87,18 +87,19 @@ private def positive (file : FilePath) : IO Unit := do
       let r = sum(40, 2);
       match r { Sum(n) => { return n; } Overflow => { return 0; } }
     }"
-  accept file "局部名字不能捕获标准库目标" "fn fake = n: i32 -> i32 { 7 }
+  accept file "局部名字不能捕获标准库目标" "fn fake = x: i32 -> y: i32 -> i32 { 7 }
     fn main = () -> i32 {
-      let r = import!(std.runtime.identity); let runtime_id = fake;
-      let n = 41; r.runtime_id(n) }"
-  accept file "标准库根按目录选择计数池" "let lib = import!(std);
-    let rc = lib.runtime.rc;
+      let lib = import!(std.numeric.int); let checked_add = fake;
+      let r = lib.checked_add(41, 1);
+      match r { Sum(n) => { return n; } Overflow => { return 0; } }
+    }"
+  accept file "标准库根按目录选择资源操作" "let lib = import!(std);
+    let mem = lib.memory.mem;
     fn main = () -> i32 {
-        let serial = 0;
-        let pool = rc.rc_runtime(serial);
-        let h = rc.rc_new(pool, 42);
-        let got = rc.rc_read(pool, h);
-        match got { None => { return -1; } Some(n) => { return n; } }
+        let a = heap.new(41);
+        let b = heap.new(1);
+        let old = mem.exchange(a, b);
+        add(old.read(), a.read())
     }"
   accept file "局部函数变量可以遮蔽模板" "fn pick = m: Module -> i32 { 0 }
     fn id = n: i32 -> i32 { n } fn main = () -> i32 { let pick = id; pick(42) }"
@@ -157,8 +158,13 @@ private def hierarchy (dir : FilePath) : IO Unit := do
   accept file "限定名不受同名局部变量干扰" (via.replace "match v.Vec" "let Vec = 0; match v.Vec")
   reject file "不能省略类型名前缀" (via.replace "v.Vec.try_new" "v.try_new")
   reject file "别名下仍区分类型大小写" (via.replace "v.Vec.try_new" "v.vec.try_new")
-  for former in ["rc","counted","runtime","tracing"] do
-    let old := "std.experiments.runtime." ++ former
+  -- 独立路径包不能继续通过 std 或 import!(std) 的旧路径被隐式加载。
+  for former in ["experiments.runtime.rc","experiments.runtime.counted","experiments.runtime.runtime",
+                 "experiments.runtime.tracing","runtime.identity","runtime.rc","runtime.tracing","runtime.gc",
+                 "experiments.collections.slotmap","experiments.collections.graph","experiments.collections.ecs",
+                 "lang.di","lang.oop","experiments.concurrency.par","experiments.lang.managed",
+                 "experiments.lang.lift","forbidden.gc"] do
+    let old := "std." ++ former
     for header in ["import " ++ old ++ ";", "let m = import!(" ++ old ++ ");"] do
       reject file old (header ++ entry) "IMPORT"
   for bad in ["import std.vec;", "let v = import!(std.vec);",

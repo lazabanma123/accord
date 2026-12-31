@@ -164,7 +164,7 @@ def main : IO Unit := do
   let .error msg := ResourceCheck.certify bad | throw (IO.userError "未发现未激活列")
   unless raw.startsWith "TASK: 任务或输入未绑定" && msg.startsWith "RESOURCE_INACTIVE: sum" do
     throw (IO.userError s!"{raw} / {msg}")
-  let roots ← IO.ofExcept (checkProgram (← SourceText.load "examples/multi-root.ac"))
-  let result ← IO.ofExcept (roots.run true 1000000)
-  unless result.value == 42 do throw (IO.userError "循环回边未能保留有效的根")
+  let control ← IO.ofExcept (checkProgram (← SourceText.load "examples/control-flow.ac"))
+  let result ← IO.ofExcept (control.run true 1000000)
+  unless result.value == 42 do throw (IO.userError "循环回边丢失有效资源")
   IO.println "presence: physical roots, packed scalars, vacant input, recursive tag, protected tail, call groups, child dependency, inactive, task, loop back edge OK"

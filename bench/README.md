@@ -22,7 +22,9 @@ $d = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()
 pwsh -NoProfile -File bench/Run.ps1 -OutDir "$d/base" -Rounds 1
 ```
 
-[Run.ps1](Run.ps1) 用 `godhood`、[Cells](Cells.ac) 和[手写 C](Cells.c) 核对输出、构建和堆审计。预期输出分别为 `42`、`783446508` 和 `783446508`。一轮适合自检，默认五轮。`summary.json` 保存环境、文件摘要、分配与统计，`samples.csv` 保存计时样本。每次给脚本指定尚不存在的输出目录，涉及 `--build` 时与系统临时目录同卷。
+[Run.ps1](Run.ps1) 用 [derive](../examples/derive.ac)、[Cells](Cells.ac) 和[手写 C](Cells.c) 核对输出、构建和堆审计。预期输出分别为 `42`、`783446508` 和 `783446508`。一轮适合自检，默认五轮。`summary.json` 保存环境、文件摘要、分配与统计，`samples.csv` 保存计时样本。每次给脚本指定尚不存在的输出目录，涉及 `--build` 时与系统临时目录同卷。
+
+历史结果中的 `godhood` 已随扩展迁出。两者都输出 `42`，工作负载不同，耗时不能直接横比。
 
 ## 两版编译器对照
 
