@@ -196,6 +196,7 @@ def main (args : List String) : IO Unit := do
   compare "Tests/fixtures/math89.ac" (.ok (42,0))
   compare "Tests/fixtures/math89-num.ac" (.ok (42,0))
   compare "Tests/fixtures/calls-owned.ac" (.ok (42,1))
+  compare "Tests/fixtures/copy-fields.ac" (.ok (42,1))
   -- 每项固定期望返回值和实际创建的资源数量，避免解释器与后端一起丢失清理而通过。
   let examples : List (String × Int × Nat) := [
     ("allocator",42,1), ("arena",42,2), ("bindings",42,4), ("bump",42,1), ("capture",18,1),

@@ -70,6 +70,11 @@ def main : IO Unit := IO.FS.withTempDir fun root => do
   accept file "let m = import!(key); fn main = () -> i32 { let k = m.issue(21); m.code(k) + m.code(k) }"
   for expr in ["Key(42)", "k.number", "k.number = 0; 42"] do
     reject file ("import key; fn main = () -> i32 { let k = issue(42); " ++ expr ++ " }")
+  reject file "import key; struct Envelope { k: Key }
+    fn main = () -> i32 { let x = Envelope(issue(42)); x.k.number = 0; 42 }"
+  reject file "import key; import std.core.option;
+    fn main = () -> i32 { let a: Option(Key) = Some(issue(42));
+      match a { Some(k) => { k.number = 0; } None => {} } 42 }"
   -- 解构要求 Move，在读取字段之前已经被拒绝。
   reject file "import key; fn main = () -> i32 { let k = issue(42); let Key(n) = k; n }" "TYPE"
   reject file "let m = import!(key); fn main = () -> i32 { let k = m.issue(42); k.number }"

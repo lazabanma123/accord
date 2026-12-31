@@ -147,16 +147,26 @@ private def mark (l : Local) (t : Token) (consume := false) : Gen Unit := do
 private def checkFields (x : Token) (n : String) : Gen Unit := do
   requireFields (← get).privateFields x n
 
-private def select (env : Env) (x : Token) : Gen (Option Layout) := do
+-- 走完 Move 结构已展开的部分。遇到整值存储的 Copy 记录时，
+-- 读写都把余下路径交给 Lower，那里会核对每层记录的字段权限。
+private def locate (env : Env) (x : Token) : Gen (Option (Layout × List String)) := do
   let root :: keys := x.text.splitOn "." | return none
   let some l := lookup env {x with text := root} | return none
   mark l x
   let mut v := l.value
-  for k in keys do
+  let mut rest := keys
+  while let k :: ks := rest do
+    if let .leaf _ (.named _) := v then break
     let .product n fs := v | throw (x.error "FIELD: 需要结构体，枚举请用 match")
     checkFields x n
     let some (_,field) := fs.find? (·.1 == k) | throw (x.error s!"FIELD: 未知字段 {k}")
     v := field
+    rest := ks
+  return some (v,rest)
+
+private def select (env : Env) (x : Token) : Gen (Option Layout) := do
+  let some (v,rest) ← locate env x | return none
+  unless rest.isEmpty do throw (x.error "FIELD: 需要独立绑定的字段")
   return some v
 
 private def place (env : Env) (x : Token) : Gen Token := do
@@ -270,18 +280,9 @@ private partial def rewrite (m : Module) (ms : Modes) (env : Env) (e : Expr)
       return .var {x with text := t.text}
     return e
   | .field x k =>
-    if let some l := lookup env x then
-      mark l x
-      let mut v := l.value
-      let keys := k.text.splitOn "."
-      for key in keys, i in [:keys.length] do
-        if let .leaf t (.named _) := v then
-          return .field t {k with text := String.intercalate "." (keys.drop i)}
-        let .product n fs := v | throw (x.error "FIELD: 需要结构体")
-        checkFields x n
-        let some (_,field) := fs.find? (·.1 == key) | throw (k.error "FIELD: 未知字段")
-        v := field
+    if let some (v,rest) ← locate env (fieldPath x k) then
       let .leaf t ty := v | throw (x.error "PARTIAL: 请整体解构")
+      unless rest.isEmpty do return .field t {k with text := String.intercalate "." rest}
       if ty.resource && !allowField then throw (x.error "PARTIAL: 取走资源字段请整体解构")
       return .var {x with text := t.text}
     return e
@@ -620,9 +621,11 @@ private def unpack (m : Module) (env : Env) (ctor src : Token) (names : Array To
 
 private def replace (m : Module) (ms : Modes) (env : Env) (t : Token) (e : Expr) :
     Gen Unit := do
-  let dst ← select env t
-  if let some v := dst then
-    if !(v matches .leaf ..) then
+  let mut target := t
+  if let some (v,rest) ← locate env t then
+    if let .leaf k _ := v then
+      target := {t with text := String.intercalate "." (k.text :: rest)}
+    else
       if v matches .closure .. then throw (t.error "TYPE: 不支持替换闭包目标")
       if let .var x := e then
         if x.text == t.text then return
@@ -652,8 +655,7 @@ private def replace (m : Module) (ms : Modes) (env : Env) (t : Token) (e : Expr)
           emit (.bind tmp (some ty) (.exchange t a b))
         discardValue m t old
       return
-  let x ← place env t
-  emit (.assign x (← rewriteRhs m ms env e (some x.text)))
+  emit (.assign target (← rewriteRhs m ms env e (some target.text)))
 
 private def dispatch (m : Module) (ms : Modes) (env : Env) (p src : Token)
     (arms : Array (Token × Option Token × Array Stmt))

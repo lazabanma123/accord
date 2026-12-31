@@ -1425,6 +1425,20 @@ def exposed := "pub fn relay = r: Outcome -> Outcome { r }"
     if fail { return Err(9); } Ok(heap.new(4)) } " ++
     mainFn "let x = heap.new(1); x = change(x, true).try!(); x.read()") "赋值不支持提前返回"
 
+-- match 绑定写回原载荷，普通 let 复制。覆盖写回同一根的右值、移交和字段权限。
+private def copyFields := include_str "fixtures/copy-fields.ac"
+#guard runs copyFields 1 42 1
+#guard runs (copyFields.replace "let page = Page(y, p);" "let a = Page(y, p); let page = a;") 1 42 1
+#guard rejects (copyFields.replace "x.cell.stamp = change(x);" "x.cell.stamp = true;") "TYPE:"
+#guard rejects (copyFields.replace "x.cell.stamp = change(x);" "x.cell.unknown = 1;") "FIELD:"
+#guard rejects (copyFields.replace "page.row.cell.count =" "let other = page; page.row.cell.count =") "MOVED:"
+#guard rejects "import std.core.option;
+  struct Row { count:i32 } impl Copy for Row {}
+  fn writeRow = s: ref Option(Row) -> () {
+    match s { Some(x) => { x.count = 42; } None => {} }
+  }
+  fn main = () -> i32 { let s:Option(Row) = Some(Row(1)); writeRow(s); 0 }" "ACCESS:"
+
 end Aggregates
 
 def recursiveClosure := "fn plus = a: mut Owned(i32) -> x: i32 -> i32 { add(a.read(), x) }

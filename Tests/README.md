@@ -22,6 +22,7 @@ lake exe accord --check examples/invalid/moved.ac
 | L2 六种反射视图、局部别名、嵌套遮蔽、预算及 L1 擦除 | `lake env lean --run Tests/Checks/CheckViewLoops.lean` |
 | 未激活的资源列经 mut 写回 | `lake exe accord --heap-limit 1 Tests/fixtures/return-activation.ac` 返回 42。`CheckC11` 对照分配和释放各一次 |
 | 字段写回与提前返回 | `lake exe accord --trace examples/update.ac` 返回 9，两个对象各释放一次。`CheckC11` 另核对成功路径和失败前写入 |
+| 嵌套字段与方法 | `lake exe accord --trace Tests/fixtures/copy-fields.ac` 返回 42，释放一次。重新匹配读取写回后的 Copy 载荷，右值对兄弟字段的修改仍在。`CheckC11` 对照原生结果，`CheckImports` 和 `CheckOpaque` 核对字段路径上的可见性 |
 | 实参顺序、部分应用、匿名函数与方法链 | `lake exe accord examples/calls.ac` 返回 42。[连续移交](fixtures/calls-owned.ac)由 `CheckC11` 对照返回值和清理次数 |
 | 匿名函数的提前返回、自然结束与捕获归还 | `lake exe accord --heap-limit 2 examples/lambda.ac` 返回 42。用 `lake exe accord --trace examples/lambda.ac` 检查两次 `F term` 和一次 `F total` |
 | 授权前的能力查看、严格授权、静态错误与缓存恢复 | `pwsh -NoProfile -File Tests/Checks/CheckInspect.ps1`（PowerShell 7.4 以上） |

@@ -119,25 +119,30 @@ private def declareValue (fs : Module) (c : Context) (t : Token) (ann : Option T
     return (out,p.ops ++ [op])
   return (ctx,p.ops ++ [.set id])
 
--- Copy 结构以单个值保存在帧内。字段赋值只重建从字段到根的路径。
+-- Copy 结构以单个值保存在帧内。先计算可能改动目标的右值，再读取兄弟字段。
+-- 若指令不会写入根绑定，则保留原地拼装，不为普通赋值增加临时槽。
 private def updateField (fs : Module) (c : Context) (t : Token) (rhs : Expr)
-    (ty : Ty) (load : List Op) (keys : List String) : Check (List Op) := do
+    (root : Nat) (ty : Ty) (load : List Op) (keys : List String) :
+    Check (Context × List Op × List Op) := do
   match keys with
   | [] =>
     let (got,ops) ← scalar fs c rhs (some ty)
     requireTy t ty got
-    return ops
+    if ops.all (respects [] [root]) then return (c,[],ops)
+    let (out,id) ← c.bind {t with text := s!"#fieldRhs{c.nextId}"} ty
+    return (out,ops ++ [.set id],[.get id])
   | key :: rest =>
     let .named name := ty | throw (t.error "FIELD: 需要结构体")
     requireFields fs.privateFields t name
     let some d := fs.record? name | throw (t.error "FIELD: 未知结构体")
-    unless d.copyable && d.fields.any (·.1.text == key) do throw (t.error "FIELD: 未知的 Copy 字段")
+    let some index := d.fields.findIdx? (·.1.text == key) | throw (t.error "FIELD: 未知的 Copy 字段")
+    unless d.copyable do throw (t.error "FIELD: 需要 Copy 结构体")
+    let (out,pre,value) ← updateField fs c t rhs root d.fields[index]!.2 (load ++ [.field index]) rest
     let mut ops := #[]
-    for (k,a) in d.fields, i in [:d.fields.size] do
-      let path := load ++ [.field i]
-      let part ← if k.text == key then updateField fs c t rhs a path rest else pure path
+    for i in [:d.fields.size] do
+      let part := if i == index then value else load ++ [.field i]
       ops := ops ++ part.toArray
-    return (ops.push (.pack d.fields.size)).toList
+    return (out,pre,(ops.push (.pack d.fields.size)).toList)
 termination_by keys.length
 
 -- 赋值和 replace 共用写回。提供 keep 时，旧值由新声明接管。
@@ -206,14 +211,22 @@ def lowerBind (fs : Module) (c : Context) (t : Token) (ann : Option Ty) (expr : 
     some (t.error s!"warning SELF_MOVE: {t.text} 同名移交")
   return ({ctx with restores := restore.toList ++ ctx.restores},pre ++ ops,warning)
 
+-- 展开的字段槽有唯一前缀和可读标签（如 #3.item.Ok）。标签中的点属于绑定名。
+private def fieldTarget (c : Context) (t : Token) : Option (Token × List String) := do
+  if t.text.startsWith "#" then
+    let b ← c.vars.find? (fun b => t.text.startsWith (b.token.text ++ "."))
+    return ({t with text := b.token.text}, (t.text.drop (b.token.text.length + 1)).toString.splitOn ".")
+  let root :: key :: rest := t.text.splitOn "." | none
+  return ({t with text := root},key :: rest)
+
 def lowerAssign (fs : Module) (c : Context) (t : Token) (e : Expr) :
     Check (Context × List Op × Option String) := do
   if !c.local? t then
-    if let root :: key :: rest := t.text.splitOn "." then
-      let dst ← c.lookup {t with text := root}
+    if let some (root,keys) := fieldTarget c t then
+      let dst ← c.lookup root
       let (ctx,pre,rhs) ← callResult fs c e
-      let ops ← updateField fs ctx t rhs dst.ty [.get dst.id] (key :: rest)
-      return (ctx,pre ++ ops ++ [.set dst.id],none)
+      let (out,prepare,ops) ← updateField fs ctx t rhs dst.id dst.ty [.get dst.id] keys
+      return (out,pre ++ prepare ++ ops ++ [.set dst.id],none)
   let dst ← c.lookup t
   let (ctx,pre,rhs) ← callResult fs c e
   if (ctx.moved.lookup dst.id).isSome then

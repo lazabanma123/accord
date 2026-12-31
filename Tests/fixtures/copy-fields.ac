@@ -1,0 +1,33 @@
+import std.core.option;
+struct Cell { count: i32, stamp: i32 }
+impl Copy for Cell {}
+struct Row { cell: Cell, guard: i32 }
+impl Copy for Row {}
+struct Page { row: Row, stored: Owned(i32) }
+
+fn change = data: mut Row -> i32 {
+    data.cell.count = 35;
+    2
+}
+
+fn main = () -> i32 {
+    let item: Option(Row) = Some(Row(Cell(1, 0), 3));
+    match item {
+        Some(x) => {
+            // 必须先执行 change，再读取 x 的其他字段来重建记录。
+            x.cell.stamp = change(x);
+            let copy = x;
+            copy.cell.count = 0;
+        }
+        None => { return -1; }
+    }
+    match item {
+        Some(y) => {
+            let p = heap.new(1);
+            let page = Page(y, p);
+            page.row.cell.count = page.row.cell.count + 1;
+            return page.row.cell.count + page.row.cell.stamp + page.row.guard + page.stored.read();
+        }
+        None => { return -2; }
+    }
+}

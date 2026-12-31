@@ -468,6 +468,8 @@ impl Copy for Edge {}
 
 按声明顺序构造，如 `let u = NodeId(20, 1);`。可写 `Edge(u, u)`，随后仍可读 `u.index`。检查器核对每个嵌套字段，拒绝借 Copy 复制堆所有权、未标记结构或按值递归。没有声明 Copy 的普通值结构在局部绑定时仍然移交。资源字段可用于 Move 结构，函数字段暂不支持。原型保留 `write` 用作堆写入方法。纯值结构按值传入时同样由 `Copy` 决定是否保留原绑定。
 
+在 `match` 的 `Some(x)` 分支中，`x.count = 42;` 写回当前载荷。若先写 `let y = x;`，对 `Copy` 值的后续修改只影响副本 `y`。字段写回先求右值，再保留其他字段的最新值。这条规则同样适用于 Move 结构中的 Copy 字段。见[嵌套字段写回](../../Tests/fixtures/copy-fields.ac)。
+
 `Owned(T)` 表示对一个间接存储的 T 的唯一所有权。分配入口决定存储来源。旧源码中的 `Heap` 类型构造器已更名为 `Owned`，分配用 `heap.new` 或 `heap.try_new`，复制用 `clone`。公开 API 摘要也使用新拼写，迁移时需要重新导出。
 
 `let a = heap.new(7);` 创建 `Owned(i32)`，通过 `a.read()` 和 `a.write(expr);` 访问。`let b = a;` 移交堆对象。内层顺序块可改写外层对象的内容，也可以把新对象写回原绑定。
