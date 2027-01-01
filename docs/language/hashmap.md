@@ -23,7 +23,11 @@ fn main = () -> i32 {
 
 ## 选择键和值
 
-键须实现 `Copy`、[Eq](../../stdlib/core/eq.ac) 和 [Hash](../../stdlib/core/hash.ac)，值须实现 `Copy`。键和值还须分别满足 [Vec](../../stdlib/collections/vec.ac) 的元素布局限制。当前可用的组合包括整数、布尔值和由标量组成的非空 `Copy` 结构。整数和 `Bool` 自带比较与哈希实现。用户结构可参考[冲突测试](../../Tests/fixtures/hashmap85.ac)里的 `Label` 和 `Score`。
+键须实现 `Copy`、[Eq](../../stdlib/core/eq.ac) 和 [Hash](../../stdlib/core/hash.ac)。整数和 `Bool` 自带比较与哈希实现。自定义键可参考[冲突测试](../../Tests/fixtures/hashmap85.ac)里的 `Label`。
+
+值沿用 [Vec](../../stdlib/collections/vec.ac) 的元素布局和清理限制。只有 `get` 要求值实现 `Copy`。例如 `HashMap(usize, Vec(i32))` 可按键借读或修改某一行，也可以把整行移出。带自定义 `Release` 的复合值仍不能封箱。
+
+[可空值示例](../../Tests/fixtures/hashmap-option.ac)区分了缺失的键与存有 `None` 的键。对 `Option(Vec(i32))` 可以借读分支、移出整个值并重新插入。移出后立即连续解包并对内层向量调用 `pop`，仍可能因无法证明该资源列已激活而报 `RESOURCE_INACTIVE`。只需读取内容时，先用 `lookup` 在表内匹配。
 
 `equal` 须定义等价关系，相等的键必须有相同的 `hash`，且键在表内时比较和哈希结果须保持稳定。编译器检查接口的可用性，这些语义条件由实现者保证。整数哈希取转换为 `usize` 的低位，布尔哈希为 0 或 1。不同键可以具有相同的哈希值。
 
@@ -35,19 +39,22 @@ fn main = () -> i32 {
 | `hashmap.len(m)`、`set.len(s)` | 当前键数。 |
 | `hashmap.capacity(m)`、`set.capacity(s)` | 无需扩容时能容纳的键总数。 |
 | `hashmap.try_insert(m, key, value)` | 新增返回 `Ok(true)`。已有等价键时保留原键，覆写值并返回 `Ok(false)`。 |
-| `hashmap.get(m, key)`、`hashmap.remove(m, key)` | 返回 `Option(V)`。前者只读，后者移除并返回旧值。 |
+| `hashmap.get(m, key)` | 返回 `Option(V)`，命中时复制值，仅适用于 `Copy`。 |
+| `hashmap.remove(m, key)` | 返回 `Option(V)`，命中时把原值的所有权交给调用者，不分配。 |
 | `m.lookup(key)`、`m.get_mut(key)` | 通过 `Option(ref V)` 借读或 `Option(mut V)` 独占值。未命中时返回 `None`。 |
 | `set.try_insert(s, key)` | 新增返回 `Ok(true)`，重复返回 `Ok(false)`。 |
 | `set.contains(s, key)`、`set.remove(s, key)` | 分别报告是否存在、是否移除了该键，均返回 `Bool`。 |
 | `hashmap.try_reserve(m, n)`、`set.try_reserve(s, n)` | 容量至少增至 n，返回实际容量 `Ok(capacity)`。已足够时保持原容量。 |
 
-满表插入新键时容量翻倍。扩容会临时同时保有新旧两张表，迁移和插入成功后才替换旧表。请求的容量无法按元素布局表示时返回 `Err(InvalidLayout)`，分配失败或翻倍溢出时返回 `Err(OutOfMemory)`。扩容返回 `Err` 时原表保留原内容与容量。删除后桶可复用，已删除的键值字节可能留在缓冲区内，直到复用或释放。
+插入会接管传入的 Move 值。覆写时保留原键，就地替换并清理旧值。插入新键可能需要为复合值封箱，即使表未满也可能分配失败。失败时本次传入的值随作用域清理，原有内容、长度与容量不变。
 
-[单源借用](README.md#单源借用出口)从第一个参数 `m` 借出，查找用的 `key` 在调用结束后可以继续修改。命中的 `mut` 分支中只能通过借出的名字修改值。未命中时可以直接插入同一张表，见[可运行示例](../../Tests/fixtures/loan-hashmap.ac)。这两种访问方式沿用现有键和值的类型限制。
+满表插入新键时容量翻倍。扩容先重建桶和键列，再整体迁移值列，现有元素保持行序，无需逐个复制或重新封箱。容量超出布局上限返回 `Err(InvalidLayout)`，分配失败或翻倍溢出返回 `Err(OutOfMemory)`。删除会在桶中留下可复用的墓碑，两列都用最后一项补位，并同步更新被移动的键所对应的桶。
+
+[单源借用](README.md#单源借用出口)从第一个参数 `m` 借出，查找用的 `key` 在调用结束后可以继续修改。命中的 `mut` 分支中只能通过借出的名字修改值。未命中时可以直接插入同一张表，见[可运行示例](../../Tests/fixtures/loan-hashmap.ac)。[嵌套向量示例](../../Tests/fixtures/hashmap-move.ac)还展示了借改、删除和重新插入 Move 值。
 
 ## 成本与限制
 
-按固定大小的元素、常数时间的哈希与相等比较，以及每次 `Vec` 下标访问为常数计，长度与容量查询为常数时间。这里统计的是容器操作，不含解释器的执行开销。容量为 m 的表采用线性探测，一次查找、删除或不扩容插入最多探测 m 个桶。大量碰撞、满表或大量删除标记都可能导致线性扫描。含 n 个键的表扩至 M 个桶时，初始化与扫描成本为 O(M + m)，重新插入最坏另需 O(n²)。集合复用 `HashMap(K, Bool)`。当前版本不自动缩容，也不提供元素迭代器或 Move 载荷。
+设表容量为 m，哈希和相等比较为常数时间，每个元素的存储布局固定，向量可常数时间访问下标。长度和容量查询是常数时间。查找和不扩容的插入最多探测 m 个桶。删除可能还要定位补位的键，最多探测两轮。大量碰撞、满表或大量墓碑都可能导致线性扫描。含 n 个键的表扩至 M 个桶时，初始化和迁移用 O(M + n)，重新建立索引最坏另需 O(n²)。这些成本不含解释器、分配器及释放旧值子树的开销。集合复用 `HashMap(K, Bool)`。当前版本不自动缩容，也不提供元素迭代器。
 
 ## 复现
 
@@ -60,4 +67,8 @@ lake exe accord --native Tests/fixtures/hashmap85.ac
 lake env lean --run Tests/Checks/CheckHashMap.lean
 ```
 
-[样例](../../Tests/fixtures/hashmap85.ac)用相同哈希值的不同键检查跨表尾探测、删后重查和等价键覆写。配额 4 时扩容申请第二个缓冲区失败，程序确认原有四项、容量和长度未变，且新键没有插入，才返回 `43`。[专项测试](../../Tests/Checks/CheckHashMap.lean)还核对解释器各档配额下的创建与释放次数，以及缺少接口实现、用 Move 值作载荷和外部访问私有字段等拒绝路径。
+[样例](../../Tests/fixtures/hashmap85.ac)用相同哈希值的不同键检查跨表尾探测、删后重查和等价键覆写。配额 4 时扩容申请第二个缓冲区失败，程序确认原有四项、容量和长度未变，且新键没有插入，才返回 `43`。
+
+[连续碰撞测试](../../Tests/fixtures/hashmap-collisions.ac)让 26 个键使用同一哈希值。删除一半、反序插入所有键并扩容后，逐项核对字段和独占资源。`lake env lean --run Tests/Checks/CheckC11.lean` 对照解释器和 Clang，核对结果为 `42`，创建与释放各 112 次。
+
+[专项测试](../../Tests/Checks/CheckHashMap.lean)还检查独占值和嵌套向量的创建、清理、失败回滚，以及非法复制、重复移交、借用冲突和私有字段访问。[紧配额示例](../../Tests/fixtures/hashmap-rollback.ac)需要 `--heap-limit 6`，同键覆写成功，新增键和显式扩容失败，旧值仍可移出并再次插入，最终返回 `42`。

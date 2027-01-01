@@ -189,6 +189,12 @@ def main (args : List String) : IO Unit := do
   failedRequests tool "Tests/fixtures/format84.ac" ["-1","-2"]
   compare "Tests/fixtures/hashmap85.ac" (.ok (42,18))
   failedRequests tool "Tests/fixtures/hashmap85.ac" ["44","44","44","43","43","43"]
+  compare "Tests/fixtures/hashmap-move.ac" (.ok (42,15))
+  compare "Tests/fixtures/hashmap-owned.ac" (.ok (42,9))
+  compare "Tests/fixtures/hashmap-option.ac" (.ok (42,6))
+  compare "Tests/fixtures/hashmap-collisions.ac" (.ok (42,112))
+  compare "Tests/fixtures/vec-swap-remove.ac" (.ok (42,2))
+  failedRequests tool "Tests/fixtures/hashmap-move.ac" ["44","44","44","44","44","44","43","43","43","43"]
   compare "Tests/fixtures/iter86.ac" (.ok (42,5))
   -- 首轮 continue、末轮 break，两轮跳转都须释放本轮的 item。
   compare "Tests/fixtures/iter-control.ac" (.ok (42,4))
@@ -197,6 +203,7 @@ def main (args : List String) : IO Unit := do
   compare "Tests/fixtures/math89-num.ac" (.ok (42,0))
   compare "Tests/fixtures/calls-owned.ac" (.ok (42,1))
   compare "Tests/fixtures/call-temporaries.ac" (.ok (42,3))
+  compare "Tests/fixtures/move-condition.ac" (.ok (42,11))
   compare "Tests/fixtures/copy-fields.ac" (.ok (42,1))
   -- 每项固定期望返回值和实际创建的资源数量，避免解释器与后端一起丢失清理而通过。
   let examples : List (String × Int × Nat) := [

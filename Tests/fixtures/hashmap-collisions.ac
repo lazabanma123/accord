@@ -1,0 +1,52 @@
+import std.collections.hashmap;
+
+// 所有键碰撞。删除一半后反序覆写和插回，检查每个标量仍与原来的资源同行。
+struct Key { n: i32 }
+impl Copy for Key {}
+impl Hash for Key { fn hash = x: Key -> usize { 31 } }
+impl Eq for Key { fn equal = (a: Key, b: Key) -> Bool { a.n == b.n } }
+struct Item { pos: i32, value: Owned(i32) }
+fn exercise = () -> Result(i32, AllocError) {
+    let m = HashMap.try_new(Key, Item, 1).try!();
+    let i = 0;
+    while i < 26 {
+        let v = heap.new(17 + i);
+        let key = Key(i);
+        let entry = Item(i, v);
+        let inserted = m.try_insert(key, entry).try!();
+        if inserted == false { return Ok(-1); }
+        i = i + 1;
+    }
+    i = 0;
+    while i < 26 {
+        let key = Key(i);
+        let old = m.remove(key).or_else!({ return Ok(-2); });
+        if old.pos != i { return Ok(-3); }
+        if old.value.read() != 17 + i { return Ok(-4); }
+        i = i + 2;
+    }
+    if m.len() != 13 { return Ok(-5); }
+    i = 25;
+    while i >= 0 {
+        let key = Key(i);
+        let v = heap.new(42 + i);
+        let changed = Item(i, v);
+        let inserted = m.try_insert(key, changed).try!();
+        if inserted != (i % 2 == 0) { return Ok(-6); }
+        i = i - 1;
+    }
+    if m.len() != 26 { return Ok(-7); }
+    let cap = m.try_reserve(43).try!();
+    i = 0;
+    while i < 26 {
+        let key = Key(i);
+        let v: ref Item = m.lookup(key) else { return Ok(-8); };
+        if v.pos != i { return Ok(-9); }
+        if v.value.read() != 42 + i { return Ok(-10); }
+        i = i + 1;
+    }
+    Ok(42)
+}
+fn main = () -> i32 {
+    match exercise() { Ok(n) => { return n; } Err(_) => { return -999; } }
+}

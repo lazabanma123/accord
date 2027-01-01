@@ -72,7 +72,7 @@ structure CellLayout where
   alignment : Nat
   fields : List (Nat × Bool) := []  -- 字段位宽和有符号性
   elements : ElementRepr := .slots
-  -- 词法独占借用只在整格拥有的元素上交换和接回，不能把枚举的占位当成元素。
+  -- 独占借用和按下标移出只交换完整的资源对象，不能把枚举的占位当成元素。
   loan : Bool := false
   deriving Inhabited
 

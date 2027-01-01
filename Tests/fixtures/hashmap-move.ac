@@ -1,0 +1,67 @@
+import std.collections.hashmap;
+
+// 键 1 和 3 在容量为 2 时碰撞。每个值都有自己的缓冲区，覆盖和删除均需处理真资源。
+fn read_row = (map: ref HashMap(usize, Vec(i32)), key: usize) -> i32 {
+    let row: ref Vec(i32) = map.lookup(key) else { return -1; };
+    let x: ref i32 = row.at(0) else { return -2; };
+    x
+}
+
+fn run = () -> Result(i32, AllocError) {
+    let map = HashMap.try_new(usize, Vec(i32), 1).try!();
+    let a = Vec.try_new(i32, 1).try!();
+    let n = a.try_push(17).try!();
+    let first = map.try_insert(1, a).try!();
+    if first == false { return Ok(-3); }
+    let b = Vec.try_new(i32, 1).try!();
+    let m = b.try_push(25).try!();
+    match map.try_insert(3, b) {
+        Err(e) => {
+            match e { InvalidLayout => { return Ok(-4); } OutOfMemory => {} }
+            if map.capacity() != 1 { return Ok(-5); }
+            if map.len() != 1 { return Ok(-6); }
+            if read_row(map, 1) != 17 { return Ok(-7); }
+            if read_row(map, 3) != -1 { return Ok(-8); }
+            return Ok(43);
+        }
+        Ok(added) => { if added == false { return Ok(-9); } }
+    }
+    if map.capacity() != 2 { return Ok(-10); }
+    {
+        let row: mut Vec(i32) = map.get_mut(1) else { return Ok(-11); };
+        let item: mut i32 = row.at_mut(0) else { return Ok(-12); };
+        item = item + 1;
+    }
+    if read_row(map, 1) != 18 { return Ok(-13); }
+
+    // 满表覆写非末行，旧行由表释放。删除后返回新行的所有权，末行的桶仍可命中。
+    let c = Vec.try_new(i32, 1).try!();
+    let k = c.try_push(16).try!();
+    let replaced = map.try_insert(1, c).try!();
+    if replaced { return Ok(-14); }
+    if map.capacity() != 2 { return Ok(-15); }
+    if map.len() != 2 { return Ok(-16); }
+    let saved = map.remove(1).or_else!({ return Ok(-17); });
+    if read_row(map, 1) != -1 { return Ok(-18); }
+    if read_row(map, 3) != 25 { return Ok(-19); }
+    match map.remove(1) { Some(_) => { return Ok(-20); } None => {} }
+    let original = saved.pop().or_else!({ return Ok(-21); });
+    if original != 16 { return Ok(-22); }
+    let restored = saved.try_push(original + 1).try!();
+    let reused = map.try_insert(5, saved).try!();
+    if reused == false { return Ok(-23); }
+    if map.capacity() != 2 { return Ok(-24); }
+    let larger = map.try_reserve(7).try!();
+    if larger != 7 { return Ok(-25); }
+    if map.len() != 2 { return Ok(-26); }
+    let end = map.remove(5).or_else!({ return Ok(-27); });
+    let item = end.pop().or_else!({ return Ok(-28); });
+    Ok(item + read_row(map, 3))
+}
+
+fn main = () -> i32 {
+    match run() {
+        Ok(n) => { return n; }
+        Err(_) => { return 44; }
+    }
+}

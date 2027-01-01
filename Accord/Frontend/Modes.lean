@@ -50,7 +50,8 @@ private partial def callsIn (s : Scan) (e : Expr) (targets : List String := []) 
     else if t.text == "#element_append" || t.text == "#element_take" then
       if let .var buffer :: rest := args.toList then
         out := mark out buffer false
-        if let [.var x] := rest then out := transfer out (.var x)
+        if t.text == "#element_append" then
+          if let [.var x] := rest then out := transfer out (.var x)
     else if t.text == "#slice" then
       if let [.var backing, _, _] := args.toList then out := mark out backing false
     else if t.text == "init_buffer" then
@@ -97,7 +98,8 @@ def takes (calls : Modes) (xs : List Token) (body : Array Stmt) : Bool :=
   let s : Scan := ⟨names,Array.replicate xs.length .shared,calls,[]⟩
   (block s body).modes.contains .taken
 
-private def declared (f : Func) (x : Token) (ty : Ty) (fallback : Passing) : Passing :=
+-- x 是声明权限的形参，ty 是当前实际传递的叶子类型。
+def declared (f : Func) (x : Token) (ty : Ty) (fallback : Passing) : Passing :=
   match f.intents.lookup x.text with
   | some .byValue => if ty.resource then .taken else .value
   | some .readOnly => if ty.resource then .shared else .value

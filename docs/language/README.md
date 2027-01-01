@@ -365,6 +365,8 @@ fn main = () -> i32 {
 
 [临时实参示例](../../Tests/fixtures/call-temporaries.ac)在赋值、运算、其他实参和条件里调用 `next(n).code()`。实参从左到右求值，`pair(n, next(n).code())` 的第一个值取自 `next` 执行前。保存这个值不会解除原位置上的借用冲突。`while` 每次判断都重新求值，`continue` 回到判断处。已知目标的闭包也遵守相同规则。
 
+[移交示例](../../Tests/fixtures/move-condition.ac)中的 `if insert(rows, row) != 1` 先把 `row` 交给 `insert`，再比较返回的行号。两个分支和汇合后的代码都不能再读 `row`。直接写 `match map.try_insert(key, value)` 也只求值一次。循环条件可以每轮创建并移交新值，不能反复移交同一个外层对象。
+
 ### 匿名函数
 
 表达式里的 `fn` 省去函数名和等号，参数组和返回类型沿用具名函数的写法。
@@ -577,6 +579,8 @@ fn main = () -> i32 {
 | 调用 | 结果 |
 | --- | --- |
 | `Vec.try_new(i32, 1)` | 申请一个元素的容量，返回 `Result(Vec(i32), AllocError)`。容量为零或总字节数超过 `usize` 时返回 `InvalidLayout`。 |
+| `Vec.max_capacity(i32)` | 按元素步长计算可表示的最大元素数。可用内存还会限制实际分配。 |
+| `v.try_reserve(n)` | 至少保留 n 个元素的总容量，返回 `Ok(实际容量)`。不缩容。布局越界或分配失败时原向量不变。 |
 | `vec.try_push(v, x)` | 成功返回追加后的长度 `Ok(len)`，新元素的下标为 `len - 1`。扩容失败返回 `Err(OutOfMemory)`，原有元素和容量不变。 |
 | `vec.len(v)`、`vec.capacity(v)` | 读取已构造元素数和可容纳的元素数，单位都是元素。 |
 | `vec.get(v, i)` | 返回 `Some(x)` 或 `None`。只支持可复制的元素，下标须小于长度。 |
@@ -585,6 +589,7 @@ fn main = () -> i32 {
 | `v.update(i, f)` | 要求 `T` 实现 `Copy`。把当前位置的副本传给 `f: (T -> T)` 一次，将返回值写回原位并返回 `true`。越界返回 `false`，跳过回调。 |
 | `let x: ref T = v[i] else { ... };`、`let x: mut T = v[i] else { ... };` | [在当前块内借用](#词法借用)，适用于可复制元素和受支持的 Move 元素。 |
 | `vec.pop(v)` | 移出最后一个元素并写回长度，空向量返回 `None`。 |
+| `v.swap_remove(i)` | 移出第 i 项，用末项补位，返回 `Some(原值)`。不分配，不保序。越界返回 `None`，向量保持原样。 |
 | `v.try_replace(i, x)` 或 `vec.try_replace(v, i, x)`，兼容 `vec.replace(v, i, x)` | 接管新值并用 `Ok` 交回旧值。越界返回 `Err(InvalidLayout)`，封箱失败返回 `Err(OutOfMemory)`，两种失败都保留原向量并清理传入值。 |
 
 对同一行连续修改时，`get` 返回的旧副本可能覆盖较新的字段。[局部更新示例](../../Tests/fixtures/vec-update.ac)先改链头，再写 `rows.update(0, fn r: Row -> Row { r.count = r.count + delta; r })`。第二次调用读取最新记录，保留刚修改的链头。向量的长度与容量不变。

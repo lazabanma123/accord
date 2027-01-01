@@ -594,7 +594,7 @@ private def create (p : Procedure) (id : Nat) : Emit Unit := do
   | .pending initial cell => store p id true s!"ac_init_cell({cell}, {initial})"
   | item => store p id true s!"ac_new({← asValue item})"
 
--- 只合并同一个独占借用生成的两个连续交接，普通 pop、replace 不参与。
+-- 只合并标记为整格操作的连续交接。独占借用和按下标移出共用取出路径，普通 pop 不参与。
 -- 检查每一次访问的块、布局和方向。不能跨语句或跨控制流边界。
 private def loanPair (p : Procedure) (x : Nat) (rest : List Op) : Emit Bool := do
   let .elements first l :: .mem (.write a 0) _ :: .mem (.read b) _ ::

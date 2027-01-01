@@ -1654,7 +1654,7 @@ fn main = () -> i32 { let c = heap.new(0); sq!(tick(c)) }"
 #guard Aggregates.runs (square.replace "mul(#x, #x)" "0") 1 0 1
 #guard Aggregates.runs (square.replace "sq!(tick(c))" "let n = tick(c); sq!(n)") 1 1 1
 def moveTwice := square.replace "c.write(add(c.read(), 1)); c.read()" "let y = c; y.read()" |>.replace "c: mut Owned" "c: Owned"
-#guard rejects moveTwice "CALL"
+#guard rejects moveTwice "MOVED"
 #guard rejects (moveTwice.replace "Expr { quote { mul(#x, #x) }"
   "Stmt { quote { let a = #x; let b = #x; return mul(a, b); }") "MOVED"
 #guard rejects (square.replace "sq!" "sq") "MACRO"
@@ -2651,9 +2651,9 @@ private def tooSmall := audio.replace "heap.try_new(audio)" "let allocator = Sma
   }
   pub fn wrap") 2 (-1) 2
 
--- 嵌套调用里的分配不能被提到 while 之前。
+-- 分配发生在循环条件里，不能在下一轮再次移交外层的 a。
 #guard rejects ("fn keep = item: Owned(Audio) -> Bool { false } " ++
-    direct "while keep(heap.new(a)) {} 42") "TYPE"
+    direct "while keep(heap.new(a)) {} 42") "SCOPE"
 
 end NestedOwned
 
@@ -3686,6 +3686,40 @@ private def sample := include_str "fixtures/call-temporaries.ac"
 #guard Aggregates.runs sample 1 42 3
 #guard (runSource sample true (heapLimit := some 1)).toOption.any fun r =>
   (r.events.filter (· == "Call #impl[Release,Packet].release")).size == 3
+
+-- 移交在分支前完成，右侧、两条分支及汇合后都不能复用原名。
+private def moved (body : String) :=
+  "fn take = x: Owned(i32) -> i32 { x.read() }
+   fn ok = x: Owned(i32) -> Bool { x.read() == 21 } " ++ mainFn ("let x = heap.new(21); " ++ body)
+#guard Aggregates.runs (include_str "fixtures/move-condition.ac") 3 42 11
+#guard Aggregates.runs (moved "if x.read() + take(x) == 42 { return 42; } 0") 1 42 1
+#guard rejects (moved "if take(x) + x.read() == 42 { return 42; } 0") "MOVED"
+#guard rejects (moved "if take(x) + take(x) == 42 { return 42; } 0") "MOVED"
+#guard rejects (moved "if ok(x) { return x.read(); } 0") "MOVED"
+#guard rejects (moved "if ok(x) { return 42; } else { return x.read(); }") "MOVED"
+#guard rejects (moved "if ok(x) {} x.read()") "MOVED"
+#guard rejects (moved "while ok(x) { continue; } 0") "SCOPE"
+#guard rejects ("struct Flag { code: i32 } fn test = v: Flag -> Bool { v.code == 0 } " ++
+  mainFn "let v = Flag(0); if test(v) { return 42; } v.code") "MOVED"
+
+-- 一组展开为两列的借用之后才是被接管的第三列。改为传值则不能挖走子结构。
+private def fieldAndOwner := "struct Pair { a: i32, b: i32 }
+  struct Store { pair: Pair }
+  fn consume = (p: mut Pair, x: Owned(i32)) -> i32 { p.a = p.a + x.read(); p.a } " ++
+  mainFn "let p = Pair(17, 1); let s = Store(p); let x = heap.new(25);
+    if consume(s.pair, x) != 42 { return -1; } s.pair.a"
+#guard Aggregates.runs fieldAndOwner 1 42 1
+#guard rejects (fieldAndOwner.replace "mut Pair" "Pair") "PARTIAL"
+
+-- 直接匹配的临时结果在匹配后释放。实参的移交保留在原作用域内。
+private def matchCall := "import std.core.option;
+  fn store = x: Owned(i32) -> Option(Owned(i32)) { Some(x) } " ++
+  mainFn "let x = heap.new(1); let n = 0;
+    match store(x) { Some(value) => { n = value.read(); } None => { return -1; } }
+    let y = heap.new(41); n + y.read()"
+#guard Aggregates.runs matchCall 1 42 2
+#guard rejects (matchCall.replace "n + y.read()" "n + x.read()") "MOVED"
+#guard rejects (matchCall.replace "match store" "{ match store" |>.replace "let y =" "} let y =") "SCOPE"
 
 -- 左操作数先失败，右侧临时对象不能先触发 OOM。
 private def fault := "struct Item { p: Owned(i32) }

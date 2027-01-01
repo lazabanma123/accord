@@ -1,0 +1,38 @@
+import std.collections.hashmap;
+
+// 配额 6 恰好容纳新行的缓冲区，但不足以再封箱。旧键可以原位覆写，新键失败要回滚。
+fn row = value: i32 -> Result(Vec(i32), AllocError) {
+    let v = Vec.try_new(i32, 1).try!();
+    let n = v.try_push(value).try!();
+    Ok(v)
+}
+fn run = () -> Result(i32, AllocError) {
+    let map = HashMap.try_new(i32, Vec(i32), 2).try!();
+    let a = row(17).try!();
+    let first = map.try_insert(1, a).try!();
+    let b = row(42).try!();
+    let fresh = map.try_insert(1, b).try!();
+    if fresh { return Ok(-1); }
+    if map.len() != 1 { return Ok(-2); }
+    let c = row(88).try!();
+    match map.try_insert(3, c) {
+        Err(e) => { match e { OutOfMemory => {} InvalidLayout => { return Ok(-3); } } }
+        Ok(_) => { return Ok(-4); }
+    }
+    if map.capacity() != 2 { return Ok(-5); }
+    if map.len() != 1 { return Ok(-6); }
+    match map.lookup(3) { Some(_) => { return Ok(-7); } None => {} }
+    // 移走旧行再放回，若刚才只回滚了值而没回滚键，复用后行号会错。
+    let saved = map.remove(1).or_else!({ return Ok(-8); });
+    let added = map.try_insert(3, saved).try!();
+    if added == false { return Ok(-9); }
+    if map.len() != 1 { return Ok(-10); }
+    match map.try_reserve(5) { Ok(_) => { return Ok(-11); } Err(_) => {} }
+    if map.capacity() != 2 { return Ok(-12); }
+    let live: ref Vec(i32) = map.lookup(3) else { return Ok(-13); };
+    let n: ref i32 = live.at(0) else { return Ok(-14); };
+    Ok(n)
+}
+fn main = () -> i32 {
+    match run() { Ok(n) => { return n; } Err(_) => { return -999; } }
+}

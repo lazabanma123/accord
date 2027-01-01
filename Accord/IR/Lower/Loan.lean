@@ -55,6 +55,15 @@ def bindView (c : Context) (x : Token) (a : Ty) (home index : Token)
   let loan := LocalLoan.mk (some id) src base.id false
   return ({out with loans := loan :: c.loans, views := (id,path) :: c.views},[])
 
+-- 取走指定槽位时用末项补位。资源槽沿用成对交接，每次只能取出真实对象。
+-- 临时独占借用会另登记逆操作，容器删除则由调用者直接接管取出的值。
+def takeSlot (base : Binding) (index id slot : Nat) (ty : Ty) (w : CellLayout) : List Op :=
+  let read := Op.mem (.read base.id) base.label
+  let write := Op.mem (.write base.id 0) base.label
+  let layout := {w with loan := ty.resource}
+  [read, .elements (.swapLast base.id index) layout, write,
+   read, .elements (.take base.id id ty slot) layout, write]
+
 def bindIndex (fs : Module) (c : Context) (x : Token) (ty : Ty) (mode : Intent)
     (home index : Token) (len : Option Token) (boxed := false) : Check (Context × List Op) := do
   let base ← c.lookup home
@@ -91,7 +100,7 @@ def bindIndex (fs : Module) (c : Context) (x : Token) (ty : Ty) (mode : Intent)
   let swap := [read,Op.elements (.swapLast base.id i.id) w,write]
   let back := [read,Op.elements (.append base.id id ty) w,write] ++ swap
   let out := {out with slotReturns := ⟨id,back,[id],boxed⟩ :: out.slotReturns}
-  return (out,swap ++ [read,.elements (.take base.id id ty slot) w,write])
+  return (out,takeSlot base i.id id slot ty w)
 
 -- 参数约束覆盖整个过程。局部约束只检查用户语句，作用域退栈时由原持有人清理。
 -- 替换可以暂时搬出旧值，但同一语句内必须装入新值。

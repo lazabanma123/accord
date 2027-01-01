@@ -1,7 +1,7 @@
 import Accord.IR.Instructions
 
-/-! 直接调用中，复合实参需要先绑定再按布局展开。只在实参确实需要步骤时
-    拆开表达式，并在它之前保存已经求值的普通值。此处不创建或转移资源。 -/
+/-! 复合实参和会移交资源的子调用在对应的求值点生成绑定。
+    保存它们之前已经求值的普通值，移交仍由普通语句的降级路径处理。 -/
 namespace Accord.Temporaries
 
 -- 中间标记只在展开和实参检查之间存在。读取保存值，借用冲突检查仍看原位置。
@@ -36,6 +36,7 @@ structure Context where
   record : String → Option RecordDef
   compound : Ty → Bool
   bound : String → Bool
+  takes : String → Bool
 
 variable {M : Type → Type} [Monad M]
 
@@ -93,10 +94,18 @@ partial def plan (c : Context) (fresh : Token → M Token) (e : Expr) (nested :=
       steps := left.steps ++ right.steps
       numeric := if same then left.numeric <|> right.numeric else none }
   | .call k args =>
-    unless args.any (· matches .call .. | .binary .. | .alloc ..) do return {value := e}
-    let localName := c.bound k.text
     let resolved := c.target k.text
     let target := resolved.map Prod.fst
+    -- 标量表达式不返回更新后的资源表。完整调用若消耗实参或闭包环境，
+    -- 先在当前位置绑定一次结果。构造闭包和部分应用都还没执行函数体。
+    let transfer := nested && resolved.any fun (f,n) =>
+      n + args.size == f.params.size && !(n == 0 && f.captures > 0 && args.size == f.captures) &&
+      !f.result.resource && !c.compound f.result &&
+      (c.takes f.name.text || f.params.any fun (x,ty) =>
+        (ty.resource || c.compound ty) && f.intents.lookup x.text == some .byValue)
+    unless transfer || args.any (· matches .call .. | .binary .. | .alloc ..) do
+      return {value := e}
+    let localName := c.bound k.text
     if !localName && target.isNone && (Binary.parse k.text).isSome && (c.record k.text).isNone then
       if let #[a,b] := args then
         let p ← plan c fresh (.binary k a b)
@@ -112,14 +121,19 @@ partial def plan (c : Context) (fresh : Token → M Token) (e : Expr) (nested :=
       let ty := (formal <|> fields[i]?).map Prod.snd
       let fixed := !localName && target.isNone && fields.isEmpty && fixedOperand k.text i
       let mut p ← if intent == .writeback || fixed then pure {value := a} else plan c fresh a
-      if let .call site _ := a then
-        if let some (_,want) := formal then
-          if intent != .writeback && c.compound want then
+      if let some (_,want) := formal then
+        match a with
+        | .call site _ | .alloc site _ =>
+          -- 新建的独占值也需要一个可移交的位置。只对本次实际传值的实参建立它。
+          let owned := want.resource && intent == .byValue && params.size == args.size
+          if owned || (intent != .writeback && c.compound want && (a matches .call ..)) then
             p ← save fresh p site (some want) (intent == .readOnly)
             held := true
+        | _ => pure ()
       if !p.steps.isEmpty then last := some i
       parts := parts.push (p,ty,intent,fixed)
-    let some boundary := last | return {value := e}
+    if last.isNone && !transfer then return {value := e}
+    let boundary := last.getD 0
     let mut steps := #[]
     let mut values := #[]
     let mut release := []
@@ -131,7 +145,7 @@ partial def plan (c : Context) (fresh : Token → M Token) (e : Expr) (nested :=
     let numeric := target.bind fun f =>
       if args.size == params.size && (f.result matches .integer .. | .f64) then some f.result else none
     let p : Plan := ⟨.call k values,steps,release,numeric⟩
-    if nested && held then
+    if nested && (held || transfer) then
       if let some f := target then
         if !c.compound f.result && !f.result.resource && args.size == params.size then
           return ← save fresh p k (some f.result)

@@ -86,13 +86,14 @@ private def checks (src loans : String) : Check Unit := do
   let (_,_,lib,_,_) ← compileCached library false .empty
   reject library lib "main"
 
-  let layoutA ← run (← Stage.prepare column) .empty 0 7 42
-  let layoutB ← run (← Stage.prepare (column.replace "read(box.a)" "read(box.b)")) layoutA 0 7 11
-  discard (run (← Stage.prepare column) layoutB 0 7 42)
+  -- 每种元素会特化 capacity、max_capacity 和 try_reserve，换列时旧布局全部失效。
+  let layoutA ← run (← Stage.prepare column) .empty 0 10 42
+  let layoutB ← run (← Stage.prepare (column.replace "read(box.a)" "read(box.b)")) layoutA 0 10 11
+  discard (run (← Stage.prepare column) layoutB 0 10 42)
   -- 单改下标实参，读行的过程仍可复用。
-  let original ← run (← Stage.prepare loans) .empty 0 14 42
+  let original ← run (← Stage.prepare loans) .empty 0 20 42
   let shifted := loans.replace "let left: ref Vec(i32) = rows[0]" "let left: ref Vec(i32) = rows[1]"
-  discard (run (← Stage.prepare shifted) original 13 1 (-5))
+  discard (run (← Stage.prepare shifted) original 19 1 (-5))
 
   -- 两次选择的返回布局与选择函数生成的整数相同，调用点重建的路径不同。
   let a := "struct P { a:i32, b:i32 } fn pick = p: ref P -> ref i32 { p.a }

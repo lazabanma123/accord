@@ -90,7 +90,7 @@ private def elementWrite (fs : Module) (c : Context) (k x y : Token) :
     | throw (y.error "RESOURCE: 无法移入缓冲区")
   return ({c with state := st, moved := (id,y) :: c.moved},ops)
 
-def elementRead (fs : Module) (c : Context) (t : Token) (ann : Option Ty)
+def elementRead (fs : Module) (c : Context) (t : Token) (ann : Option Ty) (take : Bool)
     (args : Array Expr) : Check (Context × List Op) := do
   let some ty := ann | throw (t.error "TYPE: 需要元素类型")
   let .var x :: rest := args.toList | throw (t.error "TYPE: 需要缓冲区")
@@ -99,7 +99,8 @@ def elementRead (fs : Module) (c : Context) (t : Token) (ann : Option Ty)
   let w ← elementLayout fs t ty
   let (bound,id) ← c.bind t ty
   let read := Op.mem (.read b.id) b.label
-  if let [.var i] := rest then
+  if !take then
+    let [.var i] := rest | throw (t.error "TYPE: 读取元素需要下标")
     if ty.resource then throw (t.error "COPY: vec.get 不能复制 Owned，请用 vec.pop 移出")
     let index ← c.lookup i
     requireTy i (.integer .usize) index.ty
@@ -108,7 +109,13 @@ def elementRead (fs : Module) (c : Context) (t : Token) (ann : Option Ty)
       return (bound,[read,.storage (.inspect b.id (path ++ [(index.id,none)]) (.item w)),.set id])
     return (bound,[read,.elements (.get b.id id index.id) w,.drop])
   let slot := if ty.resource then bound.freeSlot else 0
-  let ops := [read,Op.elements (.take b.id id ty slot) w,.mem (.write b.id 0) b.label]
+  let ops ← match rest with
+    | [] => pure [read,Op.elements (.take b.id id ty slot) w,.mem (.write b.id 0) b.label]
+    | [.var i] => do
+      let index ← c.lookup i
+      requireTy i (.integer .usize) index.ty
+      pure (takeSlot b index.id id slot ty w)
+    | _ => throw (t.error "TYPE: 无效的元素下标")
   if !ty.resource then return (bound,ops)
   return (← bound.advance t (.alloc id slot 0 .value 0),ops)
 

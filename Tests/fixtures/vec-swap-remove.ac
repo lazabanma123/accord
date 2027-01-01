@@ -1,0 +1,27 @@
+import std.collections.vec;
+
+fn main = () -> i32 {
+    let v = Vec.try_new(i32, 2).or_else!({ return -1; });
+    match v.swap_remove(0) { None => {} Some(_) => { return -2; } }
+    let a = v.try_push(11).or_else!({ return -3; });
+    let b = v.try_push(42).or_else!({ return -4; });
+    let same = v.try_reserve(2).or_else!({ return -5; });
+    let smaller = v.try_reserve(0).or_else!({ return -6; });
+    if same != 2 { return -7; }
+    if smaller != 2 { return -8; }
+    let limit = Vec.max_capacity(i32);
+    match v.try_reserve(limit + 1) {
+        Err(e) => { match e { InvalidLayout => {} OutOfMemory => { return -9; } } }
+        Ok(_) => { return -10; }
+    }
+    match v.swap_remove(2) { None => {} Some(_) => { return -11; } }
+    if v.len() != 2 { return -12; }
+    if v.capacity() != 2 { return -13; }
+    let bigger = v.try_reserve(5).or_else!({ return -14; });
+    if bigger != 5 { return -15; }
+    let first = v.swap_remove(0).or_else!({ return -16; });
+    if first != 11 { return -17; }
+    let last = v.swap_remove(0).or_else!({ return -18; });
+    if v.len() != 0 { return -19; }
+    last
+}

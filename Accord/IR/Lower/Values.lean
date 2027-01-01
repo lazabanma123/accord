@@ -238,7 +238,7 @@ def lowerBind (fs : Module) (c : Context) (t : Token) (ann : Option Ty) (expr : 
         return (out,ops,none)
       | _ => throw (t.error "LOAN: 需要局部变量或独立字段")
     if k.text == "#element_take" || k.text == "#element_get" then
-      let (out,ops) ← elementRead fs c t ann args
+      let (out,ops) ← elementRead fs c t ann (k.text == "#element_take") args
       return (out,ops,none)
   let restore ← if c.captureNames.contains t.text then do
       let .var home := expr | throw (t.error "CAPTURE: 写回目标必须是绑定")

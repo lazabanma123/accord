@@ -154,7 +154,7 @@ private def bufferCall (m : Module) (job : Job) (t : Token) (arg : Expr) (args :
   | "alignment", #[] => return (.num t l.alignment,.integer .usize)
   | "max_capacity", #[] => return (.num t ((m.target.range .usize).hi / l.size),.integer .usize)
   | "swap_last", #[b,i] => return (.call op #[b,i,.num t l.size,.num t l.alignment],.unit)
-  | "get", #[b,i] => return (.call op #[b,i],slot.ty)
+  | "get", #[b,i] | "take", #[b,i] => return (.call op #[b,i],slot.ty)
   | "take", #[b] => return (.call op #[b],slot.ty)
   | "append", #[b,x] | "relocate", #[b,x] => return (.call op #[b,x],.unit)
   | "set", #[b,i,x] => return (.call op #[b,i,x],.unit)

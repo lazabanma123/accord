@@ -1,0 +1,38 @@
+import std.collections.hashmap;
+
+// 非复合独占值直接进入槽位。首个键移除后，第二个键仍应指向它自己的值。
+fn run = () -> Result(i32, AllocError) {
+    let m = HashMap.try_new(i32, Owned(i32), 2).try!();
+    let a = heap.new(1);
+    let first = m.try_insert(1, a).try!();
+    let b = heap.new(25);
+    let second = m.try_insert(3, b).try!();
+    let x = heap.new(16);
+    let fresh = m.try_insert(1, x).try!();
+    if fresh { return Ok(-2); }
+    {
+        let saved: mut Owned(i32) = m.get_mut(1) else { return Ok(-3); };
+        saved.write(17);
+    }
+    // 用尽配额时，新索引或值列的分配可能失败。两条路径都要能读回原有两项。
+    let failed = false;
+    match m.try_reserve(8) {
+        Ok(cap) => { if cap != 8 { return Ok(-6); } }
+        Err(e) => {
+            match e { InvalidLayout => { return Ok(-7); } OutOfMemory => {} }
+            if m.capacity() != 2 { return Ok(-8); }
+            failed = true;
+        }
+    }
+    if m.len() != 2 { return Ok(-9); }
+    let old = m.remove(1).or_else!({ return Ok(-4); });
+    let kept: ref Owned(i32) = m.lookup(3) else { return Ok(-5); };
+    if old.read() != 17 { return Ok(-10); }
+    if kept.read() != 25 { return Ok(-11); }
+    if failed { return Ok(43); }
+    Ok(42)
+}
+
+fn main = () -> i32 {
+    match run() { Ok(n) => { return n; } Err(_) => { return -1; } }
+}

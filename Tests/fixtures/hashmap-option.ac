@@ -1,0 +1,26 @@
+import std.collections.hashmap;
+
+// 存在的键可以持有 None。覆写并移出整格，重新插入后仍能借读内层向量。
+fn main = () -> i32 {
+    let m = HashMap.try_new(i32, Option(Vec(i32)), 1).or_else!({ return -1; });
+    let a: Option(Vec(i32)) = None;
+    let added = m.try_insert(1, a).or_else!({ return -2; });
+    if added == false { return -9; }
+    match m.lookup(1) {
+        Some(cell) => { match cell { Some(_) => { return -10; } None => {} } }
+        None => { return -11; }
+    }
+    let v = Vec.try_new(i32, 1).or_else!({ return -3; });
+    let n = v.try_push(42).or_else!({ return -4; });
+    let b: Option(Vec(i32)) = Some(v);
+    let replaced = m.try_insert(1, b).or_else!({ return -5; });
+    if replaced { return -12; }
+    let again = m.remove(1).or_else!({ return -13; });
+    let ret = m.try_insert(1, again).or_else!({ return -14; });
+    if ret == false { return -15; }
+    let cell: ref Option(Vec(i32)) = m.lookup(1) else { return -6; };
+    match cell {
+        Some(y) => { let r: ref i32 = y.at(0) else { return -7; }; return r; }
+        None => { return -8; }
+    }
+}

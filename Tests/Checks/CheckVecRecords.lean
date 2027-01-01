@@ -184,6 +184,9 @@ fn create =" ++ (init.replace "let row: mut Vec(Owned(i32)) = rows[i] else { ret
     throw (IO.userError "双下标测试未调用投影")
   compare tool joined [(some 16,42,16), (some 15,-999,15)]
   compare tool (← IO.FS.readFile "Tests/fixtures/loan-hashmap.ac") [(some 3,42,3)]
+  -- 只剩一个资源名额时，原位替换成功，追加新行和显式预留都能安全失败。
+  compare tool (← IO.FS.readFile "Tests/fixtures/hashmap-rollback.ac") [(some 6,42,9)]
+  compare tool (← IO.FS.readFile "Tests/fixtures/hashmap-owned.ac") [(some 6,43,7), (some 7,43,8)]
   compare tool (← IO.FS.readFile "Tests/fixtures/loan-branches.ac") [(some 1,42,1)]
   compare tool (← IO.FS.readFile "Tests/fixtures/loan-index.ac") [(none,42,0)]
   let ownedError ← IO.FS.readFile "Tests/fixtures/loan-error.ac"
@@ -199,4 +202,4 @@ fn create =" ++ (init.replace "let row: mut Vec(Owned(i32)) = rows[i] else { ret
       access "let hidden: ref usize = exact(saved.len);" ++ "\nfn exact = n: ref usize -> ref usize { n }"] do
     let .error msg := checkProgram {table with body} | throw (IO.userError "借用不应公开私有字段")
     unless msg.contains "PRIVATE" do throw (IO.userError msg)
-  IO.println "Projected loans OK: 16 interpreter/C11 comparisons and 4 private field rejections"
+  IO.println "Projected loans OK: 19 interpreter/C11 comparisons and 4 private field rejections"

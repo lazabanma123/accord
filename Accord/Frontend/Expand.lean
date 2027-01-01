@@ -779,7 +779,8 @@ private def dispatch (m : Module) (ms : Modes) (env : Env) (p src : Token)
   let .choice n tag vs := l.value | throw (src.error "TYPE: 需要枚举")
   let some d := enum? m n | throw (src.error "TYPE: 未知枚举")
   if arms.size != vs.size then throw (p.error "MATCH: 必须覆盖所有变体")
-  let mut consume := false
+  -- matchOnce 的结果没有后续读者，即使分支只借读也必须在匹配结束时清理。
+  let mut consume := src.text.startsWith "#match"
   let mut blocks := #[]
   let owners := l.value.owners
   for (variant,_) in d.variants, payload in vs do
@@ -860,8 +861,9 @@ private def bindMatch (m : Module) (ms : Modes) (env : Env) (pat : MatchBinding)
   let value ← if (plans m ok).isEmpty then pure ok else transfer ok x x.text
   install m env x value
 
-private def plan (m : Module) (env : Env) (e : Expr) (nested := true) : Gen Temporaries.Plan :=
-  Temporaries.plan ⟨target? m env,record? m,compound m,fun n => (env.lookup n).isSome⟩
+private def plan (m : Module) (ms : Modes) (env : Env) (e : Expr) (nested := true) : Gen Temporaries.Plan :=
+  Temporaries.plan ⟨target? m env, record? m, compound m, (fun n => (env.lookup n).isSome),
+      fun n => ((ms.lookup n).getD []).contains .taken⟩
     (fun site => do
       let raw ← fresh site "arg"
       return {raw with text := raw.text.replace "." "_"}) e nested
@@ -923,7 +925,7 @@ private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array 
           | _ => throw (op.error "LOAN: 无效的借用位置")
         continue
     let prepare := fun (e : Expr) (wrap : Expr → Stmt) (nested : Bool) => do
-      let p ← plan m env e nested
+      let p ← plan m ms env e nested
       let inner ← materialize m ms env p
       pure (inner,wrap p.value,p.release)
     let stmt ← scopeCallback m ms stmt
@@ -1007,7 +1009,7 @@ private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array 
       emit (.branch p (← rewrite m ms env test)
         (← isolate (block m ms env a)) (← isolate (block m ms env b)))
     | .loop p test xs =>
-      let test ← plan m env test
+      let test ← plan m ms env test
       if test.steps.isEmpty then
         emit (.loop p (← rewrite m ms env test.value) (← isolate (block m ms env xs)))
       else
@@ -1018,7 +1020,14 @@ private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array 
           emit (.branch p cond #[] #[.jump {p with text := "break"}])
           block m ms env xs
         emit (.loop p (.bool p true) body)
-    | .scope p xs => emit (.scope p (← isolate (block m ms env xs)))
+    | .scope p xs =>
+      -- match f(x) 的临时名字只在展开子块可见。交接发生在选择分支之前，
+      -- 由 dispatch 的作用域接管结果，避免把 f 消耗的 x 当作要归还的外层值。
+      if let #[.bind x none _, .cases _ src _] := xs then
+        if p.text == "match" && x.text.startsWith "#match" && x.text == src.text then
+          block m ms env xs
+          continue
+      emit (.scope p (← isolate (block m ms env xs)))
     | .jump .. => emit s
     | _ => throw "内部错误：重复展开"
     unless s matches .ret .. do releaseArgs env release
@@ -1081,10 +1090,30 @@ private def pass (m : Module) (ms : Modes) : Gen Module := do
     i := i + 1
   return {m with funcs := fs}
 
+-- rewrite 按已展开的叶子数切分参数。第一轮也要按同一布局提供权限，
+-- 否则后一个 Owned 的 taken 可能落进前一个 ref 或 mut 结构体的字段。
+private def initialModes (m : Module) : Gen Modes := do
+  let mut result := #[]
+  for f in m.funcs, (name,source) in Modes.infer m do
+    if !f.params.any (fun (_,ty) => compound m ty) then
+      result := result.push (name,source)
+      continue
+    let mut modes := #[]
+    for (x,ty) in f.params, mode in source do
+      if compound m ty then
+        for (_,leaf) in (← layout m x ty).leaves do
+          let fallback := if leaf.resource then Passing.shared else Passing.value
+          modes := modes.push (Modes.declared f x leaf fallback)
+      else
+        modes := modes.push mode
+    result := result.push (name,modes.toList)
+  return result.toList
+
 -- 复合参数权限已经在收敛轮次得到验证，交给降级器直接使用。
 def runWithModes (m : Module) (parentTickets : List String := []) : Check (Module × Modes) := do
   validate m
-  let mut ms := Modes.infer m
+  let (initial,_) ← (initialModes m).run {}
+  let mut ms := initial
   -- 构造器和回调展开后，形参可能从只读变为移交。用最后的实参契约复核字段访问。
   for _ in [:m.funcs.size + 3] do
     let (out,_) ← (pass m ms).run {parentTickets}

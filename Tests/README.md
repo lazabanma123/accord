@@ -33,7 +33,8 @@ lake exe accord --check examples/invalid/moved.ac
 | 授权前的能力查看、严格授权、静态错误与缓存恢复 | `pwsh -NoProfile -File Tests/Checks/CheckInspect.ps1`（PowerShell 7.4 以上） |
 | Str 别名、泛型传参、静态 UTF-8 字节数、非法转义、私有字段 | `lake env lean --run Tests/Checks/CheckText.lean` |
 | 整数显示、十进制解析和 OOM 后的前缀 | `lake exe accord Tests/fixtures/format84.ac`（42），追加 `--heap-limit 1` 到文件名前得到 −2 |
-| 哈希碰撞、扩容失败与集合封装 | `lake env lean --run Tests/Checks/CheckHashMap.lean` |
+| 哈希碰撞、Move 值与集合封装 | `lake env lean --run Tests/Checks/CheckHashMap.lean` 核对分配与清理次数、[扩容回滚](fixtures/hashmap-move.ac)、[同键覆写和新键失败](fixtures/hashmap-rollback.ac)及非法复制和借用冲突。后一个用例单跑需 `--heap-limit 6` |
+| 所有权交接与求值顺序 | `lake env lean --run Tests/Checks/CheckC11.lean` 对照[条件中的移交调用](fixtures/move-condition.ac)、[向量预留和移出](fixtures/vec-swap-remove.ac)、[独占值](fixtures/hashmap-owned.ac)与[可空值](fixtures/hashmap-option.ac)。`CheckVecRecords.lean` 另对照实时堆配额下的回滚 |
 | 绑定匹配与自定义错误转交 | [自定义枚举](fixtures/match-binding.ac)返回 42，核对两次调用和提前返回。Lean 断言另测重复、漏臂、错误载荷和展开预算。`CheckProjection` 对照六处 `try!` 与显式匹配的 C 输出和五档配额下的轨迹 |
 | 范围、闭包和向量映射 | `lake exe accord Tests/fixtures/iter86.ac`（42），[捕获反例](fixtures/iter86-busy.ac) 应报 `CAPTURE_BUSY` |
 | 循环内匹配与跳转清理 | [嵌套匹配](fixtures/iter-control.ac) 在 `--heap-limit 1` 下返回 42，配额为 0 时返回 −1。`CheckC11` 核对四次申请、四次清理和首次申请失败 |
