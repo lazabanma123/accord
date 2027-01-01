@@ -1,0 +1,16 @@
+import std.collections.vec;
+
+// 内层循环只改计数器。失败直接返回，只有带有效缓冲区的成功分支回到轮首。
+fn main = () -> i32 {
+    let xs = Vec.try_new(u8, 1).or_else!({ return -1; });
+    let i = 0;
+    while i < 2 {
+        let j = 0;
+        while j < 2 { j = j + 1; }
+        match xs.get(0) { Some(_) => { return -3; } None => {} }
+        let next = Vec.try_new(u8, 1).or_else!({ return -2; });
+        xs = next;
+        i = i + 1;
+    }
+    42
+}

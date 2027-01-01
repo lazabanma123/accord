@@ -68,18 +68,6 @@ def loopHoles (table : Table) (s : State) (c : Code) : List Nat :=
   if (collect (issued table possible) c).all guess.contains then guess
   else (s.holes ++ collect (targets table) c).eraseDups
 
--- 只汇总真正回到轮首的状态。提前返回没有回边，嵌套循环、break/continue
--- 暂时交给完整写集处理。下游证明把这里的投影与 scan 的 post 对齐。
-def roundPost (table : Table) (s : State) : Code → Option State
-  | .block ops => some (block table s ops).post
-  | .seq a b => (roundPost table s a).bind fun post => roundPost table post b
-  | .branch a b => do
-    let l ← roundPost table (choose s true) a
-    let r ← roundPost table (choose s false) b
-    return join l r
-  | .exit .returned => some {cases := [],exports := []}
-  | _ => none
-
 -- 每个回边状态须被某个入口行覆盖。入口允许的空列是上界，
 -- 入口要求的已知整数是下界，两个包含方向相反。
 def subsumes (s after : State) : Bool :=
@@ -87,13 +75,6 @@ def subsumes (s after : State) : Bool :=
     s.cases.any fun old =>
       (after.holes ++ c.holes).all (s.holes ++ old.holes).contains &&
       (s.facts ++ old.facts).all (after.facts ++ c.facts).contains
-
-def inductiveAt (table : Table) (s : State) (c : Code) : Bool :=
-  match c with
-  | .loop test body =>
-    subsumes s (block table s test).post &&
-      (roundPost table s body).any (subsumes s)
-  | _ => false
 
 def entryRows (s : State) (c : Code) : State :=
   let out := collect FrameInputs.touched c
@@ -104,22 +85,42 @@ def entryRows (s : State) (c : Code) : State :=
 def coarse (table : Table) (s : State) (c : Code) :=
   {entryRows s c with holes := loopHoles table s c}
 
--- 从首轮正常出口补充入口可能缺少的行（例如父容器从非空变为空）。
--- 所得候选必须重新检查测试与整个循环体，绝不假设只执行一轮。
-def candidates (table : Table) (s : State) (c : Code) : State :=
+-- 只在本层试算一轮，补充入口可能缺少的行。遇到内层循环不扩充候选，
+-- 留给复核时处理，避免每嵌套一层都把内层的分析次数翻倍。
+def candidates (s : State) (c : Code) (preview : State → Option State) : State :=
   let e := entryRows s c
-  let extra := match c with
-    | .loop _ body =>
-      match roundPost table e body with
-      | some post => if subsumes e post then [] else alternatives post
-      | none => []
-    | _ => []
+  let extra := match preview e with
+    | some post => if subsumes e post then [] else alternatives post
+    | none => []
   {e with cases := e.cases ++ extra}
 
-def stable (table : Table) (s : State) (c : Code) : State :=
-  let plain := candidates table s c
-  if inductiveAt table plain c then plain else coarse table s c
+-- 条件和回边分别复核。不能证明入口覆盖所有回边时，仍退回完整写集。
+def loopEntry (table : Table) (s : State) (test : List Op) (body : Code)
+    (post : State → Bool → Option State) : State :=
+  let loop := Control.loop test body
+  let plain := candidates s loop (fun e => post e false)
+  if subsumes plain (block table plain test).post && (post plain true).any (subsumes plain)
+  then plain else coarse table s loop
 
+-- 复核时，一整个内层循环的正常出口由它自己的不变量覆盖，和 scan 相同。
+-- return 没有回边。当前层的 break/continue 仍交由保守规则处理。
+def roundPost (table : Table) (s : State) (c : Code) (nested := true) : Option State :=
+  match c with
+  | .block ops => some (block table s ops).post
+  | .seq a b => (roundPost table s a nested).bind fun post => roundPost table post b nested
+  | .branch a b => do
+    let l ← roundPost table (choose s true) a nested
+    let r ← roundPost table (choose s false) b nested
+    return join l r
+  | .exit .returned => some {cases := [],exports := []}
+  | .exit _ => none
+  | .loop test body =>
+    if nested then some (loopEntry table s test body (fun e n => roundPost table e body n))
+    else none
+
+def stable (table : Table) (s : State) : Code → State
+  | .loop test body => loopEntry table s test body (fun e n => roundPost table e body n)
+  | c => coarse table s c
 
 def scan (table : Table) (s : State) : Code → Report
   | .block ops => block table s ops

@@ -229,7 +229,9 @@
 
 [循环样例](../../../Tests/fixtures/active-control.ac)先取得一份嵌套结果，再修改计数器，最后才拆开结果。三个入口分别经过一次循环、零次循环和一次 `continue` 后再 `break`。只有 `Ok(Some(x))` 会调用 `pass(x)`。
 
-[循环不变量](../../../Accord/Proof/ActiveInvariant.lean)从未被改写的整数事实出发。若一轮正常出口出现新的空列组合，用这些行扩充入口候选，再复核条件和整个循环体。每个回边必须被某一入口行覆盖，保留它要求的整数事实。`return` 不产生回边。遇到嵌套循环、`break`、`continue` 或复核未通过时，采用保守的写集上界。[iteration](../../../Accord/Proof/ActiveReport.lean)证明该包含关系对任意轮次成立。这样在一次赋值中短暂出现的空列不会扩散到下一轮。[循环示例](../../../examples/control-flow.ac)在 `continue` 前替换堆对象，下一轮仍可读取新值。
+[循环不变量](../../../Accord/Proof/ActiveInvariant.lean)从入口的空列和未被改写的整数事实出发。先试算本层的一轮，若正常出口出现新的空列组合，用这些行扩充入口候选。试算遇到内层循环就停止补行，避免层层重复展开。随后复核条件和整个循环体，每个回边都必须被某一入口行覆盖，保留它要求的整数事实。
+
+复核时，内层循环的正常出口由它自己的不变量覆盖。内层的 `break` 和 `continue` 只影响内层，`return` 不产生回边。当前层直接跳出、继续或无法验证候选时，仍回退到该层的写集上界。[iteration](../../../Accord/Proof/ActiveReport.lean)证明该包含关系对任意轮次成立。[向量换绑](../../../Tests/fixtures/active-loop-rebind.ac)在外层每轮读取后替换向量，下一轮仍可读取。[反例](../../../Tests/CallEntry.lean)让内层把有效资源换成空列，下一轮的读取必须被拒绝。
 
 其他循环或检查失败时，先合并入口与循环内直接产生的占位，再核对所有移动和复制是否仍落在这个集合内。若不成立就包含所有可能的目标。[closed_holes](../../../Accord/Proof/ActiveInvariant.lean)证明两种上界都覆盖每次传递。[Flow](../../../Accord/Proof/ActiveSend.lean) 将逐条执行的上界沿真实指令序列拼接，包含走到 `break`、`continue` 之前执行的调用。
 

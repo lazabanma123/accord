@@ -51,7 +51,9 @@ private theorem round_post {post} (kept : roundPost table s c = some post) :
     rw [scan]
     exact (Option.some.inj done).symm
   | exit d => cases d <;> simp [roundPost,scan] at kept ⊢; exact kept.symm
-  | loop => simp [roundPost] at kept
+  | loop =>
+    simp only [roundPost, ↓reduceIte, Option.some.injEq] at kept
+    exact kept.symm
 
 private theorem round_exit {xs} (path : ExecutionPath c xs out)
     {post} (kept : roundPost table s c = some post) :
@@ -72,7 +74,9 @@ private theorem round_exit {xs} (path : ExecutionPath c xs out)
     obtain ⟨_,_,more⟩ := Option.bind_eq_some_iff.mp kept
     obtain ⟨_,no,_⟩ := Option.bind_eq_some_iff.mp more
     exact right no
-  | _ => simp [roundPost] at kept
+  | done | stop => exact .inl rfl
+  | ret => exact .inr rfl
+  | again _ _ _ _ ih => exact ih kept
 
 /-- 只核对会继续执行的出口。不能取得或验证回边摘要时，沿用全体写集上界。 -/
 theorem iteration {xs} (walk : Walk ps d sub a f xs g) (moves : Flow table xs f g)
@@ -80,7 +84,7 @@ theorem iteration {xs} (walk : Walk ps d sub a f xs g) (moves : Flow table xs f 
     (h : Fits (stable table s (.loop test body)) f)
     (endAt : Arrives table name (scan table (stable table s (.loop test body)) body) g out) :
     Fits (stable table s (.loop test body)) g := by
-  simp only [stable] at h endAt ⊢
+  simp only [stable,loopEntry] at h endAt ⊢
   split at h
   · rename_i withinRows
     rw [ite_eq_left withinRows] at endAt ⊢

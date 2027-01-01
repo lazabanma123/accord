@@ -99,7 +99,10 @@ theorem whole_round (walk : Walk ps d sub a f xs g) (moves : Flow table xs f g) 
   exact along walk moves (fun _ _ m => List.mem_append_right _ (listed _ path m)) h
 
 theorem Fits.stabilize (h : Fits s f) (c : Code) : Fits (stable table s c) f := by
-  simp only [stable]
+  cases c <;> try exact h.coarsen _
+  rename_i test body
+  let c := Control.loop test body
+  simp only [stable,loopEntry]
   split
   · have same : Changes f f (collect touched c) [] := .same rfl rfl
     obtain ⟨row,mem,known,holes⟩ := h.cases
@@ -107,14 +110,14 @@ theorem Fits.stabilize (h : Fits s f) (c : Code) : Fits (stable table s c) f := 
       known.keep same,holes⟩,trivial,.unknown,by simp [candidates,entryRows,Reads]⟩
   exact h.coarsen _
 
-theorem Fits.reenter {after : State}
-    (h : Fits after f) (withinRows : subsumes (candidates table s c) after)
+theorem Fits.reenter {after : State} {preview : State → Option State}
+    (h : Fits after f) (withinRows : subsumes (candidates s c preview) after)
     (names : g.vars = f.vars) (vacant : g.vacant = f.vacant) :
-    Fits (candidates table s c) g := by
+    Fits (candidates s c preview) g := by
   obtain ⟨row,mem,known,holes⟩ := h.cases
   obtain ⟨old,member,both⟩ := List.any_eq_true.mp (List.all_eq_true.mp withinRows row mem)
   obtain ⟨sup,sub⟩ := Bool.and_eq_true_iff.mp both
-  have all : Knows g ((candidates table s c).facts ++ old.facts) := by
+  have all : Knows g ((candidates s c preview).facts ++ old.facts) := by
     intro i n seen
     rw [names]
     have found := List.contains_iff_mem.mp (List.all_eq_true.mp sub _ seen)
@@ -129,7 +132,7 @@ theorem test_round {u : Frame} {b : Bool} (walk : Walk ps d sub a f test g)
     (h : Fits (stable table s (.loop test body)) f)
     (done : Fits (block table (stable table s (.loop test body)) test).post u) :
     Fits (stable table s (.loop test body)) g := by
-  simp only [stable] at h done ⊢
+  simp only [stable,loopEntry] at h done ⊢
   split at h
   · rename_i withinRows
     rw [ite_eq_left withinRows] at done ⊢

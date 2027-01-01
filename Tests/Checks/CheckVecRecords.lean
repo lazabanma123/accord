@@ -220,3 +220,11 @@ fn create =" ++ (init.replace "let row: mut Vec(Owned(i32)) = rows[i] else { ret
     let .error msg := checkProgram {table with body} | throw (IO.userError "借用不应公开私有字段")
     unless msg.contains "PRIVATE" do throw (IO.userError msg)
   IO.println "Projected loans OK: 19 interpreter/C11 comparisons and 4 private field rejections"
+  -- 回边要带回新向量。两轮共申请三次，但只需两个同时存活的缓冲区。
+  let loop ← IO.FS.readFile "Tests/fixtures/active-loop-rebind.ac"
+  compare tool loop [(some 2,42,3), (some 1,-2,1), (some 0,-1,0)]
+  let jumps := loop.replace "j = j + 1;" "j = j + 1; if j == 1 { continue; } break;"
+  let early := loop.replace "j = j + 1;" "j = j + 1; if i == 1 { return 42; }"
+  compare tool jumps [(some 2,42,3)]
+  compare tool early [(some 2,42,2)]
+  IO.println "Nested loop OK: rebind, early exits and allocation limits"

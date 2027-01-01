@@ -456,6 +456,32 @@ private def reports (ps : Array Procedure) (gaps : List Nat) : Bool :=
 #guard reports (loopRead true) []
 #guard reports (loopRead false) [2]
 
+-- 外层读两次，内层只在第一次读后换槽。第二次必须看见内层的实际影响，
+-- 无论内层正常结束、break 还是 continue。两种换槽的资源投影相同。
+private def nestedRead (live : Bool) (jump : Option Exit) : Array Procedure :=
+  let init : Code := .block [.push 0,.mem (.create 0 0 0) "heap",.push 42,.fresh 1 1 "x",
+    .push 1,.set 2,.push 1,.set 3]
+  let read : Code := .block [.mem (.read 1) "x",.drop,.get 2,.set 3]
+  let next := if live then [Op.push 42,.fresh 1 1 "x"] else [.vacant 1 1]
+  let swap : Code := .block ([.push 0,.set 2,.mem (.free 1) "x"] ++ next)
+  let inner : Code := .loop [.get 2] (match jump with
+    | some d => .seq swap (.exit d)
+    | none => swap)
+  let outer : Code := .loop [.get 3] (.seq read inner)
+  let done : Code := .block [.push 42,.ret,.mem (.free 1) "x",.mem (.free 0) "heap"]
+  flow (.seq init (.seq outer (.seq done (.exit .returned))))
+
+#guard [none, some .stop, some .again].all fun jump => Id.run do
+  let good := nestedRead true jump
+  let bad := nestedRead false jump
+  let .error err := ResourceCheck.certify bad | return false
+  return reports good [] && (ResourceCheck.certify good).isOk &&
+    reports bad [1] && err.startsWith "RESOURCE_INACTIVE: main" && err.contains "[1]"
+
+-- 深层循环只在复核时递归，不应在候选试算阶段重复分析子树。
+#guard (Active.roundPost {} {} ((List.range 24).foldl
+  (fun code _ => Control.loop [.push 0] code) (.block []))).isSome
+
 -- 循环调用只把形参 1 写成占位，对应反序实参 2。另一实参必须仍可读。
 private def loopBack (x : Nat) : Array Procedure :=
   let main : Procedure := {(caller .owned .owned 2) with
