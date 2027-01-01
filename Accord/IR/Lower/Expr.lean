@@ -26,16 +26,6 @@ def resolveValue (m : Module) (c : Context) (x : Token) : Check (Ty × List Op) 
 def Lower.primitiveCall (fs : Module) (c : Context) (t : Token) : Bool :=
   !c.local? t && (fs.record? t.text).isNone && !fs.funcs.any (·.name.text == t.text)
 
-private partial def literalArithmetic (fs : Module) (c : Context) : Expr → Bool
-  | .num .. => true
-  | .call t #[a] => t.text == "bit_not" && primitiveCall fs c t && literalArithmetic fs c a
-  | .binary t a b | .call t #[a,b] =>
-    match Binary.parse t.text with
-    | some op => !op.comparison && op != .addOverflow && primitiveCall fs c t &&
-        literalArithmetic fs c a && literalArithmetic fs c b
-    | none => false
-  | _ => false
-
 private def projectField (fs : Module) (key : Token) (ty : Ty) (code : List Op) :
     Check (Ty × List Op) := do
   if let .overflow k := ty then
@@ -65,6 +55,7 @@ mutual
     | .field x key => do
       let b ← c.lookup x
       projectField fs key b.ty [.get b.id]
+    | .byte _ b => return (.integer .u8,[.push b.toNat])
     | .str _ text => return (.str,[.text (.literal text)])
     | .real _ bits => return (.f64,[.push bits.toNat])
     | .num t n => do
@@ -256,7 +247,7 @@ mutual
       | _, _ => if op.comparison then none else expected
     -- 先从非字面量的一侧取类型。执行顺序始终是左、右、运算。
     let ((ta,left),(tb,right)) ←
-      if hint.isNone && !(b matches .num ..) && literalArithmetic fs c a then do
+      if hint.isNone && !(b matches .num ..) && a.literalArithmetic (primitiveCall fs c) then do
         let r ← scalar fs c b none
         pure (← scalar fs c a (some r.1), r)
       else do

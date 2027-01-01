@@ -46,7 +46,7 @@ private def Pending.call (p : Pending) (pos : Token) : Stmt :=
 
 -- 归还前允许读值，不能把另一份消费、延迟捕获或改写接收者藏在表达式里。
 private partial def passive (m : Module) : Expr → Bool
-  | .unit | .num .. | .real .. | .str .. | .bool .. | .var .. | .field .. | .read .. => true
+  | .unit | .num .. | .byte .. | .real .. | .str .. | .bool .. | .var .. | .field .. | .read .. => true
   | .binary _ a b => passive m a && passive m b
   | .call t args =>
     m.funcs.any fun f => f.name.text == t.text && f.params.size == args.size &&

@@ -873,24 +873,35 @@ private def releaseArgs (env : Env) (names : List Token) : Gen Unit := do
     let some l := lookup env x | throw (x.error "ARG: 临时接收者缺少布局")
     retire x l.value
 
-private def materialize (m : Module) (ms : Modes) (start : Env) (p : Temporaries.Plan) : Gen Env := do
+private partial def materialize (m : Module) (ms : Modes) (start : Env)
+    (steps : Array Temporaries.Step) : Gen Env := do
   let mut env := start
-  for s in p.steps do
-    if s.ty.any (compound m) then
-      if s.rhs matches .var .. | .field .. then
-        -- 先读普通列。资源列与可用性标记仍在最终调用处检查、移交。
-        let x ← argumentName s.name s.rhs
-        let some v ← select env x | throw (x.error "TYPE: 需要复合实参")
-        requireType x s.ty v.ty
-        for (k,ty) in v.leaves, i in [:v.leaves.length] do
-          unless ty.resource do emit (.bind (Temporaries.member s.name i) (some ty) (.var k))
+  for step in steps do
+    match step with
+    | .guarded op dst inner rhs release =>
+      -- dst 已保存左值。只在需要时执行右侧，分支结束后只留下 Bool 结果。
+      let arm ← isolate do
+        let localEnv ← materialize m ms env inner
+        emit (.assign dst (← rewriteRhs m ms localEnv rhs))
+        releaseArgs localEnv release
+      let (yes,no) := if op.text == "and" then (arm,#[]) else (#[],arm)
+      emit (.branch op (.var dst) yes no)
+    | .bind s =>
+      if s.ty.any (compound m) then
+        if s.rhs matches .var .. | .field .. then
+          -- 先读普通列。资源列与可用性标记仍在最终调用处检查、移交。
+          let x ← argumentName s.name s.rhs
+          let some v ← select env x | throw (x.error "TYPE: 需要复合实参")
+          requireType x s.ty v.ty
+          for (k,ty) in v.leaves, i in [:v.leaves.length] do
+            unless ty.resource do emit (.bind (Temporaries.member s.name i) (some ty) (.var k))
+        else
+          let some v ← make? m ms env s.name s.rhs | throw (s.name.error "ARG: 需要复合实参")
+          requireType s.name s.ty v.ty
+          env ← install m env s.name v
       else
-        let some v ← make? m ms env s.name s.rhs | throw (s.name.error "ARG: 需要复合实参")
-        requireType s.name s.ty v.ty
-        env ← install m env s.name v
-    else
-      emit (.bind s.name s.ty (← rewriteRhs m ms env s.rhs))
-    releaseArgs env s.release
+        emit (.bind s.name s.ty (← rewriteRhs m ms env s.rhs))
+      releaseArgs env s.release
   return env
 
 -- 独立调用中，立即调用的闭包或首个回调先于其余实参求值。用一条语句的作用域
@@ -926,7 +937,7 @@ private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array 
         continue
     let prepare := fun (e : Expr) (wrap : Expr → Stmt) (nested : Bool) => do
       let p ← plan m ms env e nested
-      let inner ← materialize m ms env p
+      let inner ← materialize m ms env p.steps
       pure (inner,wrap p.value,p.release)
     let stmt ← scopeCallback m ms stmt
     let (inner,s,release) ← match stmt with
@@ -1015,7 +1026,7 @@ private partial def block (m : Module) (ms : Modes) (start : Env) (body : Array 
       else
         -- 条件产生的语句位于循环顶部。continue 重新执行条件，break 不执行下一次。
         let body ← isolate do
-          let inner ← materialize m ms env test
+          let inner ← materialize m ms env test.steps
           let cond ← rewrite m ms inner test.value
           emit (.branch p cond #[] #[.jump {p with text := "break"}])
           block m ms env xs

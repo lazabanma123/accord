@@ -18,7 +18,10 @@ private partial def logicalExpr (post : Bool) : Expr → Check Expr
       unless post do throw (t.error "LIR: old 只能在出口使用")
       return .var {x with text := "#old." ++ x.text}
     return .call t (← args.mapM (logicalExpr post))
-  | .binary t a b => return .binary t (← logicalExpr post a) (← logicalExpr post b)
+  | .binary t a b => do
+    if t.shortCircuit then throw (t.error "LIR: 值契约不支持短路分支")
+    return .binary t (← logicalExpr post a) (← logicalExpr post b)
+  | .byte t b => pure (.byte t b)
   | .num t n => pure (.num t n)
   | .bool t v => pure (.bool t v)
   | .var x => pure (.var x)

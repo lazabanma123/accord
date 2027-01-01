@@ -16,12 +16,22 @@ def saved? : Expr → Option (Expr × Token)
 
 def member (name : Token) (i : Nat) := {name with text := s!"{name.text}_{i}"}
 
-structure Step where
+structure Binding where
   name : Token
   ty : Option Ty
   rhs : Expr
   release : List Token
   deriving Inhabited
+
+-- 右侧的绑定、移交和清理与右值一起留在短路分支内。
+inductive Step where
+  | bind (arg : Binding)
+  | guarded (op dst : Token) (steps : Array Step) (rhs : Expr) (release : List Token)
+  deriving Inhabited
+
+def Step.name : Step → Token
+  | .bind arg => arg.name
+  | .guarded _ dst .. => dst
 
 structure Plan where
   value : Expr
@@ -45,7 +55,7 @@ private def save (fresh : Token → M Token) (p : Plan) (site : Token) (ty : Opt
   let name ← fresh site
   return {
     value := if keepSource then saved p.value name else .var name
-    steps := p.steps.push ⟨name,ty,p.value,p.release⟩
+    steps := p.steps.push (.bind ⟨name,ty,p.value,p.release⟩)
     release := if borrow then [name] else []
     numeric := ty.filter (· matches .integer .. | .f64) }
 
@@ -86,6 +96,10 @@ partial def plan (c : Context) (fresh : Token → M Token) (e : Expr) (nested :=
   | .binary k a b =>
     let left ← plan c fresh a
     let right ← plan c fresh b
+    if k.shortCircuit then
+      let name ← fresh k
+      let init := left.steps.push (.bind ⟨name,some .bool,left.value,left.release⟩)
+      return {value := .var name, steps := init.push (.guarded k name right.steps right.value right.release)}
     if left.steps.isEmpty && right.steps.isEmpty then return {value := e}
     let left ← if right.steps.isEmpty then pure left else earlier c fresh left k right.numeric .byValue
     let same := (Binary.parse k.text).any fun op => !op.comparison && op != .addOverflow

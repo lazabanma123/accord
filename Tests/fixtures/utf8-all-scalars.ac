@@ -1,0 +1,56 @@
+import std.text.utf8;
+
+// 全量测试走原生入口，常规解释器回归用 utf8-scalar.ac 覆盖边界和无效字节。
+fn put = (data: mut Vec(u8), i: usize, n: i32) -> Bool {
+    let b = as_overflow(u8, n);
+    not b.overflow and data.set(i, b.value)
+}
+
+// 从低位起用除法与余数生成字节。也构造代理项和第一个越界值供解码器拒绝。
+fn encode = (data: mut Vec(u8), x: i32) -> usize {
+    let width: usize = 1;
+    let prefix = 0;
+    if x >= 0x80 { width = 2; prefix = 0xc0; }
+    if x >= 0x800 { width = 3; prefix = 0xe0; }
+    if x >= 0x10000 { width = 4; prefix = 0xf0; }
+    let part = x;
+    let i = width;
+    while i > 1 {
+        i = i - 1;
+        if not put(data, i, 128 + part % 64) { return 0; }
+        part = part / 64;
+    }
+    if not put(data, 0, prefix + part) { return 0; }
+    width
+}
+
+fn matches = (data: ref Vec(u8), width: usize, x: i32) -> Bool {
+    if (x >= 0xd800 and x <= 0xdfff) or x > 0x10ffff {
+        if utf8.valid(data, 0, width) { return false; }
+        match utf8.next(data, 0) { Some(_) => { return false; } None => {} }
+        match utf8.prev(data, width) { Some(_) => { return false; } None => {} }
+        return true;
+    }
+    let a = utf8.next(data, 0) else { return false; };
+    let b = utf8.prev(data, width) else { return false; };
+    if a.value != x or b.value != x { return false; }
+    if a.start != 0 or b.start != 0 or a.stop != width or b.stop != width { return false; }
+    utf8.valid(data, 0, width)
+}
+
+fn run = () -> Result(i32, AllocError) {
+    let data = Vec.try_new(u8, 4).try!();
+    while data.len() < 4 { let size = data.try_push(0).try!(); }
+    let x = 0;
+    while x <= 0x110000 {
+        let width = encode(data, x);
+        if width == 0 or not matches(data, width, x) { return Ok(-1 - x); }
+        x = x + 1;
+    }
+    Ok(42)
+}
+
+fn main = () -> i32 {
+    let result = run().or_else!({ return -2000000; });
+    result
+}

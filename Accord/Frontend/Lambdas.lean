@@ -32,7 +32,7 @@ private partial def captureExpr (calls : Signatures) (bound : List String) (e : 
         | .var x | .field x _ => noteCapture bound x true
         | _ => pure ()
       captureExpr calls bound a
-  | .num .. | .real .. | .bool .. | .str .. | .unit => pure ()
+  | .num .. | .byte .. | .real .. | .bool .. | .str .. | .unit => pure ()
 
 -- 每个子块继承入口处可见的名字，块内新增的绑定不影响其他路径。
 private partial def captureBlock (calls : Signatures) (entry : List String) (body : Array Stmt) : CaptureM Unit := do

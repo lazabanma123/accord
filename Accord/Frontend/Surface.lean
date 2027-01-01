@@ -41,6 +41,8 @@ def Token.error (atToken : Token) (msg : String) : String :=
 def Token.matchesVariant (decl tag : Token) : Bool :=
   decl.text == tag.text || decl.text.startsWith (tag.text ++ "#mod#")
 
+def Token.shortCircuit (op : Token) := op.text == "and" || op.text == "or"
+
 namespace Parse
 
 def first (c : Char) := c.isAlpha || c == '_'
@@ -57,6 +59,24 @@ def nat? (s : String) : Option Nat := do
     let d := if c.isDigit then c.toNat - '0'.toNat else c.toLower.toNat - 'a'.toNat + 10
     n := n * 16 + d
   return n
+
+-- 一个可打印 ASCII 字符或一次转义。原始拼写保留在词元中，穿过宏展开。
+def byte? (s : String) : Option UInt8 := do
+  match s.toList with
+  | ['b','\'',c,'\''] =>
+    guard (' ' ≤ c && c ≤ '~' && c != '\'' && c != '\\')
+    return c.toNat.toUInt8
+  | ['b','\'','\\',c,'\''] =>
+    match c with
+    | 'n' => return 10
+    | 'r' => return 13
+    | 't' => return 9
+    | '0' => return 0
+    | '\\' | '\'' | '"' => return c.toNat.toUInt8
+    | _ => none
+  | ['b','\'','\\','x',h,l,'\''] =>
+    return (← nat? ("0x" ++ String.ofList [h,l])).toUInt8
+  | _ => none
 
 private def lexFile (src file : String) : Except String (Array Token) := do
   let mut out : Array Token := #[]
@@ -86,6 +106,11 @@ private def lexFile (src file : String) : Except String (Array Token) := do
               throw ((Token.mk "" line i file false).error "STRING_ESCAPE: 未知或未完成的转义")
             i := i + 1
         unless closed do throw ((Token.mk "" line (start+1) file false).error "STRING: 字符串缺少结束引号")
+      else if pair == "b'" then
+        let size := if chars[i+1]? != some '\\' then 4 else if chars[i+2]? == some 'x' then 7 else 5
+        i := start + size
+        if i > chars.size || (byte? (String.ofList (chars.extract start i).toList)).isNone then
+          throw ((Token.mk "" line (start+1) file false).error "BYTE: 需要一个可打印 ASCII 字符或有效的单字节转义")
       else if pair == "0x" || pair == "0X" then
         i := i + 1
         while i < chars.size && chars[i]!.isHexDigit do i := i + 1
@@ -137,6 +162,7 @@ def Stdlib.stem (path : String) : String := (path.splitOn ".").getLast!
 
 inductive Expr where
   | num (t : Token) (n : Int)
+  | byte (t : Token) (value : UInt8)
   | str (t : Token) (text : String)
   | real (t : Token) (bits : UInt64)
   | bool (t : Token) (b : Bool)

@@ -1,0 +1,48 @@
+import std.collections.vec;
+
+fn test = () -> Result(i32, AllocError) {
+    // 保留前缀和容量，缩到原长度或更长时不改动。
+    let bytes = Vec.try_new(u8, 2).try!();
+    let a = bytes.try_push(65).try!();
+    let b = bytes.try_push(90).try!();
+    bytes.truncate(20);
+    bytes.truncate(2);
+    if bytes.len() != 2 { return Ok(-1); }
+    bytes.truncate(1);
+    let c = bytes.get(0) else { return Ok(-2); };
+    if c != 65 { return Ok(-3); }
+    match bytes.get(1) { Some(_) => { return Ok(-4); } None => {} }
+    bytes.clear();
+    bytes.clear();
+    if bytes.len() != 0 { return Ok(-5); }
+    if bytes.capacity() != 2 { return Ok(-6); }
+    let d = bytes.try_push(42).try!();
+    if d != 1 { return Ok(-7); }
+
+    // 封箱后的子向量也在缩短时释放。在五个活槽的配额下可反复装入。
+    let rows = Vec.try_new(Vec(i32), 2).try!();
+    let i = 0;
+    while i < 3 {
+        let row = Vec.try_new(i32, 1).try!();
+        let n = row.try_push(42).try!();
+        let length = rows.try_push(row).try!();
+        if length != 1 { return Ok(-8); }
+        rows.clear();
+        i = i + 1;
+    }
+    if rows.capacity() != 2 { return Ok(-9); }
+    if rows.len() != 0 { return Ok(-10); }
+    let owners = Vec.try_new(Owned(i32), 2).try!();
+    let x = heap.new(42);
+    let first = owners.try_push(x).try!();
+    let y = heap.new(9);
+    let second = owners.try_push(y).try!();
+    owners.truncate(1);
+    let kept = owners.pop() else { return Ok(-11); };
+    Ok(kept.read())
+}
+
+fn main = () -> i32 {
+    let answer = test().or_else!({ return -999; });
+    answer
+}

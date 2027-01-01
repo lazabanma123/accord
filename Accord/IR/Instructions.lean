@@ -39,6 +39,22 @@ def Binary.comparison : Binary → Bool
   | .eq | .ne | .lt | .le | .gt | .ge => true
   | _ => false
 
+-- 只有普通整数字面量的组合能接受另一侧的位宽。字节字面量已有固定的 u8 类型。
+partial def Expr.literalArithmetic (primitive : Token → Bool) : Expr → Bool
+  | .num .. => true
+  | .call t #[a] => t.text == "bit_not" && primitive t && literalArithmetic primitive a
+  | .binary t a b | .call t #[a,b] =>
+    match Binary.parse t.text with
+    | some op => !op.comparison && op != .addOverflow && primitive t &&
+        literalArithmetic primitive a && literalArithmetic primitive b
+    | none => false
+  | _ => false
+
+-- 特化与数据展开在降级前也要确定表达式的类型，尤其是 id(1 + b'A')。
+def Expr.useRightWidth (e : Expr) (right : Option Ty) (m : Module) (bound : String → Bool) : Bool :=
+  e.unaryZero || (right.any (·.intKind?.isSome) && e.literalArithmetic fun t =>
+    !bound t.text && !m.records.any (·.name.text == t.text) && !m.funcs.any (·.name.text == t.text))
+
 -- 浮点值在普通值槽里以 binary64 的位保存。位转换不改变值表示。
 inductive FloatOp where
   | binary (op : Binary)

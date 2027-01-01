@@ -1,0 +1,46 @@
+fn identity = x: T -> T { x }
+fn equals = (a: Expr, b: Expr) -> Expr { quote { #a == #b } }
+
+fn count = (n: mut i32, value: Bool) -> Bool {
+    n = n + 1;
+    value
+}
+fn number = n: mut i32 -> i32 { n = n + 1; n }
+fn pair = (a: i32, b: Bool) -> i32 { if b { return a; } 0 }
+fn take = x: Owned(i32) -> Bool { x.read() == 42 }
+
+fn main = () -> i32 {
+    let n = 0;
+    // 右侧未选中时不写回、不运算，也不能提前执行内部的临时绑定。
+    if false and (1 / n == 0) { return -18; }
+    if false and count(n, true) { return -1; }
+    if true or count(n, false) { if n != 0 { return -2; } }
+    if not count(n, true) or false and count(n, false) { return -3; }
+    if n != 1 { return -4; }
+    if not 1 == 2 and true or false { n = 0; }
+    if true or false and count(n, true) { if n != 0 { return -19; } }
+    if pair(number(n), n == 1 and count(n, true)) != 1 { return -5; }
+    if n != 2 { return -6; }
+    while n < 5 and count(n, true) { continue; }
+    if n != 5 { return -7; }
+    // 四个可能的分配只执行两个。两次临时移交都在各自的分支里完成。
+    if 1 == 2 and take(heap.new(1)) { return -8; }
+    if 2 != 1 or take(heap.new(2)) { n = n + 1; }
+    if not (true and take(heap.new(42))) { return -9; }
+    if not (false or take(heap.new(42))) { return -10; }
+    if n != 6 { return -11; }
+    let a = b'A';
+    let b: u8 = b'\xFF';
+    if a != 65 or b != 255 or b'\'' != 39 { return -12; }
+    if b'\\' != 92 or b'\0' != 0 or b'\t' != 9 or b'\r' != 13 or b'\n' != 10 { return -13; }
+    if b'A' + 1 != b'B' or 1 + b'A' != 66 { return -14; }
+    if b'!' != 33 or b'/' != 47 or b' ' != 32 or b'"' != 34 or b'\"' != 34 { return -15; }
+    let c = identity(1 + b'A');
+    let d: u8 = identity(add(2, b'@'));
+    if not c.equals!(d) or identity(b'\x2a') != 42 { return -16; }
+    let f = fn x: u8 -> Bool { x >= b'a' and x <= b'z' };
+    let found = identity(false or f(b'a'));
+    found = found and not f(b'A');
+    if not found { return -17; }
+    42
+}

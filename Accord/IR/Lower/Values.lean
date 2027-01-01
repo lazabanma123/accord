@@ -23,7 +23,7 @@ private def prepare (fs : Module) (c : Context) (expected : Option Ty) (e : Expr
     return {ty := .cell ty, ops := ops ++ packOps l}
   | .call t #[.var x, value] =>
     if t.text == "init_buffer" && primitiveCall fs c t then
-      unless value matches .var .. | .num .. | .real .. | .bool .. do throw (t.error "TYPE: 初值请先单独绑定")
+      unless value matches .var .. | .num .. | .byte .. | .real .. | .bool .. do throw (t.error "TYPE: 初值请先单独绑定")
       let block ← c.lookup x
       requireTy x .storage block.ty
       let (ty,ops) ← scalar fs c value (expected.bind Ty.payload?)

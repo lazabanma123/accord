@@ -206,7 +206,7 @@ private def emptyInvocation (src : Tokens) (i : Nat) :=
 private def signedLiteral (src : Tokens) (pos : Nat) : Bool :=
   let before := word src (pos-2)
   pos > 0 && word src (pos-1) == "-" && (word src pos).toList.head?.any Char.isDigit &&
-    (pos == 1 || prec before != 0 || ["(", "{", ";", ",", "=", "return", "if", "while"].contains before)
+    (pos == 1 || prec before != 0 || ["(", "{", ";", ",", "=", "return", "if", "while", "not"].contains before)
 
 -- 匿名函数的末尾和上一条 if 的末尾都可能紧邻 (x)。只有前者属于接收者。
 private def lambdaStart? (src : Tokens) (last : Nat) : Option Nat := Id.run do

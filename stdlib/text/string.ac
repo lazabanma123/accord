@@ -66,7 +66,7 @@ pub fn string.try_append_bytes = (out: mut Vec(u8), text: Str) -> Result((), All
     match wrote {
         Ok(_) => { return Ok(()); }
         Err(e) => {
-            while vec.len(out) > start { let last = vec.pop(out); }
+            vec.truncate(out, start);
             return Err(e);
         }
     }

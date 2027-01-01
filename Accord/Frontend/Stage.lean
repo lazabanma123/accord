@@ -207,6 +207,7 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
   let defaultTy := Ty.integer ctx.m.target.defaultInt
   match e with
   | .num .. => return (e,defaultTy)
+  | .byte .. => return (e,.integer .u8)
   | .str .. => return (e,.str)
   | .real .. => return (e,.f64)
   | .bool .. => return (e,.bool)
@@ -242,8 +243,8 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
   | .binary op l r =>
     let (l,a) ← go l
     let (r,b) ← go r
-    let a := if l.unaryZero then b else a
-    return (.binary op l r,if (Binary.parse op.text).any Binary.comparison then .bool else a)
+    let a := if l.useRightWidth (some b) ctx.m (fun n => (env.lookup n).isSome) then b else a
+    return (.binary op l r,if op.shortCircuit || (Binary.parse op.text).any Binary.comparison then .bool else a)
   | .call t args =>
     -- 局部接收者和复合表达式的后缀调用共用同一个解析入口。
     if let x :: k :: rest := t.text.splitOn "." then
@@ -346,7 +347,10 @@ private partial def rewrite (ctx : Context) (job : Job) (env : Env) (e : Expr)
     if n == "init_buffer" then return (call,Ty.owned ((xs[1]?.map Prod.snd).getD defaultTy))
     let op := Binary.parse n
     if op.isSome || n == "bit_not" then
-      return (call,if op.any Binary.comparison then .bool else (xs[0]?.map Prod.snd).getD defaultTy)
+      if op.any Binary.comparison then return (call,.bool)
+      if let #[(a,_),(_,b)] := xs then
+        if a.useRightWidth (some b) ctx.m (fun n => (env.lookup n).isSome) then return (call,b)
+      return (call,(xs[0]?.map Prod.snd).getD defaultTy)
     if let some d := ctx.m.enums.find? (fun d => d.variants.any (·.1.text == n)) then
       return (call,.named d.name.text)
     -- 交换表达式交回目标的旧值，供后续 type_of 和泛型调用使用。

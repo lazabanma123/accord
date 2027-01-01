@@ -42,6 +42,23 @@ def failsAtRun (src msg : String) (fuel := 1000000) : Bool :=
 #guard result (mainFn "let a = 1; let b = a; a = 3; a + b") == some 4
 #guard result (mainFn "if false { return 1 / 0; } else { return 9; }") == some 9
 #guard result (mainFn "let c: Bool = true; if c { return 5; } 3") == some 5
+
+-- 条件分支只影响运行期求值。两侧仍需通过普通的类型、名字和所有权检查。
+#guard rejects (mainFn "if false and 1 { return 0; } 42") "TYPE"
+#guard rejects (mainFn "if 1 or true { return 0; } 42") "TYPE"
+#guard rejects (mainFn "if not 0 { return 0; } 42") "TYPE"
+#guard rejects (mainFn "if true or missing() { return 0; } 42") "UNBOUND"
+#guard rejects (mainFn "let and = true; 42") "标识符"
+#guard rejects (mainFn "let or = false; 42") "标识符"
+#guard rejects (mainFn "let not = true; 42") "标识符"
+#guard rejects (mainFn "let n: i32 = b'A'; n") "TYPE"
+#guard rejects (mainFn "let b'A' = 42; 0") "标识符"
+#guard ["b''","b'AB'","b'猫'","b'\\q'","b'\\xG0'","b'\\xF'","b'\\x000'","b'\\","b'A"].all fun lit =>
+  rejects (mainFn ("let b = " ++ lit ++ "; 0")) "BYTE:"
+#guard result (mainFn "let b = heap.new(b'A'); if b.read() == b'\\x41' { return 42; } 0") == some 42
+#guard result (mainFn "if not false and true or false { return 42; } 0") == some 42
+#guard failsAtRun (mainFn "if false or 1 / 0 == 0 { return 0; } 42") "DIV_ZERO"
+
 #guard result (mainFn "let x = 10; { x = x + 1; } x") == some 11
 #guard result "fn sub = a: i32 -> b: i32 -> i32 { a - b }
                fn main = () -> i32 { sub(47, 5) }" == some 42
@@ -1589,6 +1606,9 @@ private def sharedSteps := "fn Id = T: Type -> Type { T }
 #guard result ("fn Id = T: Type -> Type { T }
   fn Pick = T: Type -> Type { if and(implements(T, Copy), not(equal(T, Bool))) {return Id(T);} Bool } " ++
   mainFn "let n: Pick(i32) = 42; n") == some 42
+#guard result ("fn Pick = T: Type -> Type {
+  if implements(T, Copy) and not equal(T, Bool) or equal(T, u8) { return T; } Bool } " ++
+  mainFn "let n: Pick(i32) = 42; let flag: Pick(Bool) = true; if flag { return n; } 0") == some 42
 #guard rejects ("fn Const = T: Type -> Type { i32 } " ++ mainFn "let n: Const(Missing) = 42; n") "未知类型"
 #guard denied ("fn Const = T: Type -> Type { i32 } " ++ mainFn "let n: Const(i32) = 42; n") "LIMIT" {steps := 0}
 #guard rejects ("fn Bad = T: Type -> Type {if implements(T, Copy) {let X = i32;} X} " ++
@@ -2904,6 +2924,8 @@ private def withVec (body : String) (ty := "i32") (n := "1") :=
   "struct T { n: i32 } impl Copy for T {} fn num = x: T -> i32 { x.n } fn main") 1 42 1
 #guard rejects (withVec "let r: Option(u8) = vec.pop(v); return 0;") "TYPE"
 #guard runs (include_str "fixtures/vec-update.ac") 1 42 1
+#guard runs (include_str "fixtures/vec-truncate.ac") 5 42 11
+#guard runs (include_str "fixtures/utf8-scalar.ac") 1 42 1
 #guard runs (withVec "let r = v.try_push(41);
     if v.update(0, fn x: i32 -> i32 { x + 1 }) {
       match v.pop() { Some(x) => { return x; } None => {} }
@@ -3692,6 +3714,10 @@ private def moved (body : String) :=
   "fn take = x: Owned(i32) -> i32 { x.read() }
    fn ok = x: Owned(i32) -> Bool { x.read() == 21 } " ++ mainFn ("let x = heap.new(21); " ++ body)
 #guard Aggregates.runs (include_str "fixtures/move-condition.ac") 3 42 11
+#guard Aggregates.runs (include_str "fixtures/short-circuit.ac") 1 42 2
+#guard rejects (moved "if ok(x) and true { return 0; } x.read()") "MOVED"
+#guard rejects (moved "if false and ok(x) { return 0; } x.read()") "SCOPE"
+#guard rejects (moved "let y = x; if true or x.read() == 0 { return 0; } y.read()") "MOVED"
 #guard Aggregates.runs (moved "if x.read() + take(x) == 42 { return 42; } 0") 1 42 1
 #guard rejects (moved "if take(x) + x.read() == 42 { return 42; } 0") "MOVED"
 #guard rejects (moved "if take(x) + take(x) == 42 { return 42; } 0") "MOVED"

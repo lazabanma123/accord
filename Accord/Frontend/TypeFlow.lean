@@ -55,7 +55,11 @@ private partial def predicate (m : Module) (env : Bindings) (p : Token) (e : Exp
     Check Predicate := do
   let go := predicate m env p
   match e with
-  | .call k #[a,b] =>
+  | .binary k (.bool neg false) a =>
+    -- 解析器把 not P 写成 false == P，保留 not 的词元。
+    unless k.text == "==" && neg.text == "not" do throw (k.error "L2: 需要类型条件")
+    return .neg (← go a)
+  | .binary k a b | .call k #[a,b] =>
     match k.text with
     | "implements" =>
       let .var i := b | throw (k.error "INTERFACE: 需要接口名")

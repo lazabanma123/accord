@@ -1,0 +1,69 @@
+import std.text.string;
+
+fn step = (v: ref Vec(u8), start: usize, stop: usize, code: i32) -> Bool {
+    let a = utf8.next(v, start) else { return false; };
+    let b = utf8.prev(v, stop) else { return false; };
+    if a.start != start or a.stop != stop or a.value != code { return false; }
+    if b.start != start or b.stop != stop or b.value != code { return false; }
+    utf8.valid(v, start, stop)
+}
+
+fn no_next = (v: ref Vec(u8), pos: usize) -> Bool {
+    match utf8.next(v, pos) { Some(_) => { return false; } None => { return true; } }
+}
+
+fn no_prev = (v: ref Vec(u8), pos: usize) -> Bool {
+    match utf8.prev(v, pos) { Some(_) => { return false; } None => { return true; } }
+}
+
+fn malformed = (v: ref Vec(u8), stop: usize) -> Bool {
+    not utf8.valid(v, 0, stop) and no_next(v, 0) and no_prev(v, stop)
+}
+
+fn run = () -> Result(i32, AllocError) {
+    let v = Vec.try_new(u8, 16).try!();
+    if not no_next(v, 0) or not no_prev(v, 0) { return Ok(-1); }
+    string.try_append_bytes(v, "A\0¢猫🙂").try!();
+    if not step(v, 0, 1, 65) or not step(v, 1, 2, 0) { return Ok(-2); }
+    if not step(v, 2, 4, 0xa2) or not step(v, 4, 7, 0x732b) { return Ok(-3); }
+    if not step(v, 7, 11, 0x1f642) { return Ok(-4); }
+    if not no_next(v, 11) or not no_prev(v, 12) { return Ok(-5); }
+    if not no_prev(v, 6) or not no_next(v, 5) { return Ok(-6); }
+    // 前面的完整标量不能掩盖后面的孤立续字节。相邻的有效范围仍然可读。
+    let end = v.try_push(b'\x80').try!();
+    if not no_prev(v, end) or not step(v, 7, 11, 0x1f642) { return Ok(-7); }
+    v.set(1, b'\x80');
+    if not no_prev(v, 2) or not step(v, 2, 4, 0xa2) { return Ok(-8); }
+    v.truncate(4);
+    v.set(0, 0xf4);
+    v.set(1, 0x8f);
+    v.set(2, 0xbf);
+    v.set(3, 0xbf);
+    if not step(v, 0, 4, 0x10ffff) or not no_prev(v, 3) { return Ok(-9); }
+    v.set(1, 0x90);
+    if not malformed(v, 4) { return Ok(-10); }
+    v.set(0, 0xf0);
+    v.set(1, 0x8f);
+    if not malformed(v, 4) { return Ok(-11); }
+    v.set(0, 0xed);
+    v.set(1, 0xa0);
+    if not malformed(v, 3) { return Ok(-12); }
+    v.set(0, 0xe0);
+    v.set(1, 0x9f);
+    if not malformed(v, 3) { return Ok(-13); }
+    v.set(0, 0xc0);
+    if not malformed(v, 2) { return Ok(-14); }
+    v.set(0, 0xc2);
+    v.set(1, 0xff);
+    if not malformed(v, 2) { return Ok(-15); }
+    v.set(0, 0xf0);
+    v.set(1, 0x90);
+    v.truncate(3);
+    if not malformed(v, 3) { return Ok(-16); }
+    Ok(42)
+}
+
+fn main = () -> i32 {
+    let answer = run().or_else!({ return -999; });
+    answer
+}

@@ -510,6 +510,26 @@ fn bump = (rows: mut Vec(Vec(i32)), i: usize, j: usize) -> i32 {
 
 可以返回首参本身、它的字段、借出的槽位，或通过同源调用继续选择。不能返回其他参数、临时值、捕获变量或局部副本。当前要求有静态可识别的成功路径，拒绝递归投影、未饱和调用和作为普通回调传递。借用出口不能导出为 C ABI。完整跨模块例子见[私有槽表](../../Tests/fixtures/loan-result/slots.ac)和[使用方](../../Tests/fixtures/loan-result/main.ac)。
 
+## 布尔条件
+
+`not` 取反，`and` 和 `or` 从左到右短路求值。操作数和结果都是 `Bool`。这三个词是关键字。宏仍写成 `name!(...)`，不等比较仍写成 `!=`。
+
+```accord
+fn is_digit = b: u8 -> Bool { b >= b'0' and b <= b'9' }
+
+fn main = () -> i32 {
+    let n: usize = 2;
+    if n < 3 or n - 3 == 0 {
+        if not is_digit(b'A') and is_digit(b'7') { return 42; }
+    }
+    0
+}
+```
+
+比较先于 `not`，再依次是 `and`、`or`。`not x == y` 表示 `not (x == y)`。类型函数也可以写 `implements(T, Copy) and not equal(T, Bool)`。原有的 `and(a, b)`、`or(a, b)` 写法遵循相同的短路规则。
+
+例子中 `n < 3` 为真，跳过可能下溢的减法。`and` 左侧为假时也跳过右侧。两侧都要通过静态检查。右侧可以创建并移交临时对象，不能只在一条可继续的路径中移交外层对象。见[求值次序、循环和资源回归](../../Tests/fixtures/short-circuit.ac)。
+
 ## 整数计算
 
 [整数样例](../../examples/integers.ac)可以直接用 `lake env lean --run Main.lean --trace examples/integers.ac` 执行。下列片段分别展示转换和加法如何报告越界。
@@ -522,9 +542,10 @@ let s = add_overflow(r.value, 215);  // s.value 为 0，s.overflow 为 true
 
 - `as_overflow(T, x)` 将源表达式 `x` 的值转换到目标整数类型 `T`。`x` 保留原类型，降级后没有类型实参。先绑定结果，再通过 `.value` 和 `.overflow` 读取。这个临时结果类型目前不能写在源码签名里。
 - 支持[九种整数](../architecture/integers.md#类型在绑定处确定)。CLI 的默认整数为 `i32`，`usize` 采用运行 Lean 的宿主字长。Lean 的 `checkSource`、`runSource` 和 `Api.snapshot` 接受 `target` 参数。例如 `(target := {defaultInt := .i64, wordSize := .bits32})`。摘要保留类型名，不编码目标配置。
-- 同类型整数可直接调用 `add`、`sub`、`mul`、`div`、`mod`、`eq`、`ne`、`lt`、`le`、`gt` 和 `ge`。已有的 `+ - * / %` 和比较符号仍可用。默认运算检查溢出，除法向零截断。除零、最小有符号整数除以 −1 或对 −1 取余均报错。`Bool` 仅支持相等与不等比较，条件必须是布尔值。
+- 同类型整数可直接调用 `add`、`sub`、`mul`、`div`、`mod`、`eq`、`ne`、`lt`、`le`、`gt` 和 `ge`。已有的 `+ - * / %` 和比较符号仍可用。默认运算检查溢出，除法向零截断。除零、最小有符号整数除以 −1 或对 −1 取余均报错。`Bool` 之间可以用 `==` 和 `!=` 比较。
 - 显式加法策略有 `wrapping_add`、`saturating_add` 和 `add_overflow`。这些内建调用须一次传齐参数。同名用户函数、局部名称和构造器优先，用户定义的 `add` 仍可按签名部分应用。显式导入[标准库](#标准库)后，`checked_add` 可将 i32 加法的溢出交给调用者处理。
 - `main` 返回 `i32`。未标注类型的整数堆分配默认得到 `Owned(i32)`。整数类型之间不做隐式转换，包括扩宽。
+- [字节字面量](string.md#字节字面量)如 `b'A'`、`b'\n'`、`b'\xFF'` 的类型固定为 `u8`。
 
 ## Copy 和堆对象
 
@@ -574,7 +595,7 @@ fn main = () -> i32 {
 
 ### 动态向量
 
-导入 [std.collections.vec](../../stdlib/collections/vec.ac) 后，创建向量时写明元素类型。其余操作从向量推导元素类型，例如弹出末尾元素只需写 `vec.pop(v)`。原型支持整数、`Bool`、非空 `Copy` 结构以及持有单个标量的 `Owned`。下列调用以 [Vec(i32)](../../examples/vec.ac) 为例。
+导入 [std.collections.vec](../../stdlib/collections/vec.ac) 后，创建向量时写明元素类型。其余操作从向量推导元素类型，例如弹出末尾元素只需写 `vec.pop(v)`。元素支持整数、`Bool`、非空 `Copy` 结构、独占标量和下文所列的复合所有者。下列调用以 [Vec(i32)](../../examples/vec.ac) 为例。
 
 `Copy` 结构的字段可以是标量、定长整数数组或其他非空 `Copy` 结构，不能按值递归。[嵌套记录](../../Tests/fixtures/vec-copy-nested.ac)中的 `Delta` 大小为 12 字节，按 4 字节对齐。在它前后各加一个 `u8` 字段后，`Revision` 的元素步长为 20 字节。`get` 返回独立副本，`at_mut` 可以原位修改内层字段。`repr(C)` 的字段限制保持不变。
 
@@ -591,6 +612,8 @@ fn main = () -> i32 {
 | `v.update(i, f)` | 要求 `T` 实现 `Copy`。把当前位置的副本传给 `f: (T -> T)` 一次，将返回值写回原位并返回 `true`。越界返回 `false`，跳过回调。 |
 | `let x: ref T = v[i] else { ... };`、`let x: mut T = v[i] else { ... };` | [在当前块内借用](#词法借用)，适用于可复制元素和受支持的 Move 元素。 |
 | `vec.pop(v)` | 移出最后一个元素并写回长度，空向量返回 `None`。 |
+| `v.truncate(n)` | 从末尾依次移除并清理多出的元素。保留前 `min(n, v.len())` 项，不缩容。返回 `()`。 |
+| `v.clear()` | 等同于 `v.truncate(0)`，清空后可以复用容量。[回归](../../Tests/fixtures/vec-truncate.ac)涵盖字节、嵌套向量和独占对象。 |
 | `v.swap_remove(i)` | 移出第 i 项，用末项补位，返回 `Some(原值)`。不分配，不保序。越界返回 `None`，向量保持原样。 |
 | `v.try_replace(i, x)` 或 `vec.try_replace(v, i, x)`，兼容 `vec.replace(v, i, x)` | 接管新值并用 `Ok` 交回旧值。越界返回 `Err(InvalidLayout)`，封箱失败返回 `Err(OutOfMemory)`，两种失败都保留原向量并清理传入值。 |
 
@@ -999,7 +1022,7 @@ fn main = () -> i32 { guarded(42) }
 | `maintains!(P)` | 同时要求入口和出口满足 P，允许中间短暂改变 |
 | `preserves!(x)` | 出口证明 x 等于 old(x)，即使入口为 false 也须保持原值 |
 
-- 契约接受整数或 Bool 的比较、布尔值及已验证的 total 谓词。带逻辑契约的函数和 total 谓词采用直接调用，暂不作为函数值传递。普通类型模板可附加值契约，待使用的实例有具体类型后检查。类型函数、消去静态值参数的模板和泛型 total 谓词仍受限。
+- 契约接受整数或 Bool 的比较、布尔值及已验证的 total 谓词。需要同时满足多个条件时分别写多条 `requires!` 或 `ensures!`。当前值契约和 `total fn` 不支持 `and`、`or` 的短路分支。带逻辑契约的函数和 total 谓词采用直接调用，暂不作为函数值传递。普通类型模板可附加值契约，待使用的实例有具体类型后检查。类型函数、消去静态值参数的模板和泛型 total 谓词仍受限。
 - `total fn` 暂限整数或 Bool 形参、单个 Bool 返回表达式且没有额外契约。按允许的操作检查函数体。拒绝递归、循环、可失败算术、堆操作和其他函数调用。执行预算不能证明终止。旧例的局部变量 `total` 仍合法。
 - 普通函数可以使用堆。契约只观察标量，不能直接读取堆或引用复合资源端口。分开读取同一堆位置会得到独立的未知值。需要证明后再传入时，可先绑定要使用的值。
 - 函数体中的受检加减可保留常量偏移。溢出检查、资源清理和业务判断仍由执行器完成。无法证明时不会自动插入运行时守卫。见[契约检查实现](../../Accord/IR/Logic.lean)和[前置条件反例](../../examples/invalid/contract.ac)。

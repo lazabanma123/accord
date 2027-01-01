@@ -80,6 +80,17 @@ impl Vec(T) {
         Some(item)
     }
 
+    // 只缩短已构造区。每轮移出的末项在本轮作用域结束时按 T 的规则清理。
+    pub fn truncate = (v: mut Vec(T), keep: usize) -> () {
+        while v.len > keep {
+            let removed: T = v.buffer.take(T);
+            v.len = v.len - 1;
+        }
+        ()
+    }
+
+    pub fn clear = v: mut Vec(T) -> () { vec.truncate(v, 0) }
+
     // 用末项补位，移交被删除的值。不保序，不分配。
     pub fn swap_remove = (v: mut Vec(T), index: usize) -> Option(T) {
         if index >= v.len { return None; }

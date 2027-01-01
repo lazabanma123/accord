@@ -1,40 +1,77 @@
 import std.collections.vec;
 
-// [start, stop) 必须完整包含每个 UTF-8 标量值。区间外的字节不参与判断。
-pub fn utf8.valid = (data: ref Vec(u8), start: usize, stop: usize) -> Bool {
-    if start > stop { return false; }
-    if stop > vec.len(data) { return false; }
-    let i = start;
-    let left: usize = 0;
-    let lo: u8 = 0x80;
-    let hi: u8 = 0xbf;
-    while i < stop {
-        let next = vec.get(data, i);
-        i = i + 1;
-        match next {
-            None => { return false; }
-            Some(b) => {
-                if left > 0 {
-                    if b < lo { return false; }
-                    if b > hi { return false; }
-                    left = left - 1;
-                    lo = 0x80;
-                    hi = 0xbf;
-                    continue;
-                }
-                if b < 0x80 { continue; }
-                if b < 0xc2 { return false; }
-                if b > 0xf4 { return false; }
-                left = 1;
-                if b >= 0xe0 { left = 2; }
-                if b >= 0xf0 { left = 3; }
-                // 只限制首个续字节，排除过长编码、代理项和大于 U+10FFFF 的值。
-                if b == 0xe0 { lo = 0xa0; }
-                if b == 0xed { hi = 0x9f; }
-                if b == 0xf0 { lo = 0x90; }
-                if b == 0xf4 { hi = 0x8f; }
-            }
+// 一个 Unicode 标量值及其半开字节区间。位置可以直接交回 next 或 prev。
+struct Utf8Scalar { value: i32, start: usize, stop: usize }
+impl Copy for Utf8Scalar {}
+
+// 首字节已经读出，start < limit <= data.len()。只在指定区间内读取续字节。
+fn utf8_decode = (data: ref Vec(u8), start: usize, limit: usize, head: u8) -> Option(Utf8Scalar) {
+    let first = as_overflow(i32, head);
+    let i = start + 1;
+    if head < 0x80 { return Some(Utf8Scalar(first.value, start, i)); }
+    if head < 0xc2 or head > 0xf4 { return None; }
+    let value = first.value & 0x1f;
+    let min = 0x80;
+    let remaining: usize = 1;
+    if head >= 0xf0 {
+        value = first.value & 7;
+        min = 0x10000;
+        remaining = 3;
+    } else {
+        if head >= 0xe0 {
+            value = first.value & 0x0f;
+            min = 0x800;
+            remaining = 2;
         }
     }
-    left == 0
+    if limit - i < remaining { return None; }
+    while remaining > 0 {
+        let b = data.get(i) else { return None; };
+        if b < 0x80 or b > 0xbf { return None; }
+        let tail = as_overflow(i32, b);
+        value = value * 64 + (tail.value & 0x3f);
+        i = i + 1;
+        remaining = remaining - 1;
+    }
+    // 拒绝过长编码、代理项和超过 Unicode 上限的值。
+    if value < min or value > 0x10ffff { return None; }
+    if value >= 0xd800 and value <= 0xdfff { return None; }
+    Some(Utf8Scalar(value, start, i))
+}
+
+pub fn utf8.next = (data: ref Vec(u8), start: usize) -> Option(Utf8Scalar) {
+    let head = data.get(start) else { return None; };
+    utf8_decode(data, start, data.len(), head)
+}
+
+// stop 是右边界。最多回看四个字节，不能跳过孤立的续字节。
+pub fn utf8.prev = (data: ref Vec(u8), stop: usize) -> Option(Utf8Scalar) {
+    if stop > data.len() { return None; }
+    let i = stop;
+    while i > 0 and stop - i < 4 {
+        i = i - 1;
+        let b = data.get(i) else { return None; };
+        if b < 0x80 or b >= 0xc0 {
+            let item = utf8_decode(data, i, stop, b) else { return None; };
+            if item.stop != stop { return None; }
+            return Some(item);
+        }
+    }
+    None
+}
+
+// [start, stop) 必须完整包含每个 UTF-8 标量值。区间外的字节不参与判断。
+pub fn utf8.valid = (data: ref Vec(u8), start: usize, stop: usize) -> Bool {
+    if start > stop or stop > data.len() { return false; }
+    let i = start;
+    while i < stop {
+        let b = data.get(i) else { return false; };
+        if b < 0x80 {
+            i = i + 1;
+        } else {
+            let item = utf8_decode(data, i, stop, b) else { return false; };
+            i = item.stop;
+        }
+    }
+    true
 }

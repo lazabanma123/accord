@@ -32,6 +32,9 @@ lake exe accord --check examples/invalid/moved.ac
 | 匿名函数的提前返回、自然结束与捕获归还 | `lake exe accord --heap-limit 2 examples/lambda.ac` 返回 42。用 `lake exe accord --trace examples/lambda.ac` 检查两次 `F term` 和一次 `F total` |
 | 授权前的能力查看、严格授权、静态错误与缓存恢复 | `pwsh -NoProfile -File Tests/Checks/CheckInspect.ps1`（PowerShell 7.4 以上） |
 | Str 别名、泛型传参、静态 UTF-8 字节数、非法转义、私有字段 | `lake env lean --run Tests/Checks/CheckText.lean` |
+| [短路和字节](fixtures/short-circuit.ac) | `lake exe accord --trace Tests/fixtures/short-circuit.ac` 返回 42。四次可能的分配执行两次。改用 `--heap-limit 1` 也返回 42。类型错误、已移交资源和非法字节的反例见 [Interpreter.lean](Interpreter.lean) |
+| [向量截短](fixtures/vec-truncate.ac)和[双向 UTF-8](fixtures/utf8-scalar.ac) | `lake exe accord --heap-limit 5 Tests/fixtures/vec-truncate.ac` 和 `lake exe accord --heap-limit 1 Tests/fixtures/utf8-scalar.ac` 都返回 42。`CheckC11.lean` 对照这两例和短路例的实际分配与释放次数 |
+| [UTF-8 全量往返](fixtures/utf8-all-scalars.ac) | `lake exe accord --native Tests/fixtures/utf8-all-scalars.ac` 返回 42。检查全部 1,112,064 个 Unicode 标量的双向读取、区间校验和对代理项及 U+110000 的拒绝。解码不符时返回 `-1 - 码点`。只在 Clang 原生入口运行 |
 | 整数显示、十进制解析和 OOM 后的前缀 | `lake exe accord Tests/fixtures/format84.ac`（42），追加 `--heap-limit 1` 到文件名前得到 −2 |
 | 哈希碰撞、Move 值与集合封装 | `lake env lean --run Tests/Checks/CheckHashMap.lean` 核对分配与清理次数、[扩容回滚](fixtures/hashmap-move.ac)、[同键覆写和新键失败](fixtures/hashmap-rollback.ac)及非法复制和借用冲突。后一个用例单跑需 `--heap-limit 6` |
 | 所有权交接与求值顺序 | `lake env lean --run Tests/Checks/CheckC11.lean` 对照[条件中的移交调用](fixtures/move-condition.ac)、[向量预留和移出](fixtures/vec-swap-remove.ac)、[独占值](fixtures/hashmap-owned.ac)与[可空值](fixtures/hashmap-option.ac)。`CheckVecRecords.lean` 另对照实时堆配额下的回滚 |

@@ -163,7 +163,11 @@ private def nativeCLI : IO Unit := IO.FS.withTempDir fun dir => do
   let e ← accord #["--native","examples/invalid/div-zero.ac"]
   unless e.exitCode == 1 && e.stdout.isEmpty && e.stderr.trimAscii == "DIV_ZERO" do
     throw (IO.userError "原生除零错误未传回命令行")
-  IO.println "Native CLI OK"
+  -- 全码点循环超过默认解释步数，单独在原生程序中验证两个方向。
+  let scalars ← accord #["--native","Tests/fixtures/utf8-all-scalars.ac"]
+  unless scalars.exitCode == 0 && scalars.stdout.trimAscii == "42" && scalars.stderr.isEmpty do
+    throw (IO.userError s!"UTF-8 全量检查失败 {scalars.exitCode} {scalars.stdout}{scalars.stderr}")
+  IO.println "Native CLI OK, including all Unicode scalars"
 
 def main (args : List String) : IO Unit := do
   let tool ← match args with
@@ -184,6 +188,7 @@ def main (args : List String) : IO Unit := do
   -- 只读字面量不产生资源，动态串扩容失败则撤销半个 UTF-8 字符。
   compare "Tests/fixtures/literals83.ac" (.ok (42,0))
   compare "Tests/fixtures/string83.ac" (.ok (42,10))
+  compare "Tests/fixtures/utf8-scalar.ac" (.ok (42,1))
   failedRequests tool "Tests/fixtures/string83.ac" ["90","43"]
   compare "Tests/fixtures/format84.ac" (.ok (42,8))
   failedRequests tool "Tests/fixtures/format84.ac" ["-1","-2"]
@@ -194,6 +199,7 @@ def main (args : List String) : IO Unit := do
   compare "Tests/fixtures/hashmap-option.ac" (.ok (42,6))
   compare "Tests/fixtures/hashmap-collisions.ac" (.ok (42,112))
   compare "Tests/fixtures/vec-swap-remove.ac" (.ok (42,2))
+  compare "Tests/fixtures/vec-truncate.ac" (.ok (42,11))
   failedRequests tool "Tests/fixtures/hashmap-move.ac" ["44","44","44","44","44","44","43","43","43","43"]
   compare "Tests/fixtures/iter86.ac" (.ok (42,5))
   -- 首轮 continue、末轮 break，两轮跳转都须释放本轮的 item。
@@ -204,6 +210,7 @@ def main (args : List String) : IO Unit := do
   compare "Tests/fixtures/calls-owned.ac" (.ok (42,1))
   compare "Tests/fixtures/call-temporaries.ac" (.ok (42,3))
   compare "Tests/fixtures/move-condition.ac" (.ok (42,11))
+  compare "Tests/fixtures/short-circuit.ac" (.ok (42,2))
   compare "Tests/fixtures/copy-fields.ac" (.ok (42,1))
   -- 每项固定期望返回值和实际创建的资源数量，避免解释器与后端一起丢失清理而通过。
   let examples : List (String × Int × Nat) := [

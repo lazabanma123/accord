@@ -260,6 +260,7 @@ private partial def expression (m : Module) (env : Env) (e : Expr) (expected : O
   let go := expression m env
   let (k,args) ← match e with
     | .num .. => return (e,some (.integer m.target.defaultInt))
+    | .byte .. => return (e,some (.integer .u8))
     | .str .. => return (e,some .str)
     | .real .. => return (e,some .f64)
     | .bool .. => return (e,some .bool)
@@ -273,8 +274,8 @@ private partial def expression (m : Module) (env : Env) (e : Expr) (expected : O
     | .binary op a b =>
       let (a,ty) ← go a none
       let (b,right) ← go b none
-      let ty := if a.unaryZero then right else ty
-      return (.binary op a b,if (Binary.parse op.text).any Binary.comparison then some .bool else ty)
+      let ty := if a.useRightWidth right m (fun n => (env.lookup n).isSome) then right else ty
+      return (.binary op a b,if op.shortCircuit || (Binary.parse op.text).any Binary.comparison then some .bool else ty)
     | .var t => pure (t,#[])
     | .field x key => pure ({x with text := x.text ++ "." ++ key.text},#[])
     | .call t xs => pure (t,xs)
@@ -325,6 +326,8 @@ private partial def expression (m : Module) (env : Env) (e : Expr) (expected : O
       let op := Binary.parse k.text
       if op.isSome || k.text == "bit_not" then
         if op.any Binary.comparison then return (call,some .bool)
+        if let #[(a,_),(_,b)] := cooked then
+          if a.useRightWidth b m (fun n => (env.lookup n).isSome) then return (call,b)
         if let some (_,ty) := cooked[0]? then return (call,ty)
       return (call,← lookup env k.text)
     return (e,← lookup env k.text)

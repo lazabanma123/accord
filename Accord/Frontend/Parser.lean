@@ -34,8 +34,8 @@ def expect (s : String) : Parser Unit := do
     throw (t.error s!"需要 '{s}'，读到 '{t.text}'")
 
 def isName (s : String) :=
-  s.toList.head?.any first && (Ty.builtin? s).isNone &&
-    !["Type","Module","ref","mut","let","return","if","else","while","break","continue","fn","true","false","clone","heap","pub","struct","enum","match",Stdlib.cellName,"Heap","interface","impl","for","extern","with","mock","repr"].contains s
+  s.toList.head?.any first && !s.startsWith "b'" && (Ty.builtin? s).isNone &&
+    !["Type","Module","ref","mut","let","return","if","else","while","break","continue","fn","true","false","not","and","or","clone","heap","pub","struct","enum","match",Stdlib.cellName,"Heap","interface","impl","for","extern","with","mock","repr"].contains s
 
 def name : Parser Token := do
   let t ← next
@@ -103,14 +103,16 @@ partial def ty : Parser Ty := do
     throw (t.error "需要类型")
 
 def prec : String → Nat
-  | "==" | "!=" => 1
-  | "<" | "<=" | ">" | ">=" => 2
-  | "|" => 3
-  | "^" => 4
-  | "&" => 5
-  | "<<" | ">>" => 6
-  | "+" | "-" => 7
-  | "*" | "/" | "%" => 8
+  | "or" => 1
+  | "and" => 2
+  | "==" | "!=" => 3
+  | "<" | "<=" | ">" | ">=" => 4
+  | "|" => 5
+  | "^" => 6
+  | "&" => 7
+  | "<<" | ">>" => 8
+  | "+" | "-" => 9
+  | "*" | "/" | "%" => 10
   | _ => 0
 
 -- 源码标识符不含点，路径保留起点位置。最后一段 read() 和 write() 是访问操作。
@@ -227,7 +229,11 @@ private def withLocals {α : Type} (extra : List (String × Intent)) (body : Par
 
 mutual
   partial def expr (minPrec : Nat := 1) : Parser Expr := do
-    let mut e ← postfixExpr
+    -- not 收入比较表达式，在 and、or 前停止。用 Bool 相等检查拒绝整数真值。
+    let mut e ← if minPrec <= prec "==" && (← peek).text == "not" then do
+        let op ← next
+        pure (Expr.binary {op with text := "=="} (.bool op false) (← expr (prec "==")))
+      else postfixExpr
     repeat
       let op ← peek
       let k := prec op.text
@@ -275,6 +281,11 @@ mutual
       let (lifted,value) ← ofExcept (liftLambda f (← get).locals)
       modify fun s => {s with lambdas := s.lambdas.push lifted}
       return value
+    -- 旧的类型条件已使用 and(a, b) 和 or(a, b)。两种写法共享短路语义。
+    if t.shortCircuit && (← peek 1).text == "(" then
+      let _ ← next
+      let #[a,b] ← argumentsOf expr | throw (t.error s!"ARITY: {t.text} 需要两个条件")
+      return .binary t a b
     if ← accept "-" then
       if let some n := nat? (← peek).text then
         let _ ← next
@@ -308,6 +319,9 @@ mutual
       let x ← name
       expect ")"
       return .clone x
+    if t.text.startsWith "b'" then
+      let some b := byte? t.text | throw (t.error "BYTE: 无效的字节字面量")
+      return .byte (← next) b
     if ← accept "true" then return .bool t true
     if ← accept "false" then return .bool t false
     if let some n := nat? t.text then
