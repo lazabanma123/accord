@@ -1,0 +1,27 @@
+import std.collections.vec;
+
+// 表和行均不向使用者开放字段。投影只借出值，版本号由表校验。
+struct Entry(T) { generation: usize, value: T }
+pub opaque struct Slots(T) { rows: Vec(Entry(T)) }
+
+pub fn singleton = (value: T, generation: usize) -> Result(Slots(T), AllocError) {
+    let rows = Vec.try_new(Entry(T), 1).try!();
+    let entry = Entry(generation, value);
+    let n = rows.try_push(entry).try!();
+    let table = Slots(rows);
+    Ok(table)
+}
+
+impl Slots(T) {
+    pub fn find = (s: ref Slots(T), i: usize, generation: usize) -> Option(ref T) {
+        let row: ref Entry(T) = s.rows.at(i).try!();
+        if row.generation != generation { return None; }
+        Some(row.value)
+    }
+
+    pub fn find_mut = (s: mut Slots(T), i: usize, generation: usize) -> Option(mut T) {
+        let row: mut Entry(T) = s.rows.at_mut(i).try!();
+        if row.generation != generation { return None; }
+        Some(row.value)
+    }
+}

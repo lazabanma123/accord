@@ -294,7 +294,7 @@ private partial def expression (m : Module) (env : Env) (e : Expr) (expected : O
             pure n
         let some worker := m.funcs.find? (·.name.text == key)
           | throw (x.error "TASK: 需要具体工作函数")
-        if worker.ffi.isSome || worker.libraryPrivate || worker.total || !worker.clauses.isEmpty then
+        if worker.projection.isSome || worker.ffi.isSome || worker.libraryPrivate || worker.total || !worker.clauses.isEmpty then
           throw (x.error "TASK_CAPABILITY: 工作函数需要普通、可见且无外部契约的入口")
         let w := TypedTask.wrapper k worker
         if !(← get).tasks.any (·.name.text == w.name.text) then
@@ -371,9 +371,27 @@ private def checkBinding (m : Module) (pat : MatchBinding) (ty : Option Ty) (ret
     Gen (MatchBinding × Ty) := do
   let p := pat.site
   let some (.named src) := ty | throw (p.error "RESULT: match 需要枚举")
+  let pat ← if pat.keep.text == "_" && pat.stop.text == "_" then do
+      let name := (← origin src).1
+      let some kind := m.carrier? name
+        | throw (p.error "RESULT: 传播需要 std.core.option 或 std.core.result")
+      let family := {p with text := name}
+      let keep := {p with text := if kind == .optional then "Some" else "Ok"}
+      let stop := {p with text := if kind == .optional then "None" else "Err"}
+      let custom := pat.target.text == "#exit"
+      let tag := {pat with
+        family := some family, keep, stop, target := if custom then pat.target else stop,
+        nullary := kind == .optional}
+      pure tag
+    else pure pat
+  if pat.target.text == "#exit" then
+    let some d := (← get).enums.find? (·.name.text == src) | throw (p.error "RESULT: 需要枚举")
+    let some (_,a) := d.variants.find? (·.1.text == pat.keep.text)
+      | throw (p.error "RESULT: 缺少成功分支")
+    return (pat,a)
   let .named dst := ret | throw (p.error "RESULT: 所在函数需要返回枚举")
   if let some family := pat.family then
-    if family.text == "Result" && !m.libraries.contains "core.result" then
+    if family.text == "Result" && m.carrier? family.text != some .fallible then
       throw (p.error "RESULT: 需要 std.core.result")
     unless (← origin src).1 == family.text && (← origin dst).1 == family.text do
       throw (p.error s!"RESULT: 输入和返回值都需要 {family.text}")

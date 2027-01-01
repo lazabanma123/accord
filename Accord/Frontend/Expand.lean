@@ -150,7 +150,7 @@ private def checkFields (x : Token) (n : String) : Gen Unit := do
 
 -- 走完 Move 结构已展开的部分。遇到整值存储的 Copy 记录时，
 -- 读写都把余下路径交给 Lower，那里会核对每层记录的字段权限。
-private def locate (env : Env) (x : Token) : Gen (Option (Layout × List String)) := do
+private def locate (env : Env) (x : Token) (replay := false) : Gen (Option (Layout × List String)) := do
   let root :: keys := x.text.splitOn "." | return none
   let some l := lookup env {x with text := root} | return none
   mark l x
@@ -159,7 +159,8 @@ private def locate (env : Env) (x : Token) : Gen (Option (Layout × List String)
   while let k :: ks := rest do
     if let .leaf _ (.named _) := v then break
     let .product n fs := v | throw (x.error "FIELD: 需要结构体，枚举请用 match")
-    checkFields x n
+    -- 重放只沿定义点已检查的路径走，不改变调用者访问其他字段的权限。
+    unless replay do checkFields x n
     let some (_,field) := fs.find? (·.1 == k) | throw (x.error s!"FIELD: 未知字段 {k}")
     v := field
     rest := ks
@@ -536,7 +537,7 @@ private def borrowPlace (m : Module) (env : Env) (x : Token) (ty : Ty)
   let src ← argumentName op e
   let alias := fun (dst : Token) (a : Ty) (home : Token) =>
     emit (.bind dst (some a) (.call op #[.var home]))
-  let some (value,rest) ← locate env src | do
+  let some (value,rest) ← locate env src op.replaysPath | do
     emit (.bind x (some ty) (.call op #[e]))
     return (x.text,none) :: env
   unless rest.isEmpty do
@@ -560,7 +561,7 @@ private def borrowPlace (m : Module) (env : Env) (x : Token) (ty : Ty)
 private def indexed (m : Module) (env : Env) (site : Token) (src : Expr) :
     Gen (Expr × Option (String × Token)) := do
   let path ← argumentName site src
-  let some (v,rest) ← locate env path | return (src,none)
+  let some (v,rest) ← locate env path site.replaysPath | return (src,none)
   match v with
   | .leaf k _ =>
     if rest.isEmpty then return (.var k,none)

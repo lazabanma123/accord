@@ -140,6 +140,21 @@ impl HashMap(K, V) {
         None
     }
 
+    // 探测只用 key，借用来源始终是 map。桶和键列留在模块内部。
+    pub fn lookup = (map: ref HashMap(K, V), key: ref K) -> Option(ref V)
+        restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
+        let probe = hashmap_probe(map, key);
+        if probe.found { return vec.at(map.values, probe.row - 1); }
+        None
+    }
+
+    pub fn get_mut = (map: mut HashMap(K, V), key: ref K) -> Option(mut V)
+        restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) {
+        let probe = hashmap_probe(map, key);
+        if probe.found { return vec.at_mut(map.values, probe.row - 1); }
+        None
+    }
+
     pub fn remove = (map: mut HashMap(K, V), key: K) -> Option(V)
         restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
         let probe = hashmap_probe(map, key);

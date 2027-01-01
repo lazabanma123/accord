@@ -1,6 +1,7 @@
 import Accord.Interpreter
 import Accord.Api
 import Accord.Backend.C11
+import Accord.Backend.C11Export
 import Accord.Optimization.C11Snapshot
 import Accord.Optimization.C11CheckedAdd
 import Accord.Optimization.C11SignedDiv
@@ -3094,7 +3095,9 @@ private def output := "import std.lang.reflect; import std.core.result;
     let r: Result(i32, i32) = Ok(42);
     match fwd(r) { Ok(x) => { return x; } Err(e) => { return e; } }
   }"
-#guard (runSource output (limits := {expansions := 2})).toOption.map (·.value) == some 42
+-- 一次声明生成、一次 try! 包装、一次 or_else! 展开，共用同一份预算。
+#guard (runSource output (limits := {expansions := 3})).toOption.map (·.value) == some 42
+#guard Staging.denied output "LIMIT" {expansions := 2}
 #guard Staging.denied output "LIMIT" {expansions := 1}
 #guard rejects (output.replace "r.try!()" "generate!(fwd)") "REFLECT"
 -- 后缀宏也不能绕过单声明边界。
@@ -3949,5 +3952,131 @@ private def beforeEdit (code : String) := nested.replace "let n = row.try_push" 
   fn main = () -> i32 { 0 }" "LOAN_MOVE"
 
 end LexicalLoans
+
+namespace LoanResults
+
+-- 选择同一宿主的不同字段。调用方不能靠“这次选了别处”继续访问宿主。
+private def choose := "struct Pair { a: i32, b: i32 }
+  impl Copy for Pair {}
+  fn choose = (p: mut Pair, left: Bool) -> mut i32 {
+    if left { return p.a; }
+    return p.b;
+  } " ++ mainFn "let p = Pair(40,0); { let x: mut i32 = choose(p,false); x = 2; } p.a + p.b"
+#guard result choose == some 42
+#guard result (choose.replace "choose(p,false)" "choose(p,true)") == some 2
+#guard rejects (choose.replace "x = 2;" "x = p.a;") "LOAN_BUSY"
+#guard rejects (choose.replace "x: mut" "x: ref") "PROJECTION_MODE"
+#guard rejects (choose.replace "x: mut i32" "x") "PROJECTION_ESCAPE"
+#guard rejects (choose.replace "x: mut i32" "x: mut Bool") "TYPE"
+
+private def first (body : String) :=
+  "fn first = (a: ref i32, b: ref i32) -> ref i32 { " ++ body ++ " } " ++
+  mainFn "let n = 42; let k = 0; let x: ref i32 = first(n,k); k = 1; x"
+#guard result (first "let y: ref i32 = a; y") == some 42
+#guard rejects (first "if false { return b; } a") "PROJECTION_SOURCE"
+#guard rejects (first "let c = a; c") "PROJECTION_SOURCE"
+#guard rejects (first "{ let a = 41; return a; }") "PROJECTION_SOURCE"
+#guard rejects (first "let c: ref i32 = b; c") "PROJECTION_SOURCE"
+#guard rejects (first "first(a,b)") "PROJECTION_CYCLE"
+#guard result ("fn cell = cell: ref i32 -> ref i32 { cell } " ++
+  mainFn "let n = 42; let t: ref i32 = cell(n); t") == some 42
+#guard rejects ("fn f = x: ref i32 -> ref i32 { g(x); x }
+  fn g = x: ref i32 -> ref i32 { x } " ++ mainFn "0") "PROJECTION_ESCAPE"
+#guard result ("fn identity = T: Type -> a: ref T -> ref T { a } " ++
+  mainFn "let n = 42; let t: ref i32 = identity(i32, n); t") == some 42
+#guard rejects ("fn id = x: ref i32 -> ref i32 { x }
+  fn call = (f: (i32 -> i32), n: i32) -> i32 { f(n) } " ++
+  mainFn "let n = 42; call(id, n)") "PROJECTION_ESCAPE"
+#guard rejects ((first "a").replace "first(n,k)" "first(41,k)") "PROJECTION_SOURCE"
+#guard rejects ((first "a").replace "k = 1;" "n = 1;") "LOAN_READONLY"
+#guard rejects ((first "a").replace "let x: ref i32" "let x: mut i32") "PROJECTION_MODE"
+
+private def optional := "import std.core.option;
+  fn fetch = (p: mut i32, ok: Bool) -> Option(mut i32) {
+    if ok { return Some(p); }
+    None
+  }
+  fn forward = p: mut i32 -> Option(mut i32) { fetch(p,true) }
+  fn read = p: mut i32 -> Option(i32) {
+    let item: mut i32 = forward(p).try!();
+    item = item + 1;
+    Some(item)
+  } " ++ mainFn "let v = 41; let n = read(v).or_else!({ return -1; }); n"
+#guard result optional == some 42
+#guard result (optional.replace "fetch(p,true)" "fetch(p,false)") == some (-1)
+#guard result (optional.replace ".try!()" ".or_else!()") == some 42
+#guard result (optional.replace "item: mut i32" "item") == some 42
+#guard rejects (optional.replace "return -1;" "v = 5;") "失败分支必须"
+#guard rejects (optional.replace "item = item + 1;" "let z = fn () -> i32 { item };") "CAPTURE_REF"
+#guard rejects ((optional.replace "item: mut i32" "item").replace "item = item + 1;"
+  "let z = fn () -> i32 { item };") "CAPTURE_REF"
+#guard rejects (optional.replace "forward(p).try!()" "forward(p)") "PROJECTION"
+#guard rejects (optional.replace "import std.core.option;" "enum Option(T) { Some(T), None }") "RESULT"
+#guard rejects ("enum Option(T) { Some(T), None }
+  fn fake = x: ref i32 -> Option(ref i32) { Some(x) } " ++ mainFn "0") "PROJECTION"
+#guard rejects ("enum Result(T,E) { Ok(T), Err(E) }
+  fn fake = x: mut i32 -> Result(mut i32,i32) { Ok(x) } " ++ mainFn "0") "PROJECTION"
+#guard rejects (optional.replace "Option(mut i32)" "Option(Option(mut i32))") "PARAM"
+#guard rejects (optional.replace "Some(p)" "Some(42)") "PROJECTION_SOURCE"
+#guard rejects (optional.replace "p: mut i32" "p: ref i32") "PROJECTION_SOURCE"
+
+-- 闭包环境不计入显式参数，也不构成可返回的宿主。
+private def closed := "struct Pair { a:i32,b:i32 } " ++
+  mainFn "let b = true; let select = fn p: mut Pair -> mut i32 {
+    if b { return p.a; } return p.b;
+  }; let v = Pair(40,0); { let x: mut i32 = select(v); x = x + 2; } v.a"
+#guard result closed == some 42
+#guard result (mainFn "let v = 42;
+  let n: ref i32 = (fn a: ref i32 -> ref i32 { if v == 0 { return a; } a })(v); n") == some 42
+#guard rejects (mainFn "let b = 42; let f = fn a: ref i32 -> ref i32 { b };
+  let n = 1; let t: ref i32 = f(n); t") "PROJECTION_SOURCE"
+#guard rejects (mainFn "let f = fn a: ref i32 -> ref i32 { a };
+  let n = 1; let val = f(n); val") "PROJECTION_ESCAPE"
+
+-- 权限不是 Ty。普通结构、箭头、嵌套泛型和错误载荷均不接受这种类型参数。
+#guard rejects ("struct Bad(T) { x: Option(ref T) } " ++ mainFn "0") "PARAM"
+#guard rejects ("struct Bad { x: Vec(mut i32) } " ++ mainFn "0") "PARAM"
+#guard rejects ("fn bad = x: ref i32 -> Result(ref i32, ref i32) { Ok(x) } " ++ mainFn "0") "PARAM"
+#guard rejects ("fn bad = x: ref i32 -> Result(i32, ref i32) { Err(x) } " ++ mainFn "0") "PARAM"
+#guard rejects ("fn bad = f: (i32 -> ref i32) -> i32 { 1 } " ++ mainFn "0") "PARAM"
+#guard rejects ("fn bad = a: ref i32 -> mut i32 { a } " ++ mainFn "0") "PROJECTION_SOURCE"
+#guard rejects ("fn bad = a: mut i32 -> ref i32 { a } " ++ mainFn "0") "PROJECTION_SOURCE"
+#guard rejects ("import std.core.result;
+  fn read = a: ref i32 -> Result(ref i32, Bool) { Ok(a) }
+  fn f = a: ref i32 -> Result(ref i32, i32) { read(a) } " ++ mainFn "0") "TYPE"
+#guard rejects ("import std.collections.vec;
+  fn take = xs: ref Vec(Owned(i32)) -> Option(Owned(i32)) {
+    let x = xs.at(0).try!(); Some(x)
+  } " ++ mainFn "0") "LOAN_READONLY"
+#guard result ("import std.core.option;
+  fn outer = x: ref Option(i32) -> Option(ref Option(i32)) { Some(x) } " ++
+  mainFn "let n: Option(i32) = Some(42); let v: ref Option(i32) = outer(n) else { return -1; };
+    match v { Some(x) => { return x; } None => { return -2; } }") == some 42
+
+private def branches := include_str "fixtures/loan-branches.ac"
+private def table := include_str "fixtures/loan-hashmap.ac"
+#guard result (include_str "fixtures/loan-index.ac") == some 42
+#guard result branches == some 42
+#guard result table == some 42
+#guard rejects (table.replace "key = 2;" "let n = map.len();") "LOAN_BUSY"
+#guard rejects (table.replace "key = 2;"
+  "let z: mut i32 = map.get_mut(1) else { return -6; };") "LOAN_BUSY"
+#guard rejects ((table.replace "fn main"
+  "fn count = m: ref HashMap(i32,i32) -> usize { m.len() } fn main").replace
+  "key = 2;" "let size = count(map);") "LOAN_BUSY"
+#guard rejects (table.replace "key = 2;" "let z = map.get_mut(0);") "PROJECTION_ESCAPE"
+#guard rejects (table.replace "return z;" "return map.len;") "HASHMAP_PRIVATE"
+#guard rejects (branches.replace "b = b + 1;" "let n = p.data.len();") "LOAN_BUSY"
+#guard rejects (branches.replace "cell: mut i32" "cell: ref i32") "PROJECTION_MODE"
+
+private def contract := "import std.core.option;
+  pub fn select = n: ref i32 -> Option(ref i32) { Some(n) }"
+#guard (Api.snapshot contract).toOption.any fun snap =>
+  snap.exports.any fun e => e.name == "select" && e.result == "Option(ref i32)" &&
+    e.sources == ["success borrows parameter #1"]
+#guard (C11Export.emit contract true).toOption.isNone
+#guard (C11Export.emit contract false).toOption.isNone
+
+end LoanResults
 
 end Accord.Tests

@@ -390,6 +390,12 @@ private def payloadType (m : Module) (ty : Ty) (tag : Token) : Gen Ty := do
     | .applied n args => pure (n,args)
     | _ => return .unit
   let some d := m.enums.find? (·.name.text == name) | return .unit
+  let tag := if tag.text == "_" then
+      match m.carrier? name with
+      | some .optional => {tag with text := "Some"}
+      | some .fallible => {tag with text := "Ok"}
+      | _ => tag
+    else tag
   let some (_,payload) := d.variants.find? (·.1.matchesVariant tag) | return .unit
   resolve m ((d.parameters.map Token.text).zip args) tag payload
 

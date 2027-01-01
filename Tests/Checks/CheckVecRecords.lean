@@ -1,15 +1,19 @@
 import Accord.Interpreter
 import Accord.Backend.Native
+import Accord.Source
 
 /-! 同一个已检查程序在解释器和 C11 中运行，包含扩容、封箱和替换的失败路径。 -/
 open Accord
 
-private def compare (tool : Native.Toolchain) (src : String)
+private def compare (tool : Native.Toolchain) (src : SourceText)
     (cases : List (Option Nat × Int × Nat)) : IO Unit := do
   let p ← IO.ofExcept (checkProgram src)
   let code ← IO.ofExcept p.emitC
   let start := "static inline ac_cell *ac_try_cell(void) {"
-  unless (code.splitOn start).length == 2 do throw (IO.userError "无法定位唯一的资源预留入口")
+  if cases.all (fun (limit,_,n) => limit.isNone && n == 0) then
+    if code.contains start then throw (IO.userError "内联借用不应生成资源预留入口")
+  else
+    unless (code.splitOn start).length == 2 do throw (IO.userError "无法定位唯一的资源预留入口")
   for (limit,expected,n) in cases do
     let out ← IO.ofExcept (p.run true 1000000 limit)
     let created := (out.events.filter fun e => e.startsWith "C " && e != "C heap").size
@@ -136,5 +140,63 @@ fn main = () -> i32 { let v = Vec.try_new(Wrapped, 1); 0 }" "RELEASE"
   compare tool (← IO.FS.readFile "Tests/fixtures/loan-control.ac") [(none,42,7)]
   compare tool (← IO.FS.readFile "Tests/fixtures/loan-variant.ac") [(some 4,42,4)]
   compare tool borrowedRow [(some 1,42,1)]
-  compare tool (← IO.FS.readFile "Tests/fixtures/loan-matrix.ac") [(some 16,42,16), (some 15,-999,15)]
+  let matrix ← IO.FS.readFile "Tests/fixtures/loan-matrix.ac"
+  compare tool matrix [(some 16,42,16), (some 15,-999,15)]
   IO.println "Vec records OK: 23 interpreter/C11 comparisons and 6 rejections"
+  -- 同一组读写经单源出口重建。选择器必须复用原槽位，不能抬高配额或重复计算下标。
+  let project := fun (s : String) => s
+    |>.replace "rows[0]" "rows.at(0)" |>.replace "rows[1]" "rows.at(1)"
+    |>.replace "values[0]" "values.at(0)" |>.replace "row[0]" "row.at(0)"
+    |>.replace "left[1]" "left.at(1)" |>.replace "rows[tick(i)]" "rows.at(tick(i))"
+    |>.replace "mut Vec(i32) = rows.at(" "mut Vec(i32) = rows.at_mut("
+    |>.replace "mut i32 = row.at(" "mut i32 = row.at_mut("
+  let projected := project nested
+  let control := project (← IO.FS.readFile "Tests/fixtures/loan-control.ac")
+  unless projected.contains ".at_mut(" && control.contains ".at(tick(i))" &&
+      !projected.contains "[" && !control.contains "[" do
+    throw (IO.userError "测试未将所有词法下标替换为投影调用")
+  compare tool projected [(some 6,42,6), (some 5,22,5)]
+  compare tool control [(some 6,42,7)]
+  let cells := matrix.replace "rows[i]" "rows.at(i)" |>.replace "row[j]" "row.at(j)"
+    |>.replace "mut Vec(Owned(i32)) = rows.at(" "mut Vec(Owned(i32)) = rows.at_mut("
+    |>.replace "mut Owned(i32) = row.at(" "mut Owned(i32) = row.at_mut("
+  unless cells.contains "row.at_mut(j)" && !cells.contains "[" do
+    throw (IO.userError "矩阵测试未使用投影")
+  compare tool cells [(some 16,42,16), (some 15,-999,15)]
+  -- 将两层借用合并到一次投影。矩阵初值按行递增，下标颠倒会在首轮就读错。
+  let [_,init] := matrix.splitOn "fn create =" | throw (IO.userError "矩阵初始化入口失配")
+  let joined := "import std.collections.vec;
+fn lookup = (rows: ref Vec(Vec(Owned(i32))), i: usize, j: usize) -> Option(ref Owned(i32)) {
+    let row: ref Vec(Owned(i32)) = rows.at(i).try!();
+    row.at(j)
+}
+fn edit = (rows: mut Vec(Vec(Owned(i32))), i: usize, j: usize) -> Option(mut Owned(i32)) {
+    let row: mut Vec(Owned(i32)) = rows.at_mut(i).try!();
+    row.at_mut(j)
+}
+fn read_cell = (rows: ref Vec(Vec(Owned(i32))), i: usize, j: usize) -> i32 {
+    let cell: ref Owned(i32) = lookup(rows, i, j) else { return -101; };
+    cell.read()
+}
+fn create =" ++ (init.replace "let row: mut Vec(Owned(i32)) = rows[i] else { return Ok(-1); };" ""
+    |>.replace "row[j]" "edit(rows, i, j)")
+  unless joined.contains " = edit(rows, i, j)" && !joined.contains "[" do
+    throw (IO.userError "双下标测试未调用投影")
+  compare tool joined [(some 16,42,16), (some 15,-999,15)]
+  compare tool (← IO.FS.readFile "Tests/fixtures/loan-hashmap.ac") [(some 3,42,3)]
+  compare tool (← IO.FS.readFile "Tests/fixtures/loan-branches.ac") [(some 1,42,1)]
+  compare tool (← IO.FS.readFile "Tests/fixtures/loan-index.ac") [(none,42,0)]
+  let ownedError ← IO.FS.readFile "Tests/fixtures/loan-error.ac"
+  compare tool ownedError [(some 2,42,2)]
+  compare tool (ownedError.replace "at_mut(3)" "at_mut(0)") [(some 1,7,1)]
+  let root : System.FilePath := "Tests/fixtures/loan-result"
+  let table ← SourceText.load (root / "main.ac") (some root)
+  compare tool table [(some 3,42,3), (some 2,-3,2), (some 1,-3,1), (some 0,-1,0)]
+  -- 调用方既不能访问已借出对象的私有字段，也不能通过再写一个投影扩大权限。
+  let access := fun change => table.body.replace "return item + code;" (change ++ " return item + code;")
+  for body in [access "let hidden = table.rows.len();", access "let hidden: ref Buffer = saved.buffer;",
+      table.body ++ "\nfn peek = t: ref Slots(Vec(i32)) -> ref usize { t.rows.len }",
+      access "let hidden: ref usize = exact(saved.len);" ++ "\nfn exact = n: ref usize -> ref usize { n }"] do
+    let .error msg := checkProgram {table with body} | throw (IO.userError "借用不应公开私有字段")
+    unless msg.contains "PRIVATE" do throw (IO.userError msg)
+  IO.println "Projected loans OK: 16 interpreter/C11 comparisons and 4 private field rejections"

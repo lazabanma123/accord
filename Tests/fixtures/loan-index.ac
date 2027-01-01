@@ -1,0 +1,32 @@
+import std.core.option;
+
+struct Counters { data: Array(i32, 2), version: i32 }
+impl Copy for Counters {}
+
+// 调用者只应改到选择时的下标。失败也要写回已经推进的游标。
+fn advance = (s: mut Counters, cursor: mut usize) -> Option(mut i32) {
+    let i = cursor;
+    cursor = cursor + 1;
+    let value: mut i32 = s.data[i] else { return None; };
+    i = 1;
+    Some(value)
+}
+
+fn main = () -> i32 {
+    let s = Counters(array_repeat(2, 3), 4);
+    let cursor: usize = 0;
+    {
+        let a: mut i32 = advance(s, cursor) else { return -1; };
+        if cursor != 1 { return -2; }
+        a = 35;
+    }
+    if array_get(s.data, 0) != 35 { return -3; }
+    cursor = 2;
+    match advance(s, cursor) {
+        Some(_) => { return -4; }
+        None => {
+            if cursor != 3 { return -5; }
+            return array_get(s.data, 0) + array_get(s.data, 1) + s.version;
+        }
+    }
+}

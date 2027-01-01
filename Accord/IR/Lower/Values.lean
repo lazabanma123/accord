@@ -218,14 +218,16 @@ def lowerBind (fs : Module) (c : Context) (t : Token) (ann : Option Ty) (expr : 
       return (out,ops,none)
     if let some mode := k.loan? then
       let some ty := ann | throw (t.error "LOAN: 借用需要显式类型")
+      -- 仅编译器产生的字段路径使用定义点已核对的权限，其他操作仍属调用者。
+      let fieldScope := if k.replaysPath then {fs with privateFields := []} else fs
       match args with
       | #[.var src] => return (← bindLoan c t ty mode src,[],none)
       | #[.field root key] =>
-        let (out,ops) ← borrowField fs c t root key mode (some ty)
+        let (out,ops) ← borrowField fieldScope c t root key mode (some ty)
         return (out,ops,none)
       | #[.field root key,.var i] =>
         let temp := {t with text := s!"#arrayField{c.nextId}"}
-        let (ctx,pre) ← borrowField fs c temp root key mode none
+        let (ctx,pre) ← borrowField fieldScope c temp root key mode none
         let (out,ops) ← bindIndex fs ctx t ty mode temp i none
         return (out,pre ++ ops,none)
       | #[.var src,.var i] =>

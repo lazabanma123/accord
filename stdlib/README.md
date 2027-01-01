@@ -6,6 +6,8 @@
 
 要读写向量中的 Move 元素，用[词法借用](../docs/language/README.md#词法借用)。例如 `let row: ref Vec(i32) = rows[i] else { return -1; };`。改成 `mut` 可以在块内修改这一行，退出时自动归还。需要一个独立的 Copy 值时仍用 `rows.get(i)`。
 
+也可以调用 `rows.at(i)` 借读、`rows.at_mut(i)` 修改。两者都用标准库 `Option` 报告越界。自定义容器可以沿用这套[单源借用出口](../docs/language/README.md#单源借用出口)，例如[私有槽表](../Tests/fixtures/loan-result/slots.ac)。
+
 ## 基础与平台
 
 | 目录 | 导入名 | 用途 |
@@ -53,5 +55,5 @@ rc = { path = "../accord-boost/rc" }
 ## 从导入名找到实现
 
 - [StdSources.lean](../Accord/Frontend/StdSources.lean) 登记普通库、契约模板和生成器。[Stdlib.lean](../Accord/Frontend/Stdlib.lean) 连接平台声明。`std.platform.io` 带入 `std.platform.process`，`std.platform.dir` 还需要内部的 [dir_host.ac](platform/dir_host.ac)。
-- [prelude.ac](core/prelude.ac) 由解析器预载。[propagation.ac](core/propagation.ac) 提供预置 `try!` 模板，这两份内部源码都不单独导入。`std.lang.reflect` 的生成器在 [reflect.ac](lang/reflect.ac)，[reflect_types.ac](lang/reflect_types.ac) 和 [declarations.ac](lang/declarations.ac) 为生成器提供内部声明。
+- [prelude.ac](core/prelude.ac) 由解析器预载。[propagation.ac](core/propagation.ac) 提供预置 `or_else!` 和 `try!` 模板，这两份内部源码都不单独导入。`std.lang.reflect` 的生成器在 [reflect.ac](lang/reflect.ac)，[reflect_types.ac](lang/reflect_types.ac) 和 [declarations.ac](lang/declarations.ac) 为生成器提供内部声明。
 - 契约模板和声明生成器使用文件头的 `import`，例如 `import std.lang.contract;`。普通模块还可以用 `let v = import!(std.collections.vec);` 绑定名字。

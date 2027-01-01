@@ -36,11 +36,14 @@ fn main = () -> i32 {
 | `hashmap.capacity(m)`、`set.capacity(s)` | 无需扩容时能容纳的键总数。 |
 | `hashmap.try_insert(m, key, value)` | 新增返回 `Ok(true)`。已有等价键时保留原键，覆写值并返回 `Ok(false)`。 |
 | `hashmap.get(m, key)`、`hashmap.remove(m, key)` | 返回 `Option(V)`。前者只读，后者移除并返回旧值。 |
+| `m.lookup(key)`、`m.get_mut(key)` | 通过 `Option(ref V)` 借读或 `Option(mut V)` 独占值。未命中时返回 `None`。 |
 | `set.try_insert(s, key)` | 新增返回 `Ok(true)`，重复返回 `Ok(false)`。 |
 | `set.contains(s, key)`、`set.remove(s, key)` | 分别报告是否存在、是否移除了该键，均返回 `Bool`。 |
 | `hashmap.try_reserve(m, n)`、`set.try_reserve(s, n)` | 容量至少增至 n，返回实际容量 `Ok(capacity)`。已足够时保持原容量。 |
 
 满表插入新键时容量翻倍。扩容会临时同时保有新旧两张表，迁移和插入成功后才替换旧表。请求的容量无法按元素布局表示时返回 `Err(InvalidLayout)`，分配失败或翻倍溢出时返回 `Err(OutOfMemory)`。扩容返回 `Err` 时原表保留原内容与容量。删除后桶可复用，已删除的键值字节可能留在缓冲区内，直到复用或释放。
+
+[单源借用](README.md#单源借用出口)从第一个参数 `m` 借出，查找用的 `key` 在调用结束后可以继续修改。命中的 `mut` 分支中只能通过借出的名字修改值。未命中时可以直接插入同一张表，见[可运行示例](../../Tests/fixtures/loan-hashmap.ac)。这两种访问方式沿用现有键和值的类型限制。
 
 ## 成本与限制
 

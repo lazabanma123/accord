@@ -218,6 +218,8 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
           let _ ← lowerBlock fs result probe t body frames
           continue
         let b ← lowerBlock fs result c t body frames
+        if t.text == "#exit" && b.falls then
+          throw (t.error "RESULT: 失败分支必须 return、break 或 continue")
         warnings := warnings ++ b.warnings
         c := {c with state := b.exitState, nextId := b.nextId, numbers := b.numbers}
         falls := b.falls

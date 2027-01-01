@@ -94,6 +94,17 @@ impl Vec(T) {
         vec.try_replace(v, index, value)
     }
 
+    // 成功时只借用当前槽位，失败时调用方可以立即使用向量。两者都不复制元素。
+    pub fn at = (v: ref Vec(T), index: usize) -> Option(ref T) {
+        let item: ref T = v[index] else { return None; };
+        Some(item)
+    }
+
+    pub fn at_mut = (v: mut Vec(T), index: usize) -> Option(mut T) {
+        let item: mut T = v[index] else { return None; };
+        Some(item)
+    }
+
     pub fn get = (v: ref Vec(T), index: usize) -> Option(T) restrict!(Copy, T) {
         if index >= v.len { return None; }
         let item: T = v.buffer.get(T, index);

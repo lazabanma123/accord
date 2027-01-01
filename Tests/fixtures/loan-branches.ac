@@ -1,0 +1,26 @@
+import std.collections.vec;
+
+struct Pair { n: i32, data: Vec(i32) }
+
+// 两个成功出口共用宿主，第一条路径不带下标，第二条路径带一个动态下标。
+fn choose = (p: mut Pair, select_n: Bool) -> Option(mut i32) {
+    if select_n { return Some(p.n); }
+    let cell: mut i32 = p.data.at_mut(0).try!();
+    Some(cell)
+}
+
+fn main = () -> i32 {
+    let v = Vec.try_new(i32, 1).or_else!({ return -1; });
+    let n = v.try_push(20).or_else!({ return -2; });
+    let p = Pair(19, v);
+    {
+        let a: mut i32 = choose(p, true) else { return 0; };
+        a = a + 2;
+    }
+    {
+        let b: mut i32 = choose(p, false) else { return 1; };
+        b = b + 1;
+    }
+    let v2: ref i32 = p.data.at(0) else { return -3; };
+    return p.n + v2;
+}

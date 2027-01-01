@@ -1,0 +1,20 @@
+import std.collections.hashmap;
+fn main = () -> i32 {
+    let map = HashMap.try_new(i32, i32, 4).or_else!({ return -1; });
+    let key = 4;
+    // 找不到时没有借用，失败臂可以原地插入同一张表。
+    match map.get_mut(key) {
+        Some(v) => { return -2; }
+        None => { let ok = map.try_insert(key, 40).or_else!({ return -3; }); }
+    }
+    match map.get_mut(key) {
+        Some(v) => {
+            // 查询键已经归还。借用仍然只锚定在 map 上。
+            key = 2;
+            v = v + key;
+        }
+        None => { return -4; }
+    }
+    let z: ref i32 = map.lookup(4).or_else!({ return -5; });
+    return z;
+}

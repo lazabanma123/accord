@@ -1,9 +1,18 @@
-// 只在当前作用域继续使用成功载荷。失败时把原错误交给调用者。
-fn try = value: Expr -> Expr {
+// 两个位置由输入的标准枚举确定。成功留在当前词法块，失败执行调用方的退出语句。
+fn or_else = (value: Expr, failure: Stmt) -> Expr {
     quote {
         match #value {
-            Result.Ok(item) => item,
-            Result.Err(error) => { return Result.Err(error); }
+            _(item) => item,
+            _ => #failure
         }
     }
+}
+
+// return _ 只在这种匹配中表示原样返回失败变体，不复制错误载荷。
+fn or_else = value: Expr -> Expr {
+    quote { or_else!(#value, return _;) }
+}
+
+fn try = value: Expr -> Expr {
+    quote { or_else!(#value, return _;) }
 }

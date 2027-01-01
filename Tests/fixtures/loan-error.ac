@@ -1,0 +1,23 @@
+import std.collections.vec;
+
+fn project = rows: mut Vec(i32) -> Result(mut i32, Owned(i32)) {
+    let n: mut i32 = rows.at_mut(3) else {
+        let err = heap.new(42);
+        return Err(err);
+    };
+    return Ok(n);
+}
+
+fn work = rows: mut Vec(i32) -> Result(i32, Owned(i32)) {
+    let n: mut i32 = project(rows).try!();
+    Ok(n)
+}
+
+fn main = () -> i32 {
+    let v = Vec.try_new(i32, 1).or_else!({ return -1; });
+    let n = v.try_push(7).or_else!({ return -2; });
+    match work(v) {
+        Err(e) => { return e.read(); }
+        Ok(value) => { return value; }
+    }
+}

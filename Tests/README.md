@@ -21,6 +21,8 @@ lake exe accord --check examples/invalid/moved.ac
 | --- | --- |
 | 局部借用与宿主冲突 | `lake exe accord examples/lexical-loans.ac` 返回 42，`lake exe accord --heap-limit 5 examples/lexical-loans.ac` 返回 22。`lake exe accord --check examples/invalid/loan-busy.ac` 应拒绝仍被独占的宿主，报告 `LOAN_BUSY` |
 | 下标、越界、退栈与资源计数 | `lake env lean --run Tests/Checks/CheckVecRecords.lean` 比对解释器与 Clang，覆盖[嵌套循环](fixtures/loan-control.ac)、[可空载荷](fixtures/loan-variant.ac)、分配失败与提前归还。`lake env lean --run Tests/Checks/CheckLowerCache.lean` 核对换下标和换字段列的区别 |
+| 单源借用、嵌套容器和封装 | `lake env lean --run Tests/Checks/CheckVecRecords.lean` 在解释器和 Clang 中复核[双层下标](fixtures/loan-matrix.ac)、[游标改变后保留下标](fixtures/loan-index.ac)、[不同出口](fixtures/loan-branches.ac)、[错误所有权](fixtures/loan-error.ac)、[哈希表](fixtures/loan-hashmap.ac)与[跨模块槽表](fixtures/loan-result/main.ac)。`CheckLowerCache.lean` 还验证换字段后调用者失效。 |
+| 模块间转交与失败传播 | `lake exe accord --source-root Tests/fixtures/loan-result Tests/fixtures/loan-result/main.ac` 返回 42，加 `--native` 结果相同。解释执行时加 `--heap-limit 2` 返回 −3。 |
 | 跨函数借读和嵌套独占 | `lake exe accord --heap-limit 16 Tests/fixtures/loan-matrix.ac` 用 16 个槽完成 135 次更新，返回 42。改成 15 时最后一次封箱失败，返回 −999。`CheckVecRecords` 另核对两条路径上的释放数 |
 | L2 六种反射视图、局部别名、嵌套遮蔽、预算及 L1 擦除 | `lake env lean --run Tests/Checks/CheckViewLoops.lean` |
 | 未激活的资源列经 mut 写回 | `lake exe accord --heap-limit 1 Tests/fixtures/return-activation.ac` 返回 42。`CheckC11` 对照分配和释放各一次 |

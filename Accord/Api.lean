@@ -117,6 +117,19 @@ def layouts (src : SourceText) (limits : Stage.Limits := {}) : Check String := d
       lines := lines.push (Foreign.layoutText d (← Foreign.layout m d))
   return String.intercalate "\n" lines.toList
 
+-- 对外描述源级借用契约。内部选择列的数量、字段名和分支编号不属于公共 API。
+private def resultText (m : Module) (f : Func) : Check String := do
+  let some loan := f.projection | return toString f.result
+  let s ← LoanPaths.signature m f loan 0
+  let item := (if loan.mode == .readOnly then "ref " else "mut ") ++ toString s.payload
+  match loan.carrier with
+  | .direct => return item
+  | .optional => return s!"Option({item})"
+  | .fallible =>
+    let some (_,a) := s.wrapper.bind fun d => d.variants.find? (·.1.text == s.bad)
+      | throw (f.name.error "API: 借用出口缺少失败类型")
+    return s!"Result({item}, {a})"
+
 def snapshot (src : SourceText) (target : IntTarget := {}) (limits : Stage.Limits := {}) : Check Snapshot := do
   let m ← Stage.prepare src target limits
   let (ps,logic) ← compileWithLogic m false
@@ -172,13 +185,14 @@ def snapshot (src : SourceText) (target : IntTarget := {}) (limits : Stage.Limit
     let c : Contract := {
       name := f.name.text
       groups := groups.toList
-      result := toString f.result
+      result := ← resultText m f
       records := layouts.toList
       capabilities := summary.needs
       trusted := summary.trusted
       contracts := ← summary.trusted.mapM (externalContract m)
       requirements := (f.constraints.map fun (d,x) => d.text ++ " " ++ x.text) ++ logic.api f.name.text
-      sources := (p.loans.map fun (field,src) => match src with
+      sources := (if f.projection.isSome then ["success borrows parameter #1"] else []) ++
+        (p.loans.map fun (field,src) => match src with
         | .localSlot i => s!"result[{field}] depends #{i}"
         | .inherited i => s!"result[{field}] inherits #{i}").mergeSort }
     exports := exports.push c

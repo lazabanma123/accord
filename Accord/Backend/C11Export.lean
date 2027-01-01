@@ -138,6 +138,8 @@ private def generate (m : Module) (ps : Array Procedure) (grants : List String)
   let mut byteOps := []
   for f in entries do
     let n := f.name.text
+    if f.projection.isSome then
+      throw (f.name.error s!"EXPORT: {n} 的词法借用出口不能跨越 C ABI")
     let some i := ps.findIdx? (·.name == n) | throw s!"EXPORT: 找不到过程 {n}"
     let deps := Boundary.summarize ps n m
     let missing := deps.capabilities.filter (!grants.contains ·)

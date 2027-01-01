@@ -4,6 +4,7 @@ import Accord.IR.Allocation
 import Accord.IR.Loans
 import Accord.IR.Logic
 import Accord.Frontend.Parent
+import Accord.Frontend.Projections
 
 /-! 降级入口。展开模块、生成或复用过程，再统一检查分配器依赖、借用、资源投影和逻辑契约。 -/
 namespace Accord
@@ -57,6 +58,7 @@ private def compileCore (fs : Module) (entry : Bool) (cache : Option LowerCache)
   validateRecords fs
   TypedTask.validate fs
   for f in fs.funcs do checkResolved f.name f.signature
+  let fs ← Projections.run fs
   let (fs,parentTickets) ← Parent.run fs
   let (fs,modes) ← Expand.runWithModes fs parentTickets
   let (fs,modes) ← Views.run fs modes

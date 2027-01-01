@@ -1,0 +1,37 @@
+import std.collections.vec;
+import slots;
+
+fn point = (table: mut Slots(Vec(i32)), i: usize) -> Result(mut i32, i32) {
+    let row: mut Vec(i32) = table.find_mut(i, 7) else { return Err(10); };
+    let x: mut i32 = row.at_mut(0).or_else!({ return Err(11); });
+    Ok(x)
+}
+
+fn edit = table: mut Slots(Vec(i32)) -> Result((), i32) {
+    {
+        let x: mut i32 = point(table, 0).try!();
+        x = x + 1;
+    }
+    let missed: mut i32 = point(table, 1).try!();
+    missed = 0;
+    Ok(())
+}
+
+fn main = () -> i32 {
+    let row = Vec.try_new(i32, 1).or_else!({ return -1; });
+    let n = row.try_push(31).or_else!({ return -2; });
+    let table = singleton(row, 7).or_else!({ return -3; });
+    match table.find_mut(0, 6) {
+        Some(_) => { return -4; }
+        None => {
+            match edit(table) {
+                Ok(_) => { return -5; }
+                Err(code) => {
+                    let saved: ref Vec(i32) = table.find(0, 7) else { return -6; };
+                    let item: ref i32 = saved.at(0) else { return -7; };
+                    return item + code;
+                }
+            }
+        }
+    }
+}

@@ -141,6 +141,13 @@ def definitions (m : Module) : Gen Module := do
   let mut fs := #[]
   for f in m.funcs do
     unique (f.params.toList.map Prod.fst)
+    if let some result := f.projection then
+      if f.result == typeTy || f.result == ctorTy || f.result == .named "Module" then
+        throw (f.name.error "PROJECTION: 编译期结果不能成为运行期借用")
+      if result.carrier != .direct then
+        let .applied n _ := f.result | throw (f.name.error "PROJECTION: 需要标准枚举")
+        if m.carrier? n != some result.carrier then
+          throw (f.name.error "PROJECTION: 借用载体需要 std.core.option 或 std.core.result")
     if ["Array","array_len","type_of"].contains f.name.text || (f.result == typeTy && concrete m f.name.text) then
       throw (f.name.error "DUPLICATE: 布局构造器重名")
     if f.result == typeTy then
@@ -177,6 +184,8 @@ def definitions (m : Module) : Gen Module := do
   ofExcept (Interfaces.checkHeads m)
   for imp in m.implementations do
     let vs := Interfaces.variables m imp.receiver
+    for f in imp.methods do
+      if f.projection.isSome then throw (f.name.error "PROJECTION: 普通接口方法不能改为借用出口")
     let mut required := []
     for (k,x) in imp.constraints do
       if required.contains (k.text,x.text) then throw (k.error "DUPLICATE: 实现约束重复")

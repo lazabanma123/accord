@@ -67,7 +67,7 @@ partial def ty : Parser Ty := do
     return .arrow (if ps == #[.unit] then [] else ps.toList) r
   let t ← next
   if ["ref","mut"].contains t.text then
-    throw (t.error "PARAM: ref 和 mut 只能修饰形参或局部借用")
+    throw (t.error "PARAM: ref 和 mut 只能修饰形参、局部借用或单源投影的成功出口")
   if t.text == Stdlib.cellName then
     expect "("
     let a ← ty
@@ -191,6 +191,33 @@ private def parameters (n : Token) :
     if groups[0]!.isEmpty then throw (n.error "空参数组只能单独出现")
   return (groups,intents)
 
+-- 在最外层结果或标准载体的第一个参数处识别一次。其余位置继续走普通 ty。
+private def resultType (groups : Array (List (Token × Ty))) (modes : Array (String × Intent)) :
+    Parser (Ty × Option LoanResult) := do
+  let start ← peek
+  let wrapped := ["Option","Result"].contains start.text && (← peek 1).text == "(" &&
+    ["ref","mut"].contains (← peek 2).text
+  if wrapped then
+    let _ ← next
+    expect "("
+  let mode ← intent
+  if mode == .byValue then return (← ty,none)
+  let first := groups.toList.flatten.find? fun (_,a) =>
+    a != .named "Type" && a != .named "Module" && a != .arrow [.named "Type"] (.named "Type")
+  if first.any (fun (x,_) => modes.toList.lookup x.text == some .byValue) then
+    throw (start.error "PARAM: 按值形参不能充当借用出口的宿主")
+  unless first.any (fun (x,_) => modes.toList.lookup x.text == some mode) do
+    throw (start.error "PROJECTION_SOURCE: 投影需要同权限的首个显式运行期形参")
+  let payload ← ty
+  if !wrapped then return (payload,some ⟨mode,.direct⟩)
+  if start.text == "Option" then
+    expect ")"
+    return (.applied start.text [payload],some ⟨mode,.optional⟩)
+  expect ","
+  let err ← ty
+  expect ")"
+  return (.applied start.text [payload,err],some ⟨mode,.fallible⟩)
+
 private def withLocals {α : Type} (extra : List (String × Intent)) (body : Parser α) : Parser α := do
   let saved := (← get).locals
   modify fun s => {s with locals := extra ++ saved}
@@ -240,11 +267,11 @@ mutual
     if ← accept "fn" then
       let n := {t with text := s!"#lambda{hash t.file}_{(← get).pos}"}
       let (groups,intents) ← parameters n
-      let result ← ty
+      let (result,projection) ← resultType groups intents
       let body ← withLocals intents.toList block
       let f : Func := {
         name := n, exported := false, groups := groups.toList,
-        intents := intents.toList, result, body}
+        intents := intents.toList, result, projection, body}
       let (lifted,value) ← ofExcept (liftLambda f (← get).locals)
       modify fun s => {s with lambdas := s.lambdas.push lifted}
       return value
@@ -304,10 +331,10 @@ mutual
     return .var x
 
   -- 这里只接收能在当前作用域继续绑定的两臂 match。外层括号也可能来自 quote。
-  partial def bindingValue : Parser (Expr × Option MatchBinding) := do
+  partial def bindingValue : Parser (Expr × Option MatchBinding × Option (Array Stmt)) := do
     let mut depth := 0
     while (← peek depth).text == "(" do depth := depth + 1
-    if (← peek depth).text != "match" then return (← expr, none)
+    if (← peek depth).text != "match" then return (← expr, none, none)
     for _ in [:depth] do expect "("
     let site ← next
     let rhs ← expr
@@ -336,6 +363,17 @@ mutual
         pure (some x)
       else pure none
     expect "=>"
+    if family.isNone && keep.text == "_" && stop.text == "_" && arg.isNone then
+      let b ← block
+      let _ ← accept ","
+      expect "}"
+      for _ in [:depth] do expect ")"
+      let auto := match b with
+        | #[.ret _ (.var x)] => x.text == "_"
+        | _ => false
+      let target := if auto then stop else {site with text := "#exit"}
+      return (rhs,some {site, family, keep, stop, target, nullary := false},
+        if auto then none else some b)
     expect "{"
     expect "return"
     if let some t := family then
@@ -351,32 +389,34 @@ mutual
     let _ ← accept ","
     expect "}"
     for _ in [:depth] do expect ")"
-    return (rhs, some ⟨site,family,keep,stop,target,arg.isNone⟩)
+    return (rhs, some {site,family,keep,stop,target,nullary := arg.isNone}, none)
 
-  private partial def binding : Parser Stmt := do
+  private partial def binding : Parser (Stmt × Option (Array Stmt)) := do
     let x ← name
     if (← peek).text == "(" then
       let names ← argumentsOf name false
       expect "="
-      return .unpack x names (← name)
+      return (.unpack x names (← name),none)
     let typed ← accept ":"
     let mode ← if typed then intent else pure .byValue
     let ann ← if typed then some <$> ty else pure none
     expect "="
-    if mode != .byValue then
-      let key := {x with text := if mode == .readOnly then "#ref" else "#mut"}
-      let root ← name
-      let place ← path root
-      let src := if root.text == place.text then Expr.var root
-        else Expr.field root {place with text := (place.text.drop (root.text.length+1)).toString}
+    let (rhs,pat,failure) ← bindingValue
+    let loan := if mode == .byValue then none else some (mode.loanOp x)
+    if let some pat := pat then return (.bindMatch {pat with loan} x ann rhs,failure)
+    if ← accept "else" then
+      let k := {x with text := "_"}
+      let pat : MatchBinding := {
+        site := x, family := none, keep := k, stop := k,
+        target := {x with text := "#exit"}, nullary := false, loan}
+      return (.bindMatch pat x ann rhs,some (← block))
+    if let some key := loan then
       if ← accept "[" then
         let index ← expr
         expect "]"
-        return .bind x ann (.call key #[src,index])
-      return .bind x ann (.call key #[src])
-    let (rhs,pat) ← bindingValue
-    if let some pat := pat then return .bindMatch pat x ann rhs
-    return .bind x ann rhs
+        return (.bind x ann (.call key #[rhs,index]),none)
+      return (.bind x ann (.call key #[rhs]),none)
+    return (.bind x ann rhs,none)
 
   -- 名字或字段路径也可能是普通表达式的开始。只有确认写操作才消耗前缀。
   private partial def assignment? (p : Token) : Parser (Option Stmt) := do
@@ -384,7 +424,7 @@ mutual
     let saved ← get
     let x ← path (← name)
     if ← accept "=" then
-      let (rhs,pat) ← bindingValue
+      let (rhs,pat,_) ← bindingValue
       if let some pat := pat then
         throw (pat.site.error "RESULT: 赋值不支持提前返回，请用 mut 参数、let 绑定或显式 match")
       return some (.assign x rhs)
@@ -463,7 +503,9 @@ mutual
     while !(← accept "}") do
       let p ← peek
       if ← accept "let" then
-        let b ← binding
+        let (b,failure) ← binding
+        if let some no := failure then
+          code := code.push (.scope {p with text := "#otherwise"} no)
         if let .bind x ann (.call op args) := b then
           if op.loan?.isSome then
             if let #[src,idx] := args then
@@ -485,7 +527,10 @@ mutual
           | .bind x .. | .bindMatch _ x .. => [x]
           | .unpack _ xs _ => xs.toList
           | _ => []
-        modify fun s => {s with locals := names.map (fun x => (x.text,.byValue)) ++ s.locals}
+        let borrowed := match b with
+          | .bindMatch pat .. => pat.loan.isSome
+          | _ => false
+        modify fun s => {s with locals := names.map (fun x => (x.text,if borrowed then .readOnly else .byValue)) ++ s.locals}
         expect ";"
       else if ← accept "match" then
         code := code.push (← matchStmt p block)
@@ -507,11 +552,13 @@ mutual
         expect ";"
       else
         let explicit ← accept "return"
-        let (e,pat) ← if explicit then do pure (← expr, none) else bindingValue
+        let (e,pat,failure) ← if explicit then do pure (← expr, none, none) else bindingValue
         if explicit then
           code := code.push (.ret p e)
           expect ";"
         else if let some pat := pat then
+          if let some no := failure then
+            code := code.push (.scope {p with text := "#otherwise"} no)
           let tmp := {p with text := s!"#unit{(← get).pos}"}
           code := code.push (.bindMatch pat tmp (some .unit) e)
           expect ";"
@@ -597,13 +644,13 @@ def functionParts (exported : Bool) (library : Option String := none) : Parser F
   let paramsAt := (← get).pos
   let (groups,intents) ← parameters n
   let resultAt := (← get).pos
-  let result ← ty
+  let (result,projection) ← resultType groups intents
   if (← peek).text == "->" then throw ((← peek).error "返回函数类型请加括号")
   let (constraints,clauses,parentSource) ← functionAttachments intents
   let bodyAt := (← get).pos
   let decl : Func := {
     name := n, exported, intents := intents.toList, groups := groups.toList, result, body := ← withLocals intents.toList block,
-    constraints, clauses, total, parentSource }
+    constraints, clauses, total, parentSource, projection }
   return {decl,paramsAt,resultAt,bodyAt}
 
 def func (exported : Bool) (library : Option String := none) : Parser Func := do

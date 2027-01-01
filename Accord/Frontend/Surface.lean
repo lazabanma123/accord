@@ -277,6 +277,8 @@ structure MatchBinding where
   stop : Token
   target : Token
   nullary : Bool
+  -- 仅 let 的局部借用携带 #ref / #mut。普通值传播不改变载荷权限。
+  loan : Option Token := none
   deriving Inhabited, Repr
 
 inductive Stmt where
@@ -361,9 +363,25 @@ inductive Intent where
 -- 仅供 let 展开。词法器不把 # 和源码标识符合成一个名字。
 def Token.loan? (t : Token) : Option Intent :=
   match t.text with
-  | "#ref" => some .readOnly
-  | "#mut" | "#mutBox" => some .writeback
+  | "#ref" | "#pathRef" => some .readOnly
+  | "#mut" | "#mutBox" | "#pathMut" => some .writeback
   | _ => none
+
+-- 仅在投影定义处已逐步核对的路径内使用。不能赋予接收者或用户语句模块权限。
+def Token.replaysPath (t : Token) := t.text == "#pathRef" || t.text == "#pathMut"
+
+-- 借用只修饰函数出口。Ty 仍只描述值的形状，泛型实参与字段没有这种构造。
+inductive LoanCarrier where
+  | direct | optional | fallible
+  deriving Inhabited, Repr, BEq
+
+structure LoanResult where
+  mode : Intent
+  carrier : LoanCarrier
+  deriving Inhabited, Repr, BEq
+
+def Intent.loanOp (mode : Intent) (t : Token) : Token :=
+  {t with text := if mode == .readOnly then "#ref" else "#mut"}
 
 structure Func where
   name : Token
@@ -379,6 +397,7 @@ structure Func where
   captures : Nat := 0
   groups : List (List (Token × Ty))
   result : Ty
+  projection : Option LoanResult := none
   body : Array Stmt
   -- 聚合值展开后，保留清理方法和按形参顺序排列的内部字段名。
   releases : List ReleasePlan := []
@@ -477,6 +496,12 @@ structure Module where
   funcs : Array Func := #[]
   records : Array RecordDef := #[]
   deriving Inhabited
+
+-- 类型特化前后都要检查标准库身份。透明同名枚举与带模块后缀的类型不取得权限。
+def Module.carrier? (m : Module) (family : String) : Option LoanCarrier :=
+  if family == "Option" && m.libraries.contains "core.option" then some .optional
+  else if family == "Result" && m.libraries.contains "core.result" then some .fallible
+  else none
 
 -- 本地模块键带源码标识符不能包含的前缀，避免与同名标准库互相授权。
 def Module.localKey (path : String) := "#" ++ path

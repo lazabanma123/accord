@@ -94,6 +94,14 @@ private def checks (src loans : String) : Check Unit := do
   let shifted := loans.replace "let left: ref Vec(i32) = rows[0]" "let left: ref Vec(i32) = rows[1]"
   discard (run (← Stage.prepare shifted) original 13 1 (-5))
 
+  -- 两次选择的返回布局与选择函数生成的整数相同，调用点重建的路径不同。
+  let a := "struct P { a:i32, b:i32 } fn pick = p: ref P -> ref i32 { p.a }
+    fn main = () -> i32 { let p = P(42,11); let r: ref i32 = pick(p); r }"
+  let initial ← run (← Stage.prepare a) .empty 0 2 42
+  let b := a.replace "{ p.a }" "{ p.b }"
+  let changed ← run (← Stage.prepare b) initial 0 2 11
+  reject (← Stage.prepare (b.replace "{ p.b }" "{ let n = 3; n }")) changed "PROJECTION_SOURCE"
+
 def main : IO Unit := do
   match checks (← IO.FS.readFile "examples/move.ac") (← IO.FS.readFile "examples/lexical-loans.ac") with
   | .ok _ => IO.println "lower cache OK"

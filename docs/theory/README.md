@@ -26,6 +26,8 @@ open SHITalgebra
 
 读取与交接的安全证明接入同一个 `Accord.Run.Safety.runSource_sound`。另有独立的 [`slot_roundtrip`](../../Accord/Proof/SlotPath.lean) 核对数组操作本身。对任意有效下标，先换到末尾再取出，得到的正是原位置的元素。把新元素追加到同一前缀再交换回去，结果等于只改这一格，其他元素和顺序均保持。
 
+[单源借用出口](../language/README.md#单源借用出口)在进入原有词法借用检查之前展开。[路径引理](../../Accord/Proof/LoanPaths.lean)直接使用前端的定义。`accepted` 和 `forward` 证明接受的来源标记与权限、槽数及下标数相符，并约束转交次序。`register_preserves` 保证登记路径时已有编号仍然有效。`columns_roundtrip` 保证补齐分支宽度不改变标签和有效下标列。这些局部性质不包含整个前端重写的语义等价。展开所得程序仍需通过原有 L1 检查。
+
 定理覆盖检查通过的 L1 参考执行，未把源码到 IR 的逐值等价、容器业务逻辑或 C11 生成代码的正确性作为已证结论。[解释器与 Clang 对照](../../Tests/Checks/CheckVecRecords.lean)另行核对退出后的值和清理次数。
 
 ## 按问题查证明

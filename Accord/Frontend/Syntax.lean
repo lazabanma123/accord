@@ -46,7 +46,7 @@ private def declarationKind (s : String) := s == "Decl" || s == "Decls"
 private def Rule.moduleTransform (r : Rule) :=
   r.result == "Decls" && r.params.map Prod.snd == ["Decls"]
 
-private def collect (ts : Tokens) : Except String (Tokens × Array Rule) := do
+private def collect (ts : Tokens) (standard := false) : Except String (Tokens × Array Rule) := do
   let mut rules := #[]
   let mut out := #[]
   let mut i := 0
@@ -69,7 +69,9 @@ private def collect (ts : Tokens) : Except String (Tokens × Array Rule) := do
         let (f,_) ← (func false).run {ts := head}
         if let some source := f.parentSource then
           throw (source.error "PARENT: 语法模板没有运行时父对象")
-        if rules.any (fun (r : Rule) => r.name.text == f.name.text) then
+        if f.projection.isSome then throw (f.name.error "PROJECTION: 语法模板不能借出运行期位置")
+        if rules.any (fun (r : Rule) => r.name.text == f.name.text &&
+            (!standard || r.params.length == f.params.size)) then
           throw (f.name.error "DUPLICATE: 模板重名")
         let result := toString f.result
         let mut ps := []
@@ -108,7 +110,7 @@ def arguments (ts : Tokens) (start stop : Nat) : Array Tokens := Id.run do
 
 -- 标准绑定模板与用户模板走同一套解析、替换和预算。模板本身不导入运行期声明。
 private def prelude : Except String (Array Rule) := do
-  let (_,rules) ← collect (← lex (include_str "../../stdlib/core/propagation.ac"))
+  let (_,rules) ← collect (← lex (include_str "../../stdlib/core/propagation.ac")) true
   return rules
 
 def hasInvocation (ts : Tokens) : Bool := ts.any (·.text == "!")
@@ -298,8 +300,13 @@ private def expandRules (src : Tokens) (limits : Limits) (rules : Array Rule)
     let r ← match rules.find? (·.name.text == t.text) with
       | some r => pure r
       | none => do
-        let some r := standard.find? (·.name.text == t.text)
-          | throw (t.error (if generated then "REFLECT: 生成的声明不能再次请求展开" else "MACRO: 未声明的模板"))
+        let candidates := standard.filter (·.name.text == t.text)
+        if candidates.isEmpty then
+          throw (t.error (if generated then "REFLECT: 生成的声明不能再次请求展开" else "MACRO: 未声明的模板"))
+        let (actual,_) ← invocation src i
+        let arity := actual.size + if i > 0 && word src (i-1) == "." then 1 else 0
+        let some r := candidates.find? (·.params.length == arity)
+          | throw (t.error "MACRO: 参数个数不符")
         pure {r with body := r.body.map fun k => {t with text := k.text}}
     if count ≥ limits.expansions then throw (t.error "LIMIT: L2 语法展开次数超限")
     if r.moduleTransform && depth != 0 then

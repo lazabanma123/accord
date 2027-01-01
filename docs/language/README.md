@@ -419,7 +419,7 @@ fn main = () -> i32 {
 
 ### 直接调用与自动归还
 
-[原位修改](../../examples/bump.ac)使用 `a = bump(a);` 显式接收所有权。[替换与读取](../../examples/resource-calls.ac)使用 `renew(a);` 自动写回，再用 `sum(a, a)` 两次共享读取。调用点只写实参。`ref` 和 `mut` 可以修饰形参和[局部借用](#词法借用)，不能用作结构字段或函数的结果类型。
+[原位修改](../../examples/bump.ac)使用 `a = bump(a);` 显式接收所有权。[替换与读取](../../examples/resource-calls.ac)使用 `renew(a);` 自动写回，再用 `sum(a, a)` 两次共享读取。调用点只写实参。`ref` 和 `mut` 可以修饰形参和[局部借用](#词法借用)，也能声明[单源借用出口](#单源借用出口)。它们不能修饰结构字段。
 
 默认按值传入。可复制的值在函数内修改只影响副本，其余值即使在函数里只读也会移交。需要保留原绑定时，用 `ref` 借读或用 `mut` 独占并写回。后者可以改字段或换成完整的新实例，提前返回和返回 `Err` 也必须归还。
 
@@ -469,9 +469,44 @@ fn first = (rows: ref Vec(Vec(i32)), i: usize) -> i32 {
 | `ref` | 可重复共享同一个宿主，也可把元素传给普通的 `ref` 形参。禁止写入、移交宿主或取得 `mut`。 |
 | `mut` | 只能经借出的名字访问这个位置。按下标独占时整个宿主暂停使用，包括读长度、扩容和另借一个下标。内层向量可以自行扩容。 |
 
-可以从借用中再借。独占再借期间，直接来源也要等内层块结束。[冲突示例](../../examples/invalid/loan-busy.ac)在最后一次使用元素后就给外层扩容，仍会报 `LOAN_BUSY`。借用不能作为引用返回、存入对象、被闭包持有或把原槽的所有者移走。可以返回读取到的普通值，例如上例的 `x`。
+可以从借用中再借。独占再借期间，直接来源也要等内层块结束。[冲突示例](../../examples/invalid/loan-busy.ac)在最后一次使用元素后就给外层扩容，仍会报 `LOAN_BUSY`。普通返回值不能携带借用。不能把借用存入对象、捕获到闭包里或把原槽的所有者移走。可以返回读取到的普通值，例如上例的 `x`。
 
 [嵌套向量示例](../../examples/lexical-loans.ac)先改一格，再给内层行扩容。`.try!()` 提前返回时，之前的修改仍然保留。[循环示例](../../Tests/fixtures/loan-control.ac)展示了跳转的区别。只退出内层循环时外层借用继续有效，跨过借用所在块才归还。
+
+### 单源借用出口
+
+函数可以指出调用者已有对象中的一个位置。从第一个显式运行期形参借出，同一签名的每条成功路径都要满足这个约定。`ref` 只能借出 `ref`，`mut` 只能借出 `mut`。其他形参只在调用期间借入。编译期类型参数和匿名函数捕获的环境不计入第一个形参。
+
+```accord
+import std.collections.vec;
+
+fn cell = (rows: mut Vec(Vec(i32)), i: usize, j: usize) -> Option(mut i32) {
+    let row: mut Vec(i32) = rows.at_mut(i).try!();
+    row.at_mut(j)
+}
+
+fn bump = (rows: mut Vec(Vec(i32)), i: usize, j: usize) -> i32 {
+    {
+        let n: mut i32 = cell(rows, i, j) else { return -1; };
+        n = n + 1;
+    }
+    let row: ref Vec(i32) = rows.at(i) else { return -2; };
+    let saved: ref i32 = row.at(j) else { return -3; };
+    saved
+}
+```
+
+| 声明的出口 | 调用方如何接收 |
+| --- | --- |
+| `ref T`、`mut T` | 显式绑定，例如 `let x: ref T = select(obj);` |
+| `Option(ref T)`、`Option(mut T)` | 立即匹配 `Some(x)` 和 `None`，或在绑定时处理缺失 |
+| `Result(ref T, E)`、`Result(mut T, E)` | 立即匹配 `Ok(x)` 和 `Err(e)`，或在绑定时处理失败。错误载荷是普通值 |
+
+只有标准库的 [Option](../../stdlib/core/option.ac) 和 [Result](../../stdlib/core/result.ac) 支持这些出口。带借用的签名不能用作泛型类型实参、字段、函数指针或嵌套载荷。普通的 `Option(T)` 和 `Result(T, E)` 仍是值。取副本可继续用 `Vec.get`，借读或独占元素用 `Vec.at` 和 `Vec.at_mut`。
+
+宿主实参要用已绑定的名字或可见字段。成功时，`match` 只在成功臂内借用，`let` 借到所在块结束。显式写权限须与签名相同。失败臂可以立即修改宿主，例如[查不到就插入](../../Tests/fixtures/loan-hashmap.ac)。`else` 和 `.or_else!({ return -1; })` 的失败块必须退出，传播给调用者可用 [`.try!()`](#错误传播)。块内退出沿用词法借用的归还顺序。
+
+可以返回首参本身、它的字段、借出的槽位，或通过同源调用继续选择。不能返回其他参数、临时值、捕获变量或局部副本。当前要求有静态可识别的成功路径，拒绝递归投影、未饱和调用和作为普通回调传递。借用出口不能导出为 C ABI。完整跨模块例子见[私有槽表](../../Tests/fixtures/loan-result/slots.ac)和[使用方](../../Tests/fixtures/loan-result/main.ac)。
 
 ## 整数计算
 
@@ -545,6 +580,7 @@ fn main = () -> i32 {
 | `vec.try_push(v, x)` | 成功返回追加后的长度 `Ok(len)`，新元素的下标为 `len - 1`。扩容失败返回 `Err(OutOfMemory)`，原有元素和容量不变。 |
 | `vec.len(v)`、`vec.capacity(v)` | 读取已构造元素数和可容纳的元素数，单位都是元素。 |
 | `vec.get(v, i)` | 返回 `Some(x)` 或 `None`。只支持可复制的元素，下标须小于长度。 |
+| `v.at(i)`、`v.at_mut(i)` | [单源借用出口](#单源借用出口)。`Option(ref T)` 借读，`Option(mut T)` 独占，越界返回 `None`。适用于可复制元素和受支持的 Move 元素。 |
 | `vec.set(v, i, x)` | 只允许覆写 Copy 元素。下标小于长度时写入并返回 `true`，否则返回 `false`，不增加长度。 |
 | `v.update(i, f)` | 要求 `T` 实现 `Copy`。把当前位置的副本传给 `f: (T -> T)` 一次，将返回值写回原位并返回 `true`。越界返回 `false`，跳过回调。 |
 | `let x: ref T = v[i] else { ... };`、`let x: mut T = v[i] else { ... };` | [在当前块内借用](#词法借用)，适用于可复制元素和受支持的 Move 元素。 |
@@ -643,7 +679,7 @@ fn keep = input: Option(i32) -> Option(i32) {
 
 #### 错误传播
 
-`try!(source)` 与 `source.try!()` 使用同一个[标准库模板](../../stdlib/core/propagation.ac)，在绑定位置展开为以下代码。模板预置，`Result` 仍需通过标准库导入。
+`try!(source)` 与 `source.try!()` 使用同一个[预置模板](../../stdlib/core/propagation.ac)，内部调用 `or_else!`。对于标准库 `Result`，其效果等价于下面的绑定。
 
 ```accord
 let x = match source {
@@ -653,6 +689,8 @@ let x = match source {
 ```
 
 [逐项绑定](../../examples/try-bind.ac)写成 `let x = source.try!();` 或 `let x: T = f(arg).try!();`。右侧提供标准库的 `Result(T, E)`，函数须返回 `Result(U, E)`。右侧只求值一次。`Ok` 把载荷绑定到当前作用域，后续语句遵守普通 `let` 的重名和移动规则。`Err` 将错误载荷交给调用者，按提前返回清理局部资源。要转换错误类型或自行恢复时使用 `match`。
+
+标准库 `Option` 也可以用 `.try!()`，缺失时将 `None` 返回给同样返回 `Option` 的函数。无参数的 `.or_else!()` 效果相同。两种简写各展开两次模板。要自定失败行为，可以用 `let x = source.or_else!({ return -1; });` 或 `let x = source else { return -1; };`。失败块不绑定错误载荷，需要读取它时用 `match`。
 
 若成功类型是 `()`，可将带 `.try!()` 的调用单独写成一条语句。例如[格式化](format.md)中的 `display(n, bytes).try!();` 在写入成功后继续执行，失败时返回 `Err(e)`。成功值为整数等其他类型时仍须绑定。传播写在语句末尾，嵌套表达式要先提取为局部绑定。
 
@@ -985,7 +1023,7 @@ lake env lean --run Main.lean --api examples/groups.ac > after.json
 lake env lean --run Main.lean --api-diff before.json after.json
 ```
 
-[比较器](../../Accord/Api.lean)按函数名比较参数组、结果、可见结构和需求集合。删除函数、改变签名或结构、增加能力或泛型要求、扩大借用来源均报 `API_BREAK` 并退出 1。新增函数和缩小需求集合可以通过。私有函数不会单列，但其分配需求会沿函数引用传播，递归环只走一次。函数值引用和间接调用采用保守估计，接收未知回调按可能需要 Alloc 处理。这可能多报。外部声明的能力与隐式清理需求会沿调用关系传播。版本 2 新增 `trusted`（外部符号）和 `contracts`（外部交接、回调、能力与布局约定）。新增信任依赖或更改外部契约文本会触发差异，即使调用者自身签名未变。外部契约按完整条目保守比较，只缩小某个外部符号的能力要求也可能报告变化。版本 1 摘要按两项均为空读取。公开模板按已选中的具体实例导出，`requirements` 记录实例选用的接口和类型。没有实例的公开模板会报 API 错误。`sources` 还导出任务依赖。返回列从 0 编号，形参从 1 编号，均按展开后的布局计算。`depends` 指向借读的形参，`inherits` 表示从移入的任务继承依赖。这份摘要不检查 ABI、实现逻辑或任意谓词蕴含。
+[比较器](../../Accord/Api.lean)按函数名比较参数组、结果、可见结构和需求集合。删除函数、改变签名或结构、增加能力或泛型要求、扩大借用来源均报 `API_BREAK` 并退出 1。新增函数和缩小需求集合可以通过。私有函数不会单列，但其分配需求会沿函数引用传播，递归环只走一次。函数值引用和间接调用采用保守估计，接收未知回调按可能需要 Alloc 处理。这可能多报。外部声明的能力与隐式清理需求会沿调用关系传播。版本 2 新增 `trusted`（外部符号）和 `contracts`（外部交接、回调、能力与布局约定）。新增信任依赖或更改外部契约文本会触发差异，即使调用者自身签名未变。外部契约按完整条目保守比较，只缩小某个外部符号的能力要求也可能报告变化。版本 1 摘要按两项均为空读取。公开模板按已选中的具体实例导出，`requirements` 记录实例选用的接口和类型。没有实例的公开模板会报 API 错误。单源出口的 `result` 保留权限，`sources` 中的 `success borrows parameter #1` 指首个显式运行期形参。`sources` 还导出任务依赖。返回列从 0 编号，形参从 1 编号，均按展开后的布局计算。`depends` 指向借读的形参，`inherits` 表示从移入的任务继承依赖。这份摘要不检查 ABI、实现逻辑或任意谓词蕴含。
 
 逻辑摘要也写入 `requirements`，先展开 total 谓词与契约简写。对 n 个形参，#1 到 #n 表示当前形参，下一位是结果，随后 n 位对应入口快照。新增 requires、删除 ensures 或撤销 total 都会报告差异。只添加保证或移除前提可以通过。比较按规范化后的条目进行，仍可能报告语义等价的改写。
 
