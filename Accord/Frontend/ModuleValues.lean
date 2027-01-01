@@ -454,8 +454,8 @@ private def translate (ctx : Context) (env : Env) (m : Module) : Resolve Module 
   let publicTypes ← m.publicTypes.mapM fun n => do return (← name {text := n, line := 0, col := 0}).text
   let privateFields ← m.privateFields.mapM fun (n,key) => do
     return ((← name {text := n, line := 0, col := 0}).text,key)
-  let layouts ← m.layouts.mapM fun (n,size,align) => do
-    return ((← name {text := n, line := 0, col := 0}).text,size,align)
+  let layouts ← m.layouts.mapM fun d => do
+    return {d with record := (← name d.name).text}
   return {m with funcs,records,enums,interfaces,implementations,publicTypes,privateFields,layouts}
 
 private def finish (p : Part) (ast : Module) : Resolve Part := do

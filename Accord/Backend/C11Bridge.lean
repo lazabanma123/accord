@@ -14,10 +14,10 @@ structure Binding where
 -- C 消费方只需类型和原型。值转换依赖内部 ac_value，留在库实现里。
 def Binding.declarations (b : Binding) := b.types ++ b.helpers ++ [b.prototype]
 
-private def argumentType (t : Ty) (mode : Passing) : Check String := do
+private def argumentType (sig : Signature) (t : Ty) (mode : Passing) : Check String := do
   if t == .ownedI32 then
     return if mode == .shared then "const int32_t *" else "int32_t *"
-  ctype t
+  sig.ctype t
 
 def binding (m : Module) (s : External) : Check Binding := do
   let some f := m.funcs.find? (·.name.text == s.symbol)
@@ -37,9 +37,9 @@ def binding (m : Module) (s : External) : Check Binding := do
   let name := "accord_host_" ++ s.symbol
   let params ← if s.callback then
       pure ["int32_t (*)(void *, int32_t)", "void *", "int32_t"]
-    else (sig.args.zip s.modes).mapM fun (t,k) => argumentType t k
+    else (sig.args.zip s.modes).mapM fun (t,k) => argumentType sig t k
   let args := if params.isEmpty then "void" else String.intercalate ", " params
-  let proto := s!"extern {← ctype sig.result} {name}({args});"
+  let proto := s!"extern {← sig.ctype sig.result} {name}({args});"
   let types := (← typeDecls sig).map Prod.snd
   let helpers := (← writers sig sig.args).map Prod.snd
   return ⟨name,sig,types,proto,helpers⟩
@@ -94,7 +94,7 @@ def callBody (b : Binding) (s : External) (p : Procedure) : Check (List String) 
       after := after.push s!"ac_drop(v{i});"
   let call := b.name ++ "(" ++ String.intercalate ", " args.toList ++ ");"
   if sig.result == .unit then before := before.push call
-  else before := before.push s!"{← ctype sig.result} result = {call}"
+  else before := before.push s!"{← sig.ctype sig.result} result = {call}"
   -- 单入单出的资源移交复用原槽。移出的实际载荷归 C，槽本身仍由生成代码管理。
   let reuse := sig.result.resource && taken.length == 1
   if !reuse then

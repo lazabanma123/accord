@@ -481,6 +481,14 @@ structure Implementation where
   constraints : List (Token × Token) := []
   deriving Inhabited
 
+/-- C 标识符和报错位置取自声明。模块限定只修改 record，保留包内类型身份。 -/
+structure CLayoutDecl where
+  record : String
+  name : Token
+  pack : Nat
+  align : Nat
+  deriving Inhabited, Repr
+
 structure Module where
   publicTypes : List String := []
   libraries : List String := []
@@ -488,7 +496,7 @@ structure Module where
   methodScopes : List (String × List String) := []
   privateFields : List (String × String) := []
   handles : Array Handle := #[]
-  layouts : Array (String × Nat × Nat) := #[]
+  layouts : Array CLayoutDecl := #[]
   interfaces : Array Interface := #[]
   implementations : Array Implementation := #[]
   enums : Array EnumDef := #[]
@@ -496,6 +504,9 @@ structure Module where
   funcs : Array Func := #[]
   records : Array RecordDef := #[]
   deriving Inhabited
+
+def Module.cLayout? (m : Module) (record : String) : Option CLayoutDecl :=
+  m.layouts.find? (·.record == record)
 
 -- 类型特化前后都要检查标准库身份。透明同名枚举与带模块后缀的类型不取得权限。
 def Module.carrier? (m : Module) (family : String) : Option LoanCarrier :=

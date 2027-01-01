@@ -167,6 +167,106 @@ private def boundaries (dir : FilePath) : IO Unit := do
   IO.FS.createDirAll (app / "lib")
   reject file "IMPORT: PACKAGE" "重名"
 
+-- 同一包中的两个宿主函数共用私有结构。由 C 改数组后按值送回，再交给另一个宿主函数。
+private def packet := r#"repr(C) struct Packet { tag: i32, words: Array(i32, 2) }
+impl Copy for Packet {}
+extern "C" fn fill_a: (Packet) -> Packet with Gui;
+extern "C" fn read_a: (Packet) -> i32 with Gui;
+pub fn run_a = () -> i32 {
+    let data: Array(i32, 2) = array_repeat(2, 21);
+    let p = fill_a(Packet(0, data));
+    read_a(p)
+}"#
+
+private def host := r#"
+accord_record_Packet accord_host_fill_a(accord_record_Packet p) {
+    p.tag = p.words[0] + p.words[1];
+    p.words[1] = 7;
+    return p;
+}
+int32_t accord_host_read_a(accord_record_Packet p) {
+    return p.words[0] == 21 && p.words[1] == 7 ? p.tag : -1;
+}
+"#
+
+private def checkHost (file : FilePath) (options : Array String) (code : UInt32)
+    (parts : List String) : IO String := do
+  let out ← cli file options
+  let stream := if code == 0 then out.stdout else out.stderr
+  unless out.exitCode == code && parts.all (stream.contains ·) &&
+      (code == 0 || out.stdout.isEmpty) && !stream.contains "#mod#" do
+    throw (IO.userError s!"{file} {options} 预期 {code} {parts}，实际 {out.exitCode} {stream.take 500}")
+  return stream
+
+private def packageHost (dir : FilePath) : IO Unit := do
+  let deps := "[dependencies]\na = { path = '../first' }\nb = { path = '../second' }"
+  let app ← initPackage (dir / "app") deps
+  let a := (← initPackage (dir / "first")) / "one.ac"
+  let b := (← initPackage (dir / "second")) / "two.ac"
+  let adapter := dir / "host.c"
+  let exe := app / "main.ac"
+  let lib := app / "lib.ac"
+  let snapshot := dir / "api.json"
+  let native := #["--allow","Gui","--host",adapter.toString]
+  let exportHost := #["--allow","Gui","--export-host"]
+  IO.FS.writeFile a packet
+  IO.FS.writeFile adapter host
+  IO.FS.writeFile exe "import a.one; fn main = () -> i32 { run_a() }"
+  discard <| checkHost exe #["--check"] 1 ["CAPABILITY","Gui"]
+  discard <| checkHost exe #["--allow","Gui","--emit-c"] 1 ["--host"]
+  expect exe (native.push "--native")
+  IO.FS.writeFile exe "let m = import!(a.one); fn main = () -> i32 { m.run_a() }"
+  expect exe (native.push "--native")
+  IO.FS.writeFile exe "let m = import!(a.one); fn main = () -> i32 { m.read_a() }"
+  discard <| checkHost exe #["--allow","Gui","--check"] 1 ["PRIVATE","read_a"]
+  IO.FS.writeFile exe "let m = import!(a.one); fn main = () -> i32 {
+    let words: Array(i32, 2) = array_repeat(2, 0); let p = m.Packet(0, words); 0 }"
+  discard <| checkHost exe #["--allow","Gui","--check"] 1 ["PRIVATE","Packet"]
+  let entry := "import a.one; pub fn answer = () -> i32 { run_a() }"
+  let layout := "repr(C) Packet size=12 align=4 tag@0 words@4"
+  IO.FS.writeFile lib entry
+  discard <| checkHost lib #["--layout"] 0 [layout]
+  IO.FS.writeFile snapshot (← checkHost lib #["--api"] 0 [layout,"fill_a(Packet) -> Packet with Gui"])
+  let header ← checkHost lib (exportHost.push "--emit-header") 0
+    ["accord_record_Packet accord_host_fill_a","accord_host_read_a","int32_t words[2]"]
+  unless (header.splitOn "typedef struct accord_record_Packet ").length == 2 do
+    throw (IO.userError "同一私有结构应只声明一次")
+  discard <| checkHost lib (exportHost.push "--emit-lib") 0 ["ac_to_Packet","offsetof(accord_record_Packet, words)"]
+  -- 仅修改依赖别名，ABI 和契约不变。修改字段符号或能力则必须提示。
+  IO.FS.writeFile (dir / "app" / "accord.toml") (deps.replace "a =" "renamed =")
+  IO.FS.writeFile lib (entry.replace "a.one" "renamed.one")
+  unless (← checkHost lib (exportHost.push "--emit-header") 0 []) == header do
+    throw (IO.userError "依赖别名改变了 C 头文件")
+  let renamed := dir / "renamed.json"
+  IO.FS.writeFile renamed (← checkHost lib #["--api"] 0 [layout])
+  expect renamed #["--api-diff",snapshot.toString] "OK"
+  for (change,why) in [(packet.replace "tag: i32" "tag: u32","tag=u32"),
+                       (packet.replace "with Gui" "with IO","capabilities +IO")] do
+    IO.FS.writeFile a change
+    discard <| checkHost lib #["--check-api",snapshot.toString] 1 ["API_BREAK",why]
+  IO.FS.writeFile a packet
+  IO.FS.writeFile (dir / "app" / "accord.toml") deps
+  -- 另一个包声明同名结构，即使字段完全相同也不能合并。只导入而不可达时不冲突。
+  let imports := "import a.one; import b.two; "
+  let both := "() -> i32 { run_a() + run_b() }"
+  let clash := ["C 类型名 accord_record_Packet 重复","one.ac:1:16","two.ac:1:16"]
+  let second := packet.replace "_a" "_b"
+  for other in [second,second.replace "tag: i32" "tag: i64"] do
+    IO.FS.writeFile b other
+    IO.FS.writeFile exe (imports ++ "fn main = () -> i32 { run_a() }")
+    expect exe (native.push "--native")
+    IO.FS.writeFile exe (imports ++ "fn main = " ++ both)
+    expect exe #["--allow","Gui","--check"] "OK"
+    discard <| checkHost exe (native.push "--emit-c") 1 clash
+    IO.FS.writeFile lib (imports ++ "pub fn answer = " ++ both)
+    for mode in ["--emit-header","--emit-lib"] do
+      discard <| checkHost lib (exportHost.push mode) 1 clash
+  IO.FS.writeFile lib (entry ++ "\nrepr(C) struct Packet { x: i32 }
+    impl Copy for Packet {} pub fn echo = p: Packet -> Packet { p }")
+  for mode in ["--emit-header","--emit-lib"] do
+    discard <| checkHost lib (exportHost.push mode) 1
+      ["C 类型名 accord_record_Packet 重复","one.ac:1:16","lib.ac:2:16"]
+
 def main : IO Unit := do
   let entry := FilePath.mk "examples/packages/editor/src/main.ac"
   expect entry #["--check"] "OK"
@@ -176,4 +276,5 @@ def main : IO Unit := do
     diamond (dir / "workspace")
     boundaries (dir / "boundaries")
     declarations (dir / "declarations")
-  IO.println "Local packages OK: aliases, diamond, roots, visibility, public declarations, resource checks, interpreter and C11"
+    packageHost (dir / "host")
+  IO.println "Local packages OK: aliases, diamond, roots, visibility, public declarations, resource checks, interpreter, C11 and host ABI"

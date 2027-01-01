@@ -37,7 +37,7 @@ private def lowerClause (fs : Module) (modes : Modes) (f : Func) (cl : Clause)
 
 -- 保留每个 Token 的文件、行列，避免把原位置的诊断和运行时检查带到新源码中。
 deriving instance BEq for WordSize, IntTarget, Token, Expr, MatchBinding, Stmt, Handle, External, Clause,
-  ReleasePlan, Func, RecordDef, EnumDef, Interface, Implementation, Module
+  ReleasePlan, Func, RecordDef, EnumDef, Interface, Implementation, CLayoutDecl, Module
 
 /-- 只保存上一轮展开后的函数体和未经分配、借用处理的过程。 -/
 structure LowerCache where

@@ -131,7 +131,7 @@ private structure State where
   byteOps : List (String × ByteView.Action) := []
   usedProcess : Bool := false
   usedHost : Bool := false
-  prototypes : List String := []
+  bindings : List C11Host.Binding := []
   thunks : List String := []
   stack : List Item := []
   refs : Array (Nat × Access) := #[]
@@ -187,7 +187,7 @@ private def bindHost (s : External) : Emit C11Host.Binding := do
   let b ← checked (C11Host.binding m s)
   modify fun st => {st with
     usedProcess := st.usedProcess || builtin, usedHost := st.usedHost || !builtin
-    prototypes := st.prototypes ++ b.declarations}
+    bindings := b :: st.bindings}
   return b
 
 private def valueType (general : Bool) := if general then "ac_value" else "int64_t"
@@ -1115,6 +1115,7 @@ private def generate (ps : Array Procedure) (roots : Array Nat) (general : Bool)
   let mut signatures := #[]
   let mut definitions := #[]
   let mut prototypes := byteDecls.toArray
+  let mut layouts := []
   let mut thunks := #[]
   let mut i := 0
   while i < queue.size do
@@ -1131,8 +1132,10 @@ private def generate (ps : Array Procedure) (roots : Array Nat) (general : Bool)
     externalHost := externalHost || state.usedHost
     let declaration := signature p idx general variant
     let sig := (if exports.isSome then "static " else "") ++ declaration
-    for proto in state.prototypes do
-      unless prototypes.contains proto do prototypes := prototypes.push proto
+    for binding in state.bindings.reverse do
+      layouts := binding.sig.layouts ++ layouts
+      for proto in binding.declarations do
+        unless prototypes.contains proto do prototypes := prototypes.push proto
     thunks := thunks ++ state.thunks.toArray
     -- 内部过程只在本翻译单元可见。定义继承前置声明的链接属性，
     -- 保留可执行程序的定义行，供已有的任务审计探针定位。
@@ -1145,6 +1148,7 @@ private def generate (ps : Array Procedure) (roots : Array Nat) (general : Bool)
     for j in state.adapters do
       unless adapters.contains j do adapters := adapters.push j
     i := i+1
+  if let .error msg := C11Host.checkRecordNames layouts then throw (.invalid msg)
   let wrappers ← adapters.mapM fun j => adapter j ps[j]!
   if host.isSome && !externalHost then throw (.invalid "没有可达的外部调用，请移除 --host")
   -- 只在实际生成了 ProcessChunk 的声明时接入按值的批量写入口。

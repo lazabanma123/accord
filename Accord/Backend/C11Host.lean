@@ -7,7 +7,7 @@ structure Signature where
   args : List Ty
   result : Ty
   records : List RecordDef
-  layouts : List (String × Nat × Nat)
+  layouts : List CLayoutDecl
   target : IntTarget
   deriving Inhabited
 
@@ -20,7 +20,7 @@ def signature (m : Module) (f : Func) : Signature :=
   let args := f.params.toList.map Prod.snd
   let used := fun (n : String) => (f.result :: args).contains (.named n)
   ⟨args, f.result, m.records.toList.filter (used ·.name.text),
-    m.layouts.toList.filter (used ·.1), m.target⟩
+    m.layouts.toList.filter (used ·.record), m.target⟩
 
 private def intType : IntKind → String
   | .i8 => "int8_t" | .i16 => "int16_t" | .i32 => "int32_t" | .i64 => "int64_t"
@@ -30,13 +30,31 @@ private def intType : IntKind → String
 private def identifier (n : String) : Bool :=
   !n.isEmpty && Parse.first n.front && n.toList.all Parse.ident
 
-def ctype : Ty → Except String String
+private def layoutFor (s : Signature) (n : String) : Except String CLayoutDecl := do
+  let some decl := s.layouts.find? (·.record == n) | throw s!"缺少 C 布局 {n}"
+  unless identifier decl.name.text do
+    throw (decl.name.error s!"外部结构名不能用于 C 标识符 {decl.name.text}")
+  return decl
+
+private def recordType (decl : CLayoutDecl) := "accord_record_" ++ decl.name.text
+private def writerName (decl : CLayoutDecl) := "ac_to_" ++ decl.name.text
+
+-- 只检查本次输出用到的声明。同一声明可供多个签名复用，不能按 C 文本合并不同类型。
+def checkRecordNames (decls : List CLayoutDecl) : Except String Unit := do
+  let mut seen : Std.HashMap String CLayoutDecl := {}
+  for decl in decls do
+    let key := recordType decl
+    if let some prev := seen[key]? then
+      if prev.record != decl.record then
+        throw (decl.name.error s!"C 类型名 {key} 重复，另一声明在 {prev.name.location}")
+    else
+      seen := seen.insert key decl
+
+def Signature.ctype (s : Signature) : Ty → Except String String
   | .integer k => pure (intType k)
   | .unit => pure "void"
   | .handle .. => pure "void *"
-  | .named n => do
-    unless identifier n do throw s!"外部结构名不能用于 C 标识符 {n}"
-    return "accord_record_" ++ n
+  | .named n => recordType <$> layoutFor s n
   | t => throw s!"不支持的 C 类型 {t}"
 
 private def lookup (s : Signature) (n : String) : Except String RecordDef := do
@@ -59,8 +77,9 @@ private def recordDecl (s : Signature) (n : String) : Except String String := do
   let d ← lookup s n
   let m : Module := {layouts := s.layouts.toArray, target := s.target}
   let layout ← Foreign.layout m d
-  let some (_,pack,align) := s.layouts.find? (·.1 == n) | throw s!"缺少 C 布局 {n}"
-  let ty ← ctype (.named n)
+  let decl ← layoutFor s n
+  let (pack,align) := (decl.pack,decl.align)
+  let ty := recordType decl
   let mut code := ""
   if pack != 0 then code := s!"#pragma pack(push, {pack})\n"
   code := code ++ "typedef struct "
@@ -72,7 +91,7 @@ private def recordDecl (s : Signature) (n : String) : Except String String := do
     if let some (k,len) := t.fixedArray? then
       code := code ++ s!"    {intType k} {← fieldName field}[{len}];\n"
     else
-      code := code ++ s!"    {← ctype t} {← fieldName field};\n"
+      code := code ++ s!"    {← s.ctype t} {← fieldName field};\n"
   code := code ++ "} " ++ ty ++ ";\n"
   if pack != 0 then code := code ++ "#pragma pack(pop)\n"
   code := code ++ s!"_Static_assert(sizeof({ty}) == {layout.size}, \"{ty} size\");\n" ++
@@ -111,8 +130,9 @@ def writers (s : Signature) (types : List Ty) : Except String (List (String × S
     let .named n := ty | continue
     let d ← lookup s n
     unless d.fields.any (·.2.fixedArray?.isSome) do continue
-    let t ← ctype ty
-    let mut body := "#include <string.h>\nstatic " ++ t ++ s!" ac_to_{n}(ac_value v)" ++ " {\n" ++
+    let decl ← layoutFor s n
+    let t := recordType decl
+    let mut body := "#include <string.h>\nstatic " ++ t ++ s!" {writerName decl}(ac_value v)" ++ " {\n" ++
       "    " ++ t ++ " out = {0};\n"
     for (field,ft) in d.fields, i in [:d.fields.size] do
       let name ← fieldName field
@@ -133,12 +153,13 @@ def toC (s : Signature) (ty : Ty) (expr : String) : Except String String := do
   | .integer k => return writeInt s k expr
   | .named n =>
     let d ← lookup s n
-    if d.fields.any (·.2.fixedArray?.isSome) then return s!"ac_to_{n}({expr})"
+    if d.fields.any (·.2.fixedArray?.isSome) then
+      return s!"{writerName (← layoutFor s n)}({expr})"
     let mut fields := #[]
     for (_,t) in d.fields, i in [:d.fields.size] do
       let .integer k := t | throw s!"{n} 的 C 字段必须是整数"
       fields := fields.push (writeInt s k s!"ac_peek({expr}, {i})")
-    return "(" ++ (← ctype ty) ++ "){" ++ String.intercalate ", " fields.toList ++ "}"
+    return "(" ++ (← s.ctype ty) ++ "){" ++ String.intercalate ", " fields.toList ++ "}"
   | _ => throw s!"不支持按值传入 C 的类型 {ty}"
 
 def fromC (s : Signature) (ty : Ty) (expr : String) : Except String String := do
@@ -150,7 +171,7 @@ def fromC (s : Signature) (ty : Ty) (expr : String) : Except String String := do
     for (field,t) in d.fields do
       let name ← fieldName field
       if let some (k,len) := t.fixedArray? then
-        let ptr := s!"(const unsigned char *)&({expr}) + offsetof({← ctype ty}, {name})"
+        let ptr := s!"(const unsigned char *)&({expr}) + offsetof({← s.ctype ty}, {name})"
         fields := fields.push s!"ac_array_from({ptr}, {len}, sizeof({intType k}))"
       else
         let .integer k := t | throw s!"不支持的 C 字段 {n}.{name}"

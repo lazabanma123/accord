@@ -16,8 +16,9 @@ private def roundUp (x a : Nat) := (x + a - 1) / a * a
 private def measure (m : Module) (d : RecordDef) (remaining : Nat) :
     StateT (Std.HashMap String Layout) (Except String) Layout := do
   if let some l := (← get)[d.name.text]? then return l
-  let reprC := m.layouts.find? (·.1 == d.name.text)
-  let (_,pack,align) := reprC.getD ("",0,0)
+  let reprC := m.cLayout? d.name.text
+  let pack := (reprC.map CLayoutDecl.pack).getD 0
+  let align := (reprC.map CLayoutDecl.align).getD 0
   if d.fields.isEmpty then throw (d.name.error "LAYOUT: 空结构体需要明确的存储表示")
   let mut size := 0
   let mut alignment := max 1 align
@@ -52,17 +53,17 @@ def valueLayout (m : Module) (d : RecordDef) : Except String Layout :=
   (measure m d m.records.size).run' {}
 
 def layout (m : Module) (d : RecordDef) : Except String Layout := do
-  unless m.layouts.any (·.1 == d.name.text) do
+  unless (m.cLayout? d.name.text).isSome do
     throw (d.name.error "LAYOUT: 缺少 C 布局声明")
   valueLayout m d
 
-def layoutText (d : RecordDef) (l : Layout) :=
+def layoutText (decl : CLayoutDecl) (l : Layout) :=
   let fields := l.offsets.map fun (k,n) => s!"{k}@{n}"
-  s!"repr(C) {d.name.text} size={l.size} align={l.alignment} " ++ String.intercalate " " fields
+  s!"repr(C) {decl.name.text} size={l.size} align={l.alignment} " ++ String.intercalate " " fields
 
 private def allowed (m : Module) (t : Ty) : Bool :=
   match t with
-  | .named n => m.layouts.any (·.1 == n) && m.records.any (fun d => d.name.text == n && d.copyable)
+  | .named n => (m.cLayout? n).isSome && m.records.any (fun d => d.name.text == n && d.copyable)
   | .integer .. | .handle .. => true
   | _ => false
 
@@ -142,8 +143,8 @@ def prepare (m : Module) : Except String Module := do
       for (k,t) in d.variants do
         if ByteView.contains t then throw (k.error "BYTE_VIEW: 不能保存临时借用载荷")
     for f in m.funcs do ByteView.validate f
-  for (name,_,_) in m.layouts do
-    let some d := m.records.find? (·.name.text == name) | throw "LAYOUT: 未声明的类型"
+  for decl in m.layouts do
+    let some d := m.records.find? (·.name.text == decl.record) | throw (decl.name.error "LAYOUT: 未声明的类型")
     discard (layout m d)
   let mut seen := []
   for h in m.handles do

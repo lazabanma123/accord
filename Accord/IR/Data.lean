@@ -89,7 +89,7 @@ private def validate (m : Module) : Except String Unit := do
   for (n,ps,fields) in records ++ enums do
     if names.contains n.text then throw (n.error "DUPLICATE: 类型或函数重名")
     names := n.text :: names
-    if !ps.isEmpty && m.layouts.any (·.1 == n.text) then
+    if !ps.isEmpty && (m.cLayout? n.text).isSome then
       throw (n.error "LAYOUT: 外部结构需要具体类型")
     let mut keys := []
     for (k,a) in fields do

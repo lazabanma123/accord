@@ -766,7 +766,8 @@ private def externalDecl (m : Module) : Parser Module := do
     return {m with handles := m.handles.push ⟨t,release,cap⟩}
   if cap then throw ((← peek).error "FFI: capability 句柄需要 release")
   let r ← recordDef
-  return {m with records := m.records.push r, layouts := m.layouts.push (r.name.text,pack,align)}
+  let layout : CLayoutDecl := ⟨r.name.text, r.name, pack, align⟩
+  return {m with records := m.records.push r, layouts := m.layouts.push layout}
 
 -- 固有方法只能落在本文件声明的类型上。内部名字和关联函数分开，
 -- 因而同一类型的 T.new(...) 和 t.new(...) 可以同时存在。

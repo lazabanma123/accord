@@ -212,6 +212,22 @@ private def packages (root : FilePath) : IO Unit := do
     unless changed.code != next.code do throw (IO.userError "包内源文件修改未生效")
     IO.FS.writeFile config ""
     s.reject "IMPORT: MISSING"
+  -- 入口和清单不动。传递依赖只改私有 C 结构的声明，热构建也必须更新头文件。
+  IO.FS.writeFile config (manifest "other")
+  IO.FS.writeFile file "import rope.text; pub fn answer = () -> i32 { count() }"
+  let source := "repr(C) struct Frame { word: i32 } impl Copy for Frame {}
+    extern \"C\" fn send_frame: (Frame) -> i32 with Gui;
+    pub fn n = () -> i32 { send_frame(Frame(42)) }"
+  IO.FS.writeFile other source
+  withSession #["--allow","Gui","--export-host","--emit-header",file.toString] fun s => do
+    let old ← s.build "包内私有 C 结构"
+    discard (s.build "复用 C 结构" true)
+    IO.FS.writeFile other (source.replace "Frame" "Block")
+    let next ← s.build "仅重命名内部结构"
+    unless old.code.contains "accord_record_Frame" && next.code.contains "accord_record_Block" &&
+        !next.code.contains "accord_record_Frame" do
+      throw (IO.userError "头文件使用了旧的结构名")
+    discard (s.build "复用新结构" true)
 
 private def permissions (file : FilePath) : IO Unit := do
   let tasks := "import std.concurrency.task; fn inc = n: i32 -> i32 { add(n, 1) }

@@ -879,7 +879,9 @@ extern "C" fn set_level: (writeback Device, i32) -> () with Audio mock write;
 - `extern "C" fn` 显式声明符号、参数组和结果。`with Audio, IO` 列出需要的外部能力，`--allow` 可重复，放在运行模式之前。默认堆可用，外部声明显式要求的 `Alloc` 仍须授权。`--trust`、`--api` 和 `--layout` 可以在没有授权时查看。
 - `extern "C" struct Device { release close_device; }` 声明不透明的唯一所有者。可加 `capability` 要求所有提及该句柄的外部签名显式列出能力。句柄不允许 Copy、clone 或直接访问载荷。退出作用域、替换旧值和丢弃结果时，解释器为实际拥有的句柄调用清理。清理符号不能在源码中直接调用。
 - `shared` 只读，`writeback` 独占操作后归还，`move` 转出。后两种禁止与同一调用中其他实参共享该资源。传出所有权后，Accord 不再负责原绑定的清理。[注册示例](../../examples/ffi-register.ac)在成功时把缓冲区交给注册句柄，失败分支在移交前归还缓冲区。
-- [布局示例](../../examples/ffi-layout.ac)用 `repr(C)` 或 `extern "C"` 声明按值结构，跨边界须实现 `Copy`。只支持整数字段，按字节宽度自然对齐。`packed` 默认按 1 字节打包，`packed(n)` 限制字段对齐，`align(n)` 提升整体对齐。n 可取 1、2、4、8、16。`--layout` 给出模型的大小、对齐和偏移。原生布局仍须与目标 C 工具链核对。
+- [布局示例](../../examples/ffi-layout.ac)用 `repr(C)` 或 `extern "C"` 声明按值结构，跨边界须实现 `Copy`。字段限整数和定长整数数组，按元素宽度自然对齐。`packed` 默认按 1 字节打包，`packed(n)` 限制字段对齐，`align(n)` 提升整体对齐。n 可取 1、2、4、8、16。`--layout` 给出模型的大小、对齐和偏移。原生布局仍须与目标 C 工具链核对。
+- 包可以把 `repr(C) struct Packet` 和 `extern "C" fn` 留在模块内部，只公开调用它们的普通函数。适配器使用 `accord_record_Packet`。改动依赖别名不改变该类型的 C 名、`--layout` 输出或 `--api` 中的外部契约。调用方仍须显式授权所需能力。
+- 同一份 C 输出可以多次使用同一声明。若两个不同的可达记录都生成 `accord_record_Packet`，即使字段相同，生成器也会报告两处声明位置。请修改其中一个结构的声明名。只导入而未用于该输出的记录不参与冲突检查。
 
 `mock` 指定[外部调用的模拟行为](../../Accord/Frontend/Foreign.lean)。省略它时普通外部声明可检查，运行到未绑定符号时报 `UNBOUND_FFI`。解释器不装载外部库。支持的模拟行为如下。
 

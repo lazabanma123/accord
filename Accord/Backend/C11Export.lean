@@ -18,10 +18,11 @@ private def checkValue (sig : Signature) (ty : Ty) : Check Unit := do
   | .integer .. => pure ()
   | .named n =>
     unless sig.records.any (fun d => d.name.text == n && d.copyable) &&
-        sig.layouts.any (·.1 == n) do throw s!"{n} 需要 repr(C) 和 Copy"
+        sig.layouts.any (·.record == n) do throw s!"{n} 需要 repr(C) 和 Copy"
   | _ => throw s!"不能导出类型 {ty}，目前只支持整数和 repr(C) Copy 结构体"
 
 private structure Wrapper where
+  layouts : List CLayoutDecl
   declarations : List String
   helpers : List String
   prototype : String
@@ -86,7 +87,7 @@ private def wrap (m : Module) (f : Func) (p : Procedure) (idx : Nat) (track free
       before := before.push s!"ac_cell *{localName} = &cell{i};"
       args := args.push (if write then "&" ++ localName else localName)
       continue
-    let t ← ctype ty
+    let t ← sig.ctype ty
     let c := if write then s!"{t} *" else if ptr then s!"const {t} *" else t ++ " "
     params := params.push (c ++ name)
     if ptr then
@@ -104,7 +105,7 @@ private def wrap (m : Module) (f : Func) (p : Procedure) (idx : Nat) (track free
       writes := ty :: writes
       after := after.push s!"*{name} = {← toC sig ty localName};"
       if !freestanding then after := after.push s!"ac_drop({localName});"
-  let result ← ctype sig.result
+  let result ← sig.ctype sig.result
   let fields := if params.isEmpty then "void" else String.intercalate ", " params.toList
   let proto := s!"{result} {n}({fields})"
   let call := s!"ac_value answer = ac_fn{idx}({String.intercalate ", " args.toList});"
@@ -124,7 +125,7 @@ private def wrap (m : Module) (f : Func) (p : Procedure) (idx : Nat) (track free
     defn := defn ++ "#ifdef ACCORD_AUDIT\n    if (ac_allocations - a != ac_releases - r || ac_records != v) ac_fail(\"LEAK\");\n#endif\n"
   if sig.result != .unit then defn := defn ++ "    return output;\n"
   let helpers := (← writers sig writes).map Prod.snd
-  return ⟨declarations,helpers,proto ++ ";",defn ++ "}",disjoint⟩
+  return ⟨sig.layouts,declarations,helpers,proto ++ ";",defn ++ "}",disjoint⟩
 
 -- 头文件与实现使用同一条检查路径，拒绝无法实际生成的声明。
 private def generate (m : Module) (ps : Array Procedure) (grants : List String)
@@ -178,6 +179,7 @@ private def generate (m : Module) (ps : Array Procedure) (grants : List String)
     | .error e => throw (f.name.error s!"EXPORT: {f.name.text} {e}")
     | .ok w => wrappers := wrappers.push w
   let ws := wrappers.toList
+  checkRecordNames (ws.flatMap Wrapper.layouts ++ hosts.toList.flatMap (·.sig.layouts))
   byteOps := byteOps.reverse.eraseDups
   let callbacks := byteOps.filterMap fun (name,op) => ByteView.prototype? name op
   let slices := if views then ByteView.types :: callbacks else []

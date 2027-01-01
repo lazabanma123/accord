@@ -43,6 +43,8 @@
 
 依赖包沿用[模块绑定](../../Accord/Frontend/ModuleValues.lean)的声明改名和可见性检查。清单不授予运行权限。增量请求先重新选择依赖，再用源码、前缀、文件路径和包作用域比较快照。见[三包示例](../language/README.md#本地包依赖)。
 
+`repr(C)` 结构同时有包内身份和对外名称。[布局声明](../../Accord/Frontend/Surface.lean)保留源码里的名字与位置，模块解析只限定内部类型名。类型检查和布局查询使用内部身份。生成 C 时，[宿主绑定](../../Accord/Backend/C11Host.lean)和[库导出](../../Accord/Backend/C11Export.lean)按原名构造类型与转换函数。它们在输出前比较各可达声明的身份，避免把不同包中恰好相同的 C 文本合并。
+
 ### 类型从哪里确定
 
 [Ty.builtin?](../../Accord/Frontend/Surface.lean) 识别仅凭名字即可确定的类型。解析器、类型函数和别名处理共用这张表。带参数的 `Owned(T)` 和带长度的数组仍有自己的构造规则。

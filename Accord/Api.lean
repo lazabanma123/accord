@@ -84,14 +84,20 @@ private def passingLabel : Passing → String
   | .owned => "writeback "
   | .taken => "move "
 
+-- 依赖别名只参与 Accord 名字解析，外部签名和布局使用同一份 C 声明。
+private def externalType (m : Module) (ty : Ty) : String :=
+  match ty with
+  | .named n => ((m.cLayout? n).map (·.name.text)).getD n
+  | _ => toString ty
+
 -- 模拟返回值不属于契约。保留跨边界的类型、交接、回调与布局约定。
 private def externalContract (m : Module) (symbol : String) : Check String := do
   let some f := m.funcs.find? (·.name.text == symbol) | throw "API: 外部符号未声明"
   let some s := f.ffi | throw "API: 缺少外部契约"
   let mut fields := #[]
   for (_,a) in f.params, mode in s.modes do
-    fields := fields.push (passingLabel mode ++ toString a)
-  let mut text := s!"{symbol}({String.intercalate ", " fields.toList}) -> {f.result}"
+    fields := fields.push (passingLabel mode ++ externalType m a)
+  let mut text := s!"{symbol}({String.intercalate ", " fields.toList}) -> {externalType m f.result}"
   if let some i := s.depends then text := text ++ s!" depends #{i}"
   if s.sync then text := text ++ " sync"
   if s.callback then text := text ++ " " ++ s.model
@@ -99,7 +105,8 @@ private def externalContract (m : Module) (symbol : String) : Check String := do
   for n in (recordsOf m f.signature []).mergeSort do
     if m.handles.any (·.name.text == n) then continue
     let some d := m.record? n | throw "API: 外部布局缺失"
-    text := text ++ " " ++ Foreign.layoutText d (← Foreign.layout m d)
+    let some decl := m.cLayout? n | throw (d.name.error "API: 外部布局缺失")
+    text := text ++ " " ++ Foreign.layoutText decl (← Foreign.layout m d)
     for (k,t) in d.fields do text := text ++ s!" {k.text}={t}"
   return text
 
@@ -113,8 +120,8 @@ def layouts (src : SourceText) (limits : Stage.Limits := {}) : Check String := d
   discard (compile m false)
   let mut lines := #[]
   for d in m.records do
-    if m.layouts.any (·.1 == d.name.text) then
-      lines := lines.push (Foreign.layoutText d (← Foreign.layout m d))
+    if let some decl := m.cLayout? d.name.text then
+      lines := lines.push (Foreign.layoutText decl (← Foreign.layout m d))
   return String.intercalate "\n" lines.toList
 
 -- 对外描述源级借用契约。内部选择列的数量、字段名和分支编号不属于公共 API。
@@ -152,8 +159,8 @@ def snapshot (src : SourceText) (target : IntTarget := {}) (limits : Stage.Limit
         layouts := layouts.push ("enum " ++ name ++ " { " ++ String.intercalate ", " vs ++ " }")
         continue
       let some d := m.record? name | throw "API: 未知类型"
-      if m.layouts.any (·.1 == name) then
-        layouts := layouts.push (Foreign.layoutText d (← Foreign.layout m d))
+      if let some decl := m.cLayout? name then
+        layouts := layouts.push (Foreign.layoutText decl (← Foreign.layout m d))
       let fields := d.fields.toList.map fun (k,t) => s!"{k.text}: {t}"
       layouts := layouts.push (name ++ (if d.copyable then ": Copy" else "") ++
         " { " ++ String.intercalate ", " fields ++ " }")
