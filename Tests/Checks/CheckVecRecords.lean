@@ -143,6 +143,23 @@ fn main = () -> i32 { let v = Vec.try_new(Wrapped, 1); 0 }" "RELEASE"
   let matrix ← IO.FS.readFile "Tests/fixtures/loan-matrix.ac"
   compare tool matrix [(some 16,42,16), (some 15,-999,15)]
   IO.println "Vec records OK: 23 interpreter/C11 comparisons and 6 rejections"
+  let history ← IO.FS.readFile "Tests/fixtures/vec-copy-nested.ac"
+  compare tool history [(some 2,42,2), (some 1,-999,1), (some 0,-999,0)]
+  reject (history.replace "impl Copy for Delta {}" "") "COPY: Delta"
+  reject (history.replace "struct Revision" "repr(C) struct Revision") "LAYOUT: 原型只支持整数 C 字段"
+  reject "import std.collections.vec;
+struct A { b: B } impl Copy for A {}
+struct B { a: A } impl Copy for B {}
+fn main = () -> i32 { let v = Vec.try_new(A, 1); 0 }" "按值递归"
+  -- 子记录都能放进 usize，父记录相加后仍须重新检查大小。
+  let pair := "import std.collections.vec;
+struct Chunk { bytes: Array(u8, 32768) } impl Copy for Chunk {}
+struct Pair { a: Chunk, b: Chunk } impl Copy for Pair {}
+fn main = () -> i32 { let v = Vec.try_new(Pair, 1); 0 }"
+  let _ ← IO.ofExcept (checkProgram pair {wordSize := .bits32})
+  let .error err := checkProgram pair {wordSize := .bits16} | throw (IO.userError "16 位布局溢出未被拒绝")
+  unless err.contains "LAYOUT: 结构体大小超出 usize" do throw (IO.userError err)
+  IO.println "Nested Copy OK: growth, rollback, field isolation and layout limits"
   -- 同一组读写经单源出口重建。选择器必须复用原槽位，不能抬高配额或重复计算下标。
   let project := fun (s : String) => s
     |>.replace "rows[0]" "rows.at(0)" |>.replace "rows[1]" "rows.at(1)"

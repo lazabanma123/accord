@@ -76,20 +76,12 @@ def validateRecords (m : Module) : Check Unit := do
   for d in m.records do done ← visitRecord m d [] done
 
 def elementLayout (fs : Module) (t : Token) (a : Ty) : Check CellLayout := do
-  -- Vec 按原值存取。单标量的普通 Copy 包装与内层标量大小、对齐一致。
-  -- 只在计算步长时使用此等价，不能改变 Owned 的打包方式或 C 布局。
+  -- 步长和对齐包含子记录的填充。紧凑列只接受原始的标量字段，
+  -- 嵌套记录沿用完整的值槽，读取时保留结构层次。
   if let .named n := a then
     if let some d := fs.record? n then
       checkPlain fs t a
-      let fields := d.fields.map fun (k,b) => Id.run do
-        let .named inner := b | return (k,b)
-        let some child := fs.record? inner | return (k,b)
-        let #[(_,scalar)] := child.fields | return (k,b)
-        if child.copyable && !fs.layouts.any (·.1 == inner) && (scalar.byteWidth? fs.target).isSome then
-          return (k,scalar)
-        return (k,b)
-      let l ← Foreign.valueLayout fs {d with fields}
-      -- 按原始字段判断。仅有一个标量的嵌套包装在值层仍保留一层记录。
+      let l ← Foreign.valueLayout fs d
       let layout : CellLayout := {size := l.size, alignment := l.alignment}
       if d.fields.size > 4 || l.size > 32 then return layout
       let mut columns := #[]

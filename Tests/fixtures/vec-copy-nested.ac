@@ -1,0 +1,37 @@
+import std.collections.vec;
+
+// Delta 的大小是 12，对齐是 4。前后两个 u8 要求 Revision 的步长为 20。
+struct Delta { start: u32, removed: u8, added: u32 }
+impl Copy for Delta {}
+struct Revision { tag: u8, delta: Delta, kind: u8 }
+impl Copy for Revision {}
+
+fn run = () -> Result(i32, AllocError) {
+    let rows = Vec.try_new(Revision, 1).try!();
+    let first = Revision(1, Delta(9, 2, 7), 3);
+    if value_size(first) != 20 { return Ok(-1); }
+    if value_align(first) != 4 { return Ok(-2); }
+    if Vec.max_capacity(Revision) != Vec.max_capacity(u8) / 20 { return Ok(-3); }
+    let n = rows.try_push(first).try!();
+    let snapshot = rows.get(0) else { return Ok(-4); };
+    let m = rows.try_push(first).try!();
+    if rows.capacity() != 2 { return Ok(-5); }
+    {
+        let item: mut Revision = rows.at_mut(0) else { return Ok(-6); };
+        item.delta.added = 42;
+    }
+    if snapshot.delta.added != 7 { return Ok(-7); }
+    let other = rows.pop() else { return Ok(-8); };
+    if other.delta.added != 7 { return Ok(-9); }
+    let saved: ref Revision = rows.at(0) else { return Ok(-10); };
+    if saved.tag != 1 { return Ok(-11); }
+    if saved.kind != 3 { return Ok(-12); }
+    if saved.delta.start != 9 { return Ok(-13); }
+    if saved.delta.removed != 2 { return Ok(-14); }
+    let answer = as_overflow(i32, saved.delta.added);
+    Ok(answer.value)
+}
+
+fn main = () -> i32 {
+    match run() { Ok(n) => { return n; } Err(_) => { return -999; } }
+}

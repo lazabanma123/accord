@@ -574,7 +574,9 @@ fn main = () -> i32 {
 
 ### 动态向量
 
-导入 [std.collections.vec](../../stdlib/collections/vec.ac) 后，创建向量时写明元素类型。其余操作从向量推导元素类型，例如弹出末尾元素只需写 `vec.pop(v)`。原型支持整数、`Bool`、由标量字段组成的非空 `Copy` 结构（字段也可用一层普通单标量 `Copy` 包装），以及持有单个标量的 `Owned`。下列调用以 [Vec(i32)](../../examples/vec.ac) 为例。
+导入 [std.collections.vec](../../stdlib/collections/vec.ac) 后，创建向量时写明元素类型。其余操作从向量推导元素类型，例如弹出末尾元素只需写 `vec.pop(v)`。原型支持整数、`Bool`、非空 `Copy` 结构以及持有单个标量的 `Owned`。下列调用以 [Vec(i32)](../../examples/vec.ac) 为例。
+
+`Copy` 结构的字段可以是标量、定长整数数组或其他非空 `Copy` 结构，不能按值递归。[嵌套记录](../../Tests/fixtures/vec-copy-nested.ac)中的 `Delta` 大小为 12 字节，按 4 字节对齐。在它前后各加一个 `u8` 字段后，`Revision` 的元素步长为 20 字节。`get` 返回独立副本，`at_mut` 可以原位修改内层字段。`repr(C)` 的字段限制保持不变。
 
 | 调用 | 结果 |
 | --- | --- |

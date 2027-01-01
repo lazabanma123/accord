@@ -165,7 +165,7 @@ mutual
               return (.integer .usize,[.push (if t.text == "value_size" then n * w else w)])
             if let .named name := b.ty then
               if let some d := fs.record? name then
-                if d.copyable && d.fields.any (·.2.fixedArray?.isSome) then
+                if d.copyable then
                   let l ← Foreign.valueLayout fs d
                   return (.integer .usize,[.push (if t.text == "value_size" then l.size else l.alignment)])
             let l ← cellLayout fs x b.ty

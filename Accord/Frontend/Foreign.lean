@@ -11,8 +11,11 @@ structure Layout where
 
 private def roundUp (x a : Nat) := (x + a - 1) / a * a
 
--- 共用定宽字段的布局计算。普通值允许 Bool，C 边界仍只接受整数。
-def valueLayout (m : Module) (d : RecordDef) : Except String Layout := do
+-- Vec 特化时可能还没做按值递归检查。每条字段路径至多经过模块中的每份声明一次，
+-- 同一份子记录在不同字段中复用已算出的布局，避免重复展开整棵字段树。
+private def measure (m : Module) (d : RecordDef) (remaining : Nat) :
+    StateT (Std.HashMap String Layout) (Except String) Layout := do
+  if let some l := (← get)[d.name.text]? then return l
   let reprC := m.layouts.find? (·.1 == d.name.text)
   let (_,pack,align) := reprC.getD ("",0,0)
   if d.fields.isEmpty then throw (d.name.error "LAYOUT: 空结构体需要明确的存储表示")
@@ -24,16 +27,29 @@ def valueLayout (m : Module) (d : RecordDef) : Except String Layout := do
       | .fixedArray kind n => (Ty.integer kind,n)
       | _ => (a,1)
     if reprC.isSome && element.intKind?.isNone then throw (k.error "LAYOUT: 原型只支持整数 C 字段")
-    let some width := element.byteWidth? m.target | throw (k.error "LAYOUT: 暂只支持标量或定长整数字段")
-    let bytes := width * count
-    let step := if pack == 0 then width else min width pack
+    let (bytes,natural) ← match element.byteWidth? m.target with
+      | some width => pure (width * count,width)
+      | none => do
+        let .named name := a | throw (k.error "LAYOUT: 需要标量、定长整数数组或 Copy 结构体")
+        let some child := m.records.find? (·.name.text == name)
+          | throw (k.error s!"LAYOUT: 未知记录布局 {name}")
+        unless child.copyable do throw (k.error s!"COPY: {name} 未声明 Copy")
+        let n+1 := remaining | throw (k.error "COPY: 按值递归")
+        let inner ← measure m child n
+        pure (inner.size,inner.alignment)
+    let step := if pack == 0 then natural else min natural pack
     size := roundUp size step
     fields := fields.push (k.text,size)
     size := size + bytes
     alignment := max alignment step
   let total := roundUp size alignment
   unless (m.target.range .usize).fits total do throw (d.name.error "LAYOUT: 结构体大小超出 usize")
-  return ⟨total,alignment,fields.toList⟩
+  let result : Layout := ⟨total,alignment,fields.toList⟩
+  modify (·.insert d.name.text result)
+  return result
+
+def valueLayout (m : Module) (d : RecordDef) : Except String Layout :=
+  (measure m d m.records.size).run' {}
 
 def layout (m : Module) (d : RecordDef) : Except String Layout := do
   unless m.layouts.any (·.1 == d.name.text) do
