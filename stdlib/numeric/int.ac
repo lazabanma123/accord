@@ -1,3 +1,5 @@
+import std.lang.contract;
+
 // 溢出由调用者处理。
 enum CheckedI32 { Sum(i32), Overflow }
 
@@ -5,4 +7,33 @@ pub fn checked_add = (x: i32, y: i32) -> CheckedI32 {
     let r = add_overflow(x, y);
     if r.overflow { return Overflow; }
     Sum(r.value)
+}
+
+interface Integer {}
+impl Integer for i8 {}
+impl Integer for i16 {}
+impl Integer for i32 {}
+impl Integer for i64 {}
+impl Integer for u8 {}
+impl Integer for u16 {}
+impl Integer for u32 {}
+impl Integer for u64 {}
+impl Integer for usize {}
+
+pub fn int.min = (x: T, y: T) -> T restrict!(Integer, T) {
+    if x < y { return x; }
+    y
+}
+
+pub fn int.max = (x: T, y: T) -> T restrict!(Integer, T) {
+    if x > y { return x; }
+    y
+}
+
+// 等价于 min(max(x, lo), hi)。可用区间塌缩时优先服从上界。
+pub fn int.clamp = (x: T, lo: T, hi: T) -> T restrict!(Integer, T) {
+    if lo >= hi { return hi; }
+    if x < lo { return lo; }
+    if x > hi { return hi; }
+    x
 }

@@ -273,6 +273,20 @@ int32_t accord_host_process_read(void *handle) {
     return ac_process_byte(file->stream);
 }
 
+#ifdef AC_PROCESS_READ_CHUNK
+accord_record_ProcessReadChunk accord_host_process_file_read(void *handle) {
+    ac_process_file *file = ac_process_live(handle);
+    accord_record_ProcessReadChunk block = {0};
+    block.count = -1;
+    if (!file || file->writing || ferror(file->stream)) return block;
+
+    size_t n = fread(block.bytes, 1, sizeof block.bytes, file->stream);
+    if (ferror(file->stream)) return block;
+    block.count = (int32_t)n;
+    return block;
+}
+#endif
+
 #ifdef AC_PROCESS_CHUNK
 int32_t accord_host_process_file_write(void *handle, accord_record_ProcessChunk chunk, size_t count) {
     ac_process_file *file = ac_process_live(handle);

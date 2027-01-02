@@ -28,6 +28,14 @@ pub fn Vec.try_new = (Item: Type, capacity: usize) -> Result(Vec(Item), AllocErr
     }
 }
 
+// 调用方已确认 cap < need <= limit。批量追加也保留几何增长，避免反复搬动旧元素。
+fn vec_growth = (cap: usize, need: usize, limit: usize) -> usize {
+    if cap > limit / 2 { return limit; }
+    let twice = cap * 2;
+    if twice < need { return need; }
+    twice
+}
+
 impl Vec(T) {
     pub fn len = v: ref Vec(T) -> usize { v.len }
 
@@ -61,8 +69,7 @@ impl Vec(T) {
                 if v.len == cap {
                     let limit: usize = Vec.max_capacity(T);
                     if cap == limit { return Err(OutOfMemory); }
-                    let larger = limit;
-                    if cap <= limit / 2 { larger = cap * 2; }
+                    let larger = vec_growth(cap, cap + 1, limit);
                     let reserved = vec.try_reserve(v, larger).try!();
                 }
                 v.buffer.append(T, item);
@@ -71,6 +78,49 @@ impl Vec(T) {
             }
             Err(_) => { return Err(OutOfMemory); }
         }
+    }
+
+    // 从另一向量复制 [start, stop)。先验证区间并一次预留，随后只追加内联 Copy 值。
+    pub fn try_extend_from = (v: mut Vec(T), src: ref Vec(T), start: usize, stop: usize) -> Result(usize, AllocError)
+        restrict!(Copy, T) {
+        if start > stop or stop > src.len { return Err(InvalidLayout); }
+        let count = stop - start;
+        let limit = Vec.max_capacity(T);
+        if count > limit - v.len { return Err(InvalidLayout); }
+        let next = v.len + count;
+        let cap = vec.capacity(v);
+        if next > cap {
+            let larger = vec_growth(cap, next, limit);
+            let reserved = vec.try_reserve(v, larger).try!();
+        }
+        let i = start;
+        while i < stop {
+            let item: T = src.buffer.get(T, i);
+            v.buffer.append(T, item);
+            i = i + 1;
+        }
+        v.len = next;
+        Ok(next)
+    }
+
+    // 区间都必须在已构造区内。向右覆盖时从尾部开始，避免覆盖尚未读取的元素。
+    pub fn copy_within = (v: mut Vec(T), start: usize, stop: usize, dest: usize) -> Bool
+        restrict!(Copy, T) {
+        if start > stop or stop > v.len or dest > v.len { return false; }
+        let count = stop - start;
+        if count > v.len - dest { return false; }
+        if start == dest { return true; }
+        let i: usize = 0;
+        while i < count {
+            let offset = i;
+            if dest > start { offset = count - 1 - i; }
+            let read = start + offset;
+            let write = dest + offset;
+            let item: T = v.buffer.get(T, read);
+            v.buffer.set(T, write, item);
+            i = i + 1;
+        }
+        true
     }
 
     pub fn pop = v: mut Vec(T) -> Option(T) {

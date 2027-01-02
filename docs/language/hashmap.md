@@ -42,6 +42,7 @@ fn main = () -> i32 {
 | `hashmap.get(m, key)` | 返回 `Option(V)`，命中时复制值，仅适用于 `Copy`。 |
 | `hashmap.remove(m, key)` | 返回 `Option(V)`，命中时把原值的所有权交给调用者，不分配。 |
 | `m.lookup(key)`、`m.get_mut(key)` | 通过 `Option(ref V)` 借读或 `Option(mut V)` 独占值。未命中时返回 `None`。 |
+| `m.value_at(i)`、`m.value_at_mut(i)` | 按当前值列的位置借读或独占，分别返回 `Option(ref V)` 和 `Option(mut V)`。位置越界返回 `None`。 |
 | `set.try_insert(s, key)` | 新增返回 `Ok(true)`，重复返回 `Ok(false)`。 |
 | `set.contains(s, key)`、`set.remove(s, key)` | 分别报告是否存在、是否移除了该键，均返回 `Bool`。 |
 | `hashmap.try_reserve(m, n)`、`set.try_reserve(s, n)` | 容量至少增至 n，返回实际容量 `Ok(capacity)`。已足够时保持原容量。 |
@@ -52,9 +53,27 @@ fn main = () -> i32 {
 
 [单源借用](README.md#单源借用出口)从第一个参数 `m` 借出，查找用的 `key` 在调用结束后可以继续修改。命中的 `mut` 分支中只能通过借出的名字修改值。未命中时可以直接插入同一张表，见[可运行示例](../../Tests/fixtures/loan-hashmap.ac)。[嵌套向量示例](../../Tests/fixtures/hashmap-move.ac)还展示了借改、删除和重新插入 Move 值。
 
+## 按位置遍历值
+
+需要逐个更新值时，在 `[0, m.len())` 内按位置借用。每轮结束自动归还，整轮遍历无须扫描空桶或逐键查表。下面的函数对每行追加一个数，发生分配错误时，之前已更新的行保留修改。
+
+```accord
+fn append_all = m: mut HashMap(usize, Vec(i32)) -> Result((), AllocError) {
+    let i: usize = 0;
+    while i < m.len() {
+        let row: mut Vec(i32) = m.value_at_mut(i) else { return Err(InvalidLayout); };
+        let n = row.try_push(1).try!();
+        i = i + 1;
+    }
+    Ok(())
+}
+```
+
+位置只在当前表中有意义。删除会让最后一个值补到空出的位置。需要跨修改追踪同一项时请保留键。借用期间不能删除或扩容，越界时没有借用留下。见[碰撞、移出和扩容后的遍历](../../Tests/fixtures/hashmap-move.ac)。
+
 ## 成本与限制
 
-设表容量为 m，哈希和相等比较为常数时间，每个元素的存储布局固定，向量可常数时间访问下标。长度和容量查询是常数时间。查找和不扩容的插入最多探测 m 个桶。删除可能还要定位补位的键，最多探测两轮。大量碰撞、满表或大量墓碑都可能导致线性扫描。含 n 个键的表扩至 M 个桶时，初始化和迁移用 O(M + n)，重新建立索引最坏另需 O(n²)。这些成本不含解释器、分配器及释放旧值子树的开销。集合复用 `HashMap(K, Bool)`。当前版本不自动缩容，也不提供元素迭代器。
+设表容量为 m，哈希和相等比较为常数时间，每个元素的存储布局固定，向量可常数时间访问下标。长度、容量和按位置借值的查询都是常数时间，遍历 n 个值需要 O(n) 次访问。查找和不扩容的插入最多探测 m 个桶。删除可能还要定位补位的键，最多探测两轮。大量碰撞、满表或大量墓碑都可能导致线性扫描。含 n 个键的表扩至 M 个桶时，初始化和迁移用 O(M + n)，重新建立索引最坏另需 O(n²)。这些成本不含解释器、分配器及释放旧值子树的开销。集合复用 `HashMap(K, Bool)`。当前版本不自动缩容，也不提供元素迭代器。
 
 ## 复现
 

@@ -1,0 +1,48 @@
+import std.collections.vec;
+import std.text.string;
+
+fn run = () -> Result(i32, AllocError) {
+    let src = Vec.try_new(u8, 6).try!();
+    let ok = string.try_append_bytes(src, "abcdef").try!();
+    let out = Vec.try_new(u8, 1).try!();
+    let one = out.try_push(b'Z').try!();
+    let n = out.try_extend_from(src, 6, 6).try!();
+    if n != one or out.capacity() != 1 { return Ok(-1); }
+    match out.try_extend_from(src, 2, 1) {
+        Ok(_) => { return Ok(-2); }
+        Err(e) => { match e { InvalidLayout => {} OutOfMemory => { return Ok(-20); } } }
+    }
+    match out.try_extend_from(src, 1, 7) {
+        Ok(_) => { return Ok(-3); }
+        Err(e) => { match e { InvalidLayout => {} OutOfMemory => { return Ok(-21); } } }
+    }
+    if out.capacity() != 1 or out.len() != 1 { return Ok(-4); }
+
+    // 额度 2 恰好只能保留原来的两块。失败后不能写入前缀。
+    match out.try_extend_from(src, 1, 5) {
+        Err(e) => {
+            if out.capacity() != 1 or out.len() != 1 { return Ok(-5); }
+            if not string.eq_range(out, 0, 1, "Z") { return Ok(-6); }
+            if not string.eq_range(src, 0, 6, "abcdef") { return Ok(-7); }
+            match e { OutOfMemory => { return Ok(43); } InvalidLayout => { return Ok(-8); } }
+        }
+        Ok(len) => { if len != 5 { return Ok(-9); } }
+    }
+    let cap = out.capacity();
+    if not string.eq_range(out, 0, 5, "Zbcde") { return Ok(-10); }
+    if not out.copy_within(0, 4, 1) or not string.eq_range(out, 0, 5, "ZZbcd") { return Ok(-11); }
+    if not out.copy_within(1, 5, 0) or not string.eq_range(out, 0, 5, "Zbcdd") { return Ok(-12); }
+    if not out.copy_within(0, 2, 3) or not out.copy_within(0, 5, 0) { return Ok(-13); }
+    if not out.copy_within(5, 5, 5) or out.copy_within(5, 5, 6) { return Ok(-14); }
+    if out.copy_within(0, 3, 3) or out.copy_within(1, 6, 0) { return Ok(-15); }
+    if out.copy_within(4, 3, 0) or out.copy_within(0, 1, Vec.max_capacity(u8)) { return Ok(-16); }
+    if out.len() != 5 or out.capacity() != cap { return Ok(-17); }
+    if not string.eq_range(out, 0, 5, "ZbcZb") { return Ok(-18); }
+    if not string.eq_range(src, 0, 6, "abcdef") { return Ok(-19); }
+    Ok(42)
+}
+
+fn main = () -> i32 {
+    let answer = run().or_else!({ return -999; });
+    answer
+}

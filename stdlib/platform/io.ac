@@ -130,22 +130,33 @@ pub fn io.remove = bytes: ref Vec(u8) -> Result((), IoError) {
     Ok(())
 }
 
-pub fn io.read_all = file: mut ProcessFile -> Result(Vec(u8), IoError) {
-    let made = Vec.try_new(u8, 256);
-    match made {
-        Err(_) => { return Err(NoBuffer); }
-        Ok(bytes) => {
-            while true {
-                let c = process_read(file);
-                if c == -1 { break; }
-                if c < 0 { return Err(ReadFailed); }
-                let byte = as_overflow(u8, c);
-                let pushed = vec.try_push(bytes, byte.value);
-                match pushed { Err(_) => { return Err(NoBuffer); } Ok(_) => {} }
-            }
-            return Ok(bytes);
+// 追加至多一块，返回本次追加的字节数。空块表示文件结束。
+// 失败时撤回本次追加，已经从文件读取的字节无法退回。
+pub fn io.read_some = (file: mut ProcessFile, bytes: mut Vec(u8)) -> Result(usize, IoError) {
+    let block = process_file_read(file);
+    if block.count < 0 or block.count > 1024 { return Err(ReadFailed); }
+    let count = as_overflow(usize, block.count);
+    let start = vec.len(bytes);
+    let i: usize = 0;
+    while i < count.value {
+        let b = array_get(block.bytes, i);
+        let pushed = vec.try_push(bytes, b);
+        match pushed {
+            Err(_) => { vec.truncate(bytes, start); return Err(NoBuffer); }
+            Ok(_) => {}
         }
+        i = i + 1;
     }
+    Ok(i)
+}
+
+pub fn io.read_all = file: mut ProcessFile -> Result(Vec(u8), IoError) {
+    let bytes = Vec.try_new(u8, 1024).or_else!({ return Err(NoBuffer); });
+    while true {
+        let n = io.read_some(file, bytes).try!();
+        if n == 0 { break; }
+    }
+    Ok(bytes)
 }
 
 // 先检查整个区间。底层写入失败时已经输出的前缀无法撤销。

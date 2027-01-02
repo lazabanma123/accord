@@ -8,17 +8,19 @@
 
 也可以调用 `rows.at(i)` 借读、`rows.at_mut(i)` 修改。两者都用标准库 `Option` 报告越界。自定义容器可以沿用这套[单源借用出口](../docs/language/README.md#单源借用出口)，例如[私有槽表](../Tests/fixtures/loan-result/slots.ac)。
 
+复制 `Copy` 元素的区间时，向另一向量追加用 [`dst.try_extend_from(src, start, stop)`](../docs/language/README.md#动态向量)，在原向量内移动副本用 `v.copy_within(start, stop, dest)`。逐项借用哈希表中的值用 [`m.value_at(i)` 或 `m.value_at_mut(i)`](../docs/language/hashmap.md#按位置遍历值)。
+
 ## 基础与平台
 
 | 目录 | 导入名 | 用途 |
 | --- | --- | --- |
 | [core](core/) | `core.eq`、`core.hash`、`core.option`、`core.result`、`core.release` | 相等比较与哈希、可选值、结果和作用域清理 |
-| [numeric](numeric/) | `numeric.int`、`numeric.float`、`numeric.math`、`numeric.num` | 受检的 i32 加法、浮点解析与格式化、[数学与数值转换](../docs/language/math89.md) |
+| [numeric](numeric/) | `numeric.int`、`numeric.float`、`numeric.math`、`numeric.num` | 受检的 i32 加法、整数取小取大与区间限制、浮点解析与格式化、[数学与数值转换](../docs/language/math89.md) |
 | [text](text/) | `text.str`、`text.string`、`text.utf8`、`text.fmt` | [UTF-8 文本](../docs/language/string.md)、[整数显示与解析](../docs/language/format.md) |
 | [memory](memory/) | `memory.alloc`、`memory.owned`、`memory.arena`、`memory.mem` | 分配、初始化、区域分配与交换。当前 `exchange` 只接收 `Owned(i32)` |
 | [collections](collections/) | `collections.vec`、`collections.hashmap`、`collections.set`、`collections.iter` | 向量、[哈希表与集合](../docs/language/hashmap.md)、[范围和迭代器](../docs/language/iter.md) |
 | [concurrency](concurrency/) | `concurrency.task`、`concurrency.parallel` | 启动任务、取回结果、等待和[分段并行](../docs/language/parallel.md) |
-| [platform](platform/) | `platform.bytes`、`platform.process`、`platform.io`、`platform.dir`、`platform.net`、`platform.fs`、`platform.time` | 借用 C 字节视图、进程、[文件、目录、网络与时钟](../docs/language/platform87.md) |
+| [platform](platform/) | `platform.bytes`、`platform.process`、`platform.io`、`platform.dir`、`platform.net`、`platform.fs`、`platform.time` | 借用 C 字节视图、进程、[分块读取](../docs/language/platform87.md#分块读取文件)、[文件、目录、网络与时钟](../docs/language/platform87.md) |
 | [lang](lang/) | `lang.contract`、`lang.reflect` | 契约、反射与派生 |
 
 导入平台模块不会授予调用者能力。目录、网络和时钟的 Windows 实现见 [hosts/windows.c](hosts/windows.c)，通过 `--host` 选择。

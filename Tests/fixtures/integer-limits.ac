@@ -1,0 +1,22 @@
+import std.numeric.int;
+
+// 比较两端的极值，不能借带符号减法或缩窄到 i32 比大小。
+fn main = () -> i32 {
+    let a: i8 = -128;
+    let b: i16 = 32767;
+    let c: i32 = -2147483648;
+    let d: i64 = 9223372036854775807;
+    let e: u8 = 255;
+    let f: u16 = 65535;
+    let g: u32 = 4294967295;
+    let h: u64 = 18446744073709551615;
+    let i: usize = 32;
+    if int.min(a, 127) != a or int.max(b, -32768) != b { return -1; }
+    if int.min(c, 2147483647) != c or int.max(d, -1) != d { return -2; }
+    if int.max(e, 0) != e or int.clamp(f, 1, 256) != 256 { return -3; }
+    if int.min(g, 0) != 0 or int.clamp(h, 0, h) != h { return -4; }
+    if int.max(i, 42) != 42 or int.min(i, 2) != 2 { return -5; }
+    if int.clamp(c, -3, 9) != -3 or int.clamp(0, 8, 8) != 8 { return -6; }
+    if int.clamp(7, 9, 3) != 3 or int.clamp(8, 0, 9) != 8 { return -7; }
+    int.clamp(int.max(43, 41), 0, 42)
+}

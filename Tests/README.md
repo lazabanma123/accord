@@ -36,11 +36,13 @@ lake exe accord --check examples/invalid/moved.ac
 | [向量截短](fixtures/vec-truncate.ac)和[双向 UTF-8](fixtures/utf8-scalar.ac) | `lake exe accord --heap-limit 5 Tests/fixtures/vec-truncate.ac` 和 `lake exe accord --heap-limit 1 Tests/fixtures/utf8-scalar.ac` 都返回 42。`CheckC11.lean` 对照这两例和短路例的实际分配与释放次数 |
 | [UTF-8 全量往返](fixtures/utf8-all-scalars.ac) | `lake exe accord --native Tests/fixtures/utf8-all-scalars.ac` 返回 42。检查全部 1,112,064 个 Unicode 标量的双向读取、区间校验和对代理项及 U+110000 的拒绝。解码不符时返回 `-1 - 码点`。只在 Clang 原生入口运行 |
 | 整数显示、十进制解析和 OOM 后的前缀 | `lake exe accord Tests/fixtures/format84.ac`（42），追加 `--heap-limit 1` 到文件名前得到 −2 |
-| 哈希碰撞、Move 值与集合封装 | `lake env lean --run Tests/Checks/CheckHashMap.lean` 核对分配与清理次数、[扩容回滚](fixtures/hashmap-move.ac)、[同键覆写和新键失败](fixtures/hashmap-rollback.ac)及非法复制和借用冲突。后一个用例单跑需 `--heap-limit 6` |
+| 向量区间与整数极值 | `lake env lean --run Tests/Checks/CheckVecRecords.lean` 核对[左右重叠和扩容失败](fixtures/vec-ranges.ac)、[嵌套记录](fixtures/vec-range-record.ac)以及别名和 Move 反例。`lake env lean --run Tests/Checks/CheckC11.lean` 对照[九种整数及颠倒边界](fixtures/integer-limits.ac) |
+| 哈希碰撞、Move 值与集合封装 | `lake env lean --run Tests/Checks/CheckHashMap.lean` 核对分配与清理次数、[扩容回滚、删除补位与逐行借改](fixtures/hashmap-move.ac)、[同键覆写和新键失败](fixtures/hashmap-rollback.ac)及非法复制和借用冲突。后一个用例单跑需 `--heap-limit 6` |
 | 所有权交接与求值顺序 | `lake env lean --run Tests/Checks/CheckC11.lean` 对照[条件中的移交调用](fixtures/move-condition.ac)、[向量预留和移出](fixtures/vec-swap-remove.ac)、[独占值](fixtures/hashmap-owned.ac)与[可空值](fixtures/hashmap-option.ac)。`CheckVecRecords.lean` 另对照实时堆配额下的回滚 |
 | 绑定匹配与自定义错误转交 | [自定义枚举](fixtures/match-binding.ac)返回 42，核对两次调用和提前返回。Lean 断言另测重复、漏臂、错误载荷和展开预算。`CheckProjection` 对照六处 `try!` 与显式匹配的 C 输出和五档配额下的轨迹 |
 | 范围、闭包和向量映射 | `lake exe accord Tests/fixtures/iter86.ac`（42），[捕获反例](fixtures/iter86-busy.ac) 应报 `CAPTURE_BUSY` |
 | 循环内匹配与跳转清理 | [嵌套匹配](fixtures/iter-control.ac) 在 `--heap-limit 1` 下返回 42，配额为 0 时返回 −1。`CheckC11` 核对四次申请、四次清理和首次申请失败 |
+| 文件分块读取 | `lake env lean --run Tests/Checks/CheckProcess.lean` 用[实际读写程序](fixtures/process-read-some.ac)验证空文件、整块和跨块、短读、读错、分配失败与关闭。`lake env lean --run Tests/Checks/CheckTaskIO.lean` 验证两条独立文件流各读 4099 字节时各调用 6 次 `fread`（含 EOF），并拒绝同名外部函数 |
 | Windows 文件、TCP 回环和单调时钟 | `pwsh -NoProfile -File Tests/Checks/CheckPlatform87.ps1` |
 | 复合返回槽位的列顺序、资源载荷和循环边界 | `lake env lean --run Tests/Checks/CheckLoopBound.lean` |
 | 任务封包、具名工作函数和结果接管 | `lake env lean --run Tests/Checks/CheckTypedTasks.lean` |

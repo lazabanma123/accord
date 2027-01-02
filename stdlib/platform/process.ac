@@ -11,6 +11,11 @@ extern "C" fn process_open_arg: (i32) -> ProcessFile with IO;
 extern "C" fn process_status: (shared ProcessFile) -> i32 with IO;
 extern "C" fn process_read: (writeback ProcessFile) -> i32 with IO;
 
+// count 为正时仅前 count 字节有效，0 表示 EOF，负值表示读取失败。
+repr(C) struct ProcessReadChunk { count: i32, bytes: Array(u8, 1024) }
+impl Copy for ProcessReadChunk {}
+extern "C" fn process_file_read: (writeback ProcessFile) -> ProcessReadChunk with IO;
+
 extern "C" capability struct ProcessPath { release process_path_drop; }
 extern "C" fn process_path_drop: (move ProcessPath) -> () with IO;
 extern "C" fn process_path: () -> ProcessPath with IO;

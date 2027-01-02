@@ -205,6 +205,7 @@ def main (args : List String) : IO Unit := do
   -- 首轮 continue、末轮 break，两轮跳转都须释放本轮的 item。
   compare "Tests/fixtures/iter-control.ac" (.ok (42,4))
   failedRequests tool "Tests/fixtures/iter-control.ac" ["-1"]
+  compare "Tests/fixtures/integer-limits.ac" (.ok (42,0))
   compare "Tests/fixtures/math89.ac" (.ok (42,0))
   compare "Tests/fixtures/math89-num.ac" (.ok (42,0))
   compare "Tests/fixtures/calls-owned.ac" (.ok (42,1))

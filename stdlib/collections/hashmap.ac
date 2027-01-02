@@ -104,6 +104,15 @@ impl HashMap(K, V) {
     pub fn len = map: ref HashMap(K, V) -> usize { vec.len(map.values) }
     pub fn capacity = map: ref HashMap(K, V) -> usize { vec.len(map.index.buckets) }
 
+    // 位置属于当前稠密值列。删除会用末项补位，不能把行号当成持久的键。
+    pub fn value_at = (map: ref HashMap(K, V), i: usize) -> Option(ref V) {
+        vec.at(map.values, i)
+    }
+
+    pub fn value_at_mut = (map: mut HashMap(K, V), i: usize) -> Option(mut V) {
+        vec.at_mut(map.values, i)
+    }
+
     pub fn get = (map: ref HashMap(K, V), key: K) -> Option(V)
         restrict!(Copy, K) restrict!(Eq, K) restrict!(Hash, K) restrict!(Copy, V) {
         let probe = hashmap_probe(map.index, key);

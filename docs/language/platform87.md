@@ -12,13 +12,23 @@
 | `fs.write_file(path, bytes)` | `Ok(())`，已检查写入、同步和关闭 | 打开成功即截断旧文件，失败可能留下部分数据。需要替换旧文件时见[临时文件发布示例](../../Tests/fixtures/file-commit.ac) |
 | `fs.list(path)` | `Ok(entries)`，持有一层目录的 `Vec(DirEntry)` | 游标在返回前关闭，名称归各条目所有。出错时丢弃本次结果 |
 
-三者都返回 `Result`，错误类型为 `IoError`。读取和枚举将全部结果放入内存。需要逐项处理时可直接使用 [`dir.next`](../../stdlib/platform/dir.ac)。枚举顺序由系统决定，目录和路径需稳定可信。适配器拒绝根目录本身及枚举条目中的重解析点，不隔离父路径，也不防止并发替换。
+三者都返回 `Result`，错误类型为 `IoError`。读取和枚举将全部结果放入内存。分块读文件可用 `io.read_some`，逐项列目录可用 [`dir.next`](../../stdlib/platform/dir.ac)。枚举顺序由系统决定，目录和路径需稳定可信。适配器拒绝根目录本身及枚举条目中的重解析点，不隔离父路径，也不防止并发替换。
 
 [示例程序](../../Tests/fixtures/platform87-fs.ac)收到一个路径时列出目录，收到两个路径时将第一个文件完整复制到第二个路径。以下命令只枚举目录。
 
 ```powershell
 lake exe accord --allow IO --host stdlib/hosts/windows.c --native Tests/fixtures/platform87-fs.ac -- stdlib
 ```
+
+## 分块读取文件
+
+导入 `std.platform.io` 后，`io.read_some(file, bytes)` 将从当前位置读到的至多 1024 字节追加到 `Vec(u8)`。返回的 `Result(usize, IoError)` 报告本次追加量。正数即使不足一块也要继续读，只有 `Ok(0)` 表示文件结束。若需复用同一块空间，处理完本块后调用 `bytes.clear()`。
+
+- 发生读取错误时返回 `Err(ReadFailed)`，本块内已读到的前缀也不会追加。
+- 追加时内存不足返回 `Err(NoBuffer)`。失败时原有字节和长度不变，容量可能已增长，文件位置也可能已前进。重试同一次调用不能保证读到丢弃的字节。
+- `io.read_all(file)` 循环读取到文件末尾。它和 `io.read_some` 都借用句柄，由调用者决定何时关闭。`fs.read_file` 在成功返回前还会检查关闭结果。
+
+原生入口 [`process_file_read`](../../stdlib/platform/process.ac) 通过 [`fread`](../../Accord/Backend/C11/Process.h) 读取文件，返回 `ProcessReadChunk`。只有前 `count` 个字节有效，负数表示错误。逐字节的 `process_read` 仍然可用。两种入口都要求 `IO`。见[分块读取与重复 EOF](../../Tests/fixtures/process-read-some.ac)和[故障测试](../../Tests/Checks/CheckProcess.lean)。
 
 ## 发送一块 TCP 数据
 

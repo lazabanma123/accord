@@ -134,6 +134,7 @@ fn main = () -> i32 {
 - [三角函数与数值转换](math89.md)。`std.numeric.math` 和 `std.numeric.num` 提供有限范围的三角函数、取整、转换和 binary32 舍入。
 - [std.numeric.math](../../stdlib/numeric/math.ac) 提供 `math.abs`、`math.floor`、`math.sqrt`、`math.atan2`、`math.tan_reduced`、`math.exp` 和 `math.log`。这些纯标量函数可在工作线程使用。近似函数不保证正确舍入。`math.tan_reduced` 的输入为绝对值不超过 `1.0471975511965979` 的弧度，超出范围返回 NaN。见[工作线程示例](../../Tests/fixtures/math-task.ac)和[浮点误差对照](../../Tests/Checks/CheckMath.lean)。
 - [std.numeric.int](../../stdlib/numeric/int.ac) 的 `checked_add` 接受两个 `i32`，返回 `CheckedI32`。溢出得到 `Overflow`，成功得到 `Sum(n)`。调用者要在取值时覆盖两种结果。
+- `int.min(x, y)`、`int.max(x, y)` 和 `int.clamp(x, lo, hi)` 的参数和结果同为一种整数类型，支持 `i8` 至 `i64`、`u8` 至 `u64` 和 `usize`。`clamp` 等价于 `int.min(int.max(x, lo), hi)`，上下界相等或颠倒时返回 `hi`。见[极值测试](../../Tests/fixtures/integer-limits.ac)。
 - [std.memory.mem](../../stdlib/memory/mem.ac) 的 `let old = exchange(a, b);` 接受两个已绑定的 `Owned(i32)`。b 移入 a，原对象交给 old。此后原名 b 失效。`exchange(a, a)` 报 `ALIAS`。要[交换两个对象](../../examples/mut-swap.ac)，可以写 `b = exchange(a, b);`，在同一条语句中补齐 b。见[组合示例](../../examples/stdlib.ac)。
 - [std.core.option](../../stdlib/core/option.ac) 提供 `Option(T)`，用 `Some` 或 `None` 表达有值与无值。
 - [std.core.result](../../stdlib/core/result.ac) 提供 `Result(T, E)`，用 `Ok` 和 `Err` 分别交付成功值与错误值。见[两条路径归还同一个堆对象](../../examples/result.ac)。
@@ -605,6 +606,8 @@ fn main = () -> i32 {
 | `Vec.max_capacity(i32)` | 按元素步长计算可表示的最大元素数。可用内存还会限制实际分配。 |
 | `v.try_reserve(n)` | 至少保留 n 个元素的总容量，返回 `Ok(实际容量)`。不缩容。布局越界或分配失败时原向量不变。 |
 | `vec.try_push(v, x)` | 成功返回追加后的长度 `Ok(len)`，新元素的下标为 `len - 1`。扩容失败返回 `Err(OutOfMemory)`，原有元素和容量不变。 |
+| `v.try_extend_from(src, start, stop)` | 从另一同类型向量追加 `[start, stop)` 的 `Copy` 元素。返回新总长度 `Ok(len)`。区间非法或总长度超出布局上限返回 `Err(InvalidLayout)`，扩容失败返回 `Err(OutOfMemory)`。失败时内容、长度和容量不变。 |
+| `v.copy_within(start, stop, dest)` | 从 `[start, stop)` 复制 `Copy` 元素，覆盖从 `dest` 开始的等长区间。允许重叠，不改变长度或容量。两段都在已构造范围内时返回 `true`，否则返回 `false` 并保留原内容。 |
 | `vec.len(v)`、`vec.capacity(v)` | 读取已构造元素数和可容纳的元素数，单位都是元素。 |
 | `vec.get(v, i)` | 返回 `Some(x)` 或 `None`。只支持可复制的元素，下标须小于长度。 |
 | `v.at(i)`、`v.at_mut(i)` | [单源借用出口](#单源借用出口)。`Option(ref T)` 借读，`Option(mut T)` 独占，越界返回 `None`。适用于可复制元素和受支持的 Move 元素。 |
@@ -618,6 +621,8 @@ fn main = () -> i32 {
 | `v.try_replace(i, x)` 或 `vec.try_replace(v, i, x)`，兼容 `vec.replace(v, i, x)` | 接管新值并用 `Ok` 交回旧值。越界返回 `Err(InvalidLayout)`，封箱失败返回 `Err(OutOfMemory)`，两种失败都保留原向量并清理传入值。 |
 
 对同一行连续修改时，`get` 返回的旧副本可能覆盖较新的字段。[局部更新示例](../../Tests/fixtures/vec-update.ac)先改链头，再写 `rows.update(0, fn r: Row -> Row { r.count = r.count + delta; r })`。第二次调用读取最新记录，保留刚修改的链头。向量的长度与容量不变。
+
+两个[区间复制操作](../../Tests/fixtures/vec-ranges.ac)都以元素为单位，允许在长度处指定空区间。追加时源与目标不能是同一个向量，即使区间为空也会报 `ALIAS`。同一向量内有重叠时，`copy_within` 的效果等同先取一份快照再覆盖，实际按方向复制，无需额外分配。
 
 [复合所有者](../../Tests/fixtures/vec-document.ac)可以包含多个向量，也可以用枚举包裹。每个这样的 Move 元素用一个独占槽封箱，支持移入、弹出和替换，仍不能用 `get`、`set` 或 `update` 复制。带自定义 `Release` 的复合载荷暂不允许封箱。详见[复合元素的存储与清理](../../Tests/Checks/CheckVecRecords.lean)。
 
@@ -867,6 +872,7 @@ lake env lean --run Main.lean --heap-limit 0 examples/move.ac
 常规用法见[命令行示例](../Quickstart.md#接真实输入)。[标准库接口](../../stdlib/platform/io.ac)和[平台实现](../../Accord/Backend/C11/Process.h)有以下约定。
 
 - `io.arg(i)` 从 0 开始读取用户参数，结果不含字符串结束符。`io.open(bytes, start, stop)` 以半开区间 `[start, stop)` 指定路径，拒绝空路径和内嵌 NUL。逐字节读取用 0 至 255 表示数据、−1 表示结束、−2 表示错误。见[读取与路径测试](../../Tests/Checks/CheckProcess.lean)。
+- [`io.read_some(file, bytes)`](platform87.md#分块读取文件) 向已有向量追加最多 1024 字节，返回本次追加量。`Ok(0)` 表示结束。`io.read_all(file)` 从当前位置读到文件末尾。两者都保留句柄。
 - `io.create` 成功时会截断已有文件，`io.create_new` 要求目标尚不存在。`io.open_append` 保留原有内容，多块追加不保证原子性。`io.write_file` 先检查整个区间，再分块写入，报错时可能已写入部分数据。
 - `io.sync` 同步文件并保留句柄。`io.close` 即使失败也会消耗句柄。提前退出时的隐式关闭不返回错误。需要确认写入结果时，请按[文件发布示例](../../Tests/fixtures/file-commit.ac)显式同步、关闭，再用 `io.replace` 替换同目录下的另一文件。目录部分按路径字节比较，不解析别名，也不保证突然断电后的目录持久性。见[文件操作测试](../../Tests/Checks/CheckFileIO.lean)。
 

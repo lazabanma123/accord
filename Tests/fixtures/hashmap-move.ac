@@ -54,9 +54,31 @@ fn run = () -> Result(i32, AllocError) {
     let larger = map.try_reserve(7).try!();
     if larger != 7 { return Ok(-25); }
     if map.len() != 2 { return Ok(-26); }
+    // 末项补位和重新分桶以后，稠密位置仍恰好覆盖两行。读取和修改都不拆箱。
+    let total = 0;
+    let i: usize = 0;
+    while i < map.len() {
+        let row: ref Vec(i32) = map.value_at(i) else { return Ok(-29); };
+        let n = row.get(0) else { return Ok(-30); };
+        total = total + n;
+        i = i + 1;
+    }
+    if total != 42 { return Ok(-31); }
+    let stop = map.len();
+    match map.value_at(stop) { Some(_) => { return Ok(-32); } None => {} }
+    match map.value_at_mut(stop) { Some(_) => { return Ok(-33); } None => {} }
+    i = 0;
+    while i < stop {
+        let row: mut Vec(i32) = map.value_at_mut(i) else { return Ok(-34); };
+        let value: mut i32 = row.at_mut(0) else { return Ok(-35); };
+        value = value + 1;
+        i = i + 1;
+    }
+    if read_row(map, 3) != 26 or read_row(map, 5) != 18 { return Ok(-36); }
     let end = map.remove(5).or_else!({ return Ok(-27); });
     let item = end.pop().or_else!({ return Ok(-28); });
-    Ok(item + read_row(map, 3))
+    if item != 18 or read_row(map, 3) != 26 { return Ok(-37); }
+    Ok(total)
 }
 
 fn main = () -> i32 {

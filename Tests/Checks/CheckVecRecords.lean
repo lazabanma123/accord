@@ -143,6 +143,18 @@ fn main = () -> i32 { let v = Vec.try_new(Wrapped, 1); 0 }" "RELEASE"
   let matrix ← IO.FS.readFile "Tests/fixtures/loan-matrix.ac"
   compare tool matrix [(some 16,42,16), (some 15,-999,15)]
   IO.println "Vec records OK: 23 interpreter/C11 comparisons and 6 rejections"
+  let ranges ← IO.FS.readFile "Tests/fixtures/vec-ranges.ac"
+  compare tool ranges [(some 3,42,3), (some 2,43,2)]
+  compare tool (← IO.FS.readFile "Tests/fixtures/vec-range-record.ac") [(some 2,42,2)]
+  reject (ranges.replace "out.try_extend_from(src, 6, 6)" "out.try_extend_from(out, 0, 0)") "ALIAS"
+  let moves := fun (action : String) => "import std.collections.vec;
+    fn main = () -> i32 {
+        let a = Vec.try_new(Owned(i32), 1).or_else!({ return 1; });
+        let b = Vec.try_new(Owned(i32), 1).or_else!({ return 1; });
+        let n = " ++ action ++ "; 0 }"
+  reject (moves "a.try_extend_from(b, 0, 0)") "COPY"
+  reject (moves "a.copy_within(0, 0, 0)") "COPY"
+  IO.println "Vec ranges OK: overlap, records, growth, rollback, alias and Copy checks"
   let history ← IO.FS.readFile "Tests/fixtures/vec-copy-nested.ac"
   compare tool history [(some 2,42,2), (some 1,-999,1), (some 0,-999,0)]
   reject (history.replace "impl Copy for Delta {}" "") "COPY: Delta"

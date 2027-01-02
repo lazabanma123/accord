@@ -33,13 +33,14 @@ private def permissions (dir : FilePath) : IO Unit := do
   -- 解释器不能替代真实读盘，也不能假定打开成功。
   IO.FS.writeFile file worker
   reject (grants ++ #["--trace",file.toString]) "UNBOUND_FFI: process_path"
-  for caps in [""," with IO"] do
-    denied ("import std.concurrency.task;
-      extern \"C\" fn process_read: i32 -> i32" ++ caps ++ " mock identity;
-      fn helper = x: i32 -> i32 { process_read(x) }
-      fn reader = x: i32 -> i32 { helper(x) }
-      fn main = () -> i32 { let t = task.spawn(reader, 2); task.result(t) }")
-      "TASK_CAPABILITY" grants
+  for name in ["process_read","process_file_read"] do
+    for caps in [""," with IO"] do
+      denied ("import std.concurrency.task;
+        extern \"C\" fn " ++ name ++ ": i32 -> i32" ++ caps ++ " mock identity;
+        fn helper = x: i32 -> i32 { " ++ name ++ "(x) }
+        fn reader = x: i32 -> i32 { helper(x) }
+        fn main = () -> i32 { let t = task.spawn(reader, 2); task.result(t) }")
+        "TASK_CAPABILITY" grants
   denied "import std.concurrency.task; import std.platform.io;
     fn reader = x: ProcessFile -> i32 { process_read(x) }
     fn main = () -> i32 {
@@ -73,11 +74,11 @@ private def permissions (dir : FilePath) : IO Unit := do
     denied (← change src "    io.read_all(file)\n" ("    " ++ bad ++ "\n    io.read_all(file)\n"))
       "TASK_CAPABILITY" grants
 
--- 每条线程独立记录当前流和 fgetc 调用次数。两个打开成功的任务须在首次读取前会合。
+-- 每条线程独立记录当前流和 fread 调用次数。两个打开成功的任务须在首次读取前会合。
 private def observed (src : String) : IO String := do
   let gate ← IO.FS.readFile "Tests/fixtures/task-gate.h"
   let openFile := "file->writing = mode != AC_OPEN_READ;"
-  let read := "int c = fgetc(stream);"
+  let read := "size_t n = fread(block.bytes, 1, sizeof block.bytes, file->stream);"
   let close := "int failed = fclose(file->stream) != 0;"
   let main := "int main(int argc, char **argv) {"
   let task := "static inline void ac_task_run(void *context) {"
@@ -94,10 +95,10 @@ static char fault;
     meet();
 "#)
   let src ← change src read (r#"
-    if (!owner || owner != stream) ac_fail("TASK_READ");
+    if (!owner || owner != file->stream) ac_fail("TASK_READ");
     ++calls;
     "# ++ read ++ r#"
-    if (fault == 'R' && calls == 2) return -2;
+    if (fault == 'R' && calls == 2) return block;
 "#)
   change src close (r#"
     if (!owner || owner != file->stream) ac_fail("TASK_CLOSE");
@@ -144,11 +145,12 @@ def main (args : List String) : IO Unit := do
     run plain empty 0
     run plain missing 128
     let audit ← compile tool dir (← observed emitted.stdout) (audit := true)
-    run audit path sum (some (bytes.size+1))
+    let reads := (bytes.size + 1023) / 1024 + 1  -- 末尾另读一次得到 EOF
+    run audit path sum (some reads)
     run audit empty 0 (some 1)
     run audit missing 128 (some 0)
     run audit path 129 (some 2) "R"
-    run audit path 130 (some (bytes.size+1)) "C"
+    run audit path 130 (some reads) "C"
     unless (← IO.FS.readBinFile path) == bytes && !(← missing.pathExists) do
       throw (IO.userError "任务不应修改或创建输入")
   IO.println "Task IO OK: independent streams, checksum, overlap, close, failures and permissions"

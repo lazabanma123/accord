@@ -2397,6 +2397,8 @@ def checkSum (args : String) :=
   "let r = checked_add(1, 2); match r { Sum(n) => { return n; } }") "MATCH"
 #guard rejects ("import std.numeric.int; " ++ mainFn
   "let x: u8 = 7; let r = checked_add(x, 2); 0") "TYPE"
+#guard rejects ("import std.numeric.int; " ++ mainFn "let x = int.min(1.0, 2.0); 0") "Integer f64"
+#guard rejects ("import std.numeric.int; " ++ mainFn "let x = int.max(true, false); 0") "Integer Bool"
 #guard rejects (mainFn "let r = checked_add(7, 35); 0") "UNBOUND"
 #guard rejects ("import std.memory.mem; " ++ mainFn "let r = checked_add(7, 35); 0") "UNBOUND"
 #guard rejects ("import std.unknown; " ++ mainFn "0") "IMPORT"

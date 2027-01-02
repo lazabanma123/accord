@@ -7,14 +7,27 @@ static FILE *observed_file;
 static unsigned observed_reads;
 static int closed;
 
-static int observed_getc(FILE *file) {
+/* A short block may contain a valid prefix and report a read error together. */
+static size_t observed_read(void *ptr, size_t size, size_t count, FILE *file) {
     if (!observed_file) observed_file = file;
-    if (closed || file != observed_file) abort();
-    if (++observed_reads == 6) {
-        fputc('!', stderr);
-        return EOF;
+    if (closed || file != observed_file || size != 1) abort();
+    unsigned char *bytes = ptr;
+    size_t n = 0;
+    while (n < count) {
+        if (++observed_reads == 6) {
+            fputc('!', stderr);
+            break;
+        }
+        int c = fgetc(file);
+        if (c == EOF) break;
+        bytes[n++] = (unsigned char)c;
     }
-    return fgetc(file);
+    return n;
+}
+
+static int observed_getc(FILE *file) {
+    unsigned char byte;
+    return observed_read(&byte, 1, 1, file) ? byte : EOF;
 }
 
 static int observed_error(FILE *file) {
@@ -31,9 +44,11 @@ static int observed_close(FILE *file) {
     return rc;
 }
 
+#undef fread
 #undef fgetc
 #undef ferror
 #undef fclose
+#define fread observed_read
 #define fgetc observed_getc
 #define ferror observed_error
 #define fclose observed_close

@@ -1151,10 +1151,12 @@ private def generate (ps : Array Procedure) (roots : Array Nat) (general : Bool)
   if let .error msg := C11Host.checkRecordNames layouts then throw (.invalid msg)
   let wrappers ← adapters.mapM fun j => adapter j ps[j]!
   if host.isSome && !externalHost then throw (.invalid "没有可达的外部调用，请移除 --host")
-  -- 只在实际生成了 ProcessChunk 的声明时接入按值的批量写入口。
-  let chunk := if prototypes.any (·.contains " accord_host_process_file_write(") then
+  -- 两个块类型独立可达。只有生成了对应的 C 声明才能引用该结构体。
+  let readChunk := if prototypes.any (·.contains " accord_host_process_file_read(") then
+    "#define AC_PROCESS_READ_CHUNK 1\n" else ""
+  let writeChunk := if prototypes.any (·.contains " accord_host_process_file_write(") then
     "#define AC_PROCESS_CHUNK 1\n" else ""
-  let platform := if io then chunk ++ (include_str "C11/Process.h") ++ "\n" else ""
+  let platform := if io then readChunk ++ writeChunk ++ (include_str "C11/Process.h") ++ "\n" else ""
   let tail := exports.getD (entry roots[0]! general processLib.isSome io)
   let body := String.intercalate "\n" (prototypes ++ signatures).toList ++ "\n\n" ++
     String.intercalate "\n\n" (thunks ++ wrappers ++ definitions).toList ++ "\n" ++
