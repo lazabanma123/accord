@@ -1,0 +1,37 @@
+import std.collections.vec;
+import std.core.release;
+
+struct Message { body: Owned(i32) }
+
+impl Release for Message {
+    fn release = message: Message -> () {
+        let Message(body) = message;
+        body.write(0);
+    }
+}
+
+fn deliver = (cell: mut i32, message: Message) -> () {
+    cell = message.body.read();
+}
+
+// 借用成功时由 deliver 接管消息，失败时由 route 清理。成功臂回到公共尾部。
+fn route = (cells: mut Vec(i32), index: usize) -> i32 {
+    let packet: Option(Message) = Some(Message(heap.new(40)));
+    match packet {
+        Some(message) => {
+            let cell: mut i32 = cells.at_mut(index) else { return 2; };
+            deliver(cell, message);
+        }
+        None => { return -1; }
+    }
+    0
+}
+
+fn main = () -> i32 {
+    let cells = Vec.try_new(i32, 1).or_else!({ return -2; });
+    let n = cells.try_push(0).or_else!({ return -3; });
+    if route(cells, 0) != 0 { return -4; }
+    let missed = route(cells, 1);
+    let saved: ref i32 = cells.at(0) else { return -5; };
+    saved + missed
+}

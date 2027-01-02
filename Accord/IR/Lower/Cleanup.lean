@@ -1,7 +1,7 @@
 import Accord.IR.Lower.Context
 import SHITalgebra.Derived.L1.L1Resume
 
-/-! 作用域退出时先归还捕获，再清理本层，最后检查外层仍需持有的绑定。 -/
+/-! 作用域退出时先归还捕获，再清理本层，最后核对仍存活的绑定并传出移交。 -/
 namespace Accord.Lower
 open SHITalgebra
 open Owner.Creation (Event)
@@ -81,8 +81,11 @@ private def prependCleanup (a b : Code) : Code :=
   | _,.block [] => a
   | _,_ => .seq a b
 
+-- 只传出这层新移交的外层绑定。整值标记也有编号，但没有资源槽。
+abbrev Moves := List (Nat × Token)
+
 def closeScopes (c : Context) (t : Token) (frames : List ScopeFrame)
-    (dest : Option Exit) (keep : List Nat := []) : Check (CheckedState × Code) := do
+    (dest : Option Exit) (keep : List Nat := []) : Check (CheckedState × Moves × Code) := do
   let mut st := c.state
   let mut chunks : Array Code := #[]
   let mut moved := c.moved
@@ -123,20 +126,23 @@ def closeScopes (c : Context) (t : Token) (frames : List ScopeFrame)
       chunks := chunks.push (← releaseCode ready ops)
     st := out
     if dest.isNone || (frame.isLoop && dest != some .returned) then
-      if moved.any (fun (id,_) => id < base.nextId && (base.moved.lookup id).isNone) then
-        throw (t.error "SCOPE: 外层值发生移交")
-      unless (base.owners ++ c.owners).all (fun x => (out.env x).isSome == (base.state.env x).isSome) do
+      let lost := moved.filter fun (id,_) => id < base.nextId && (base.moved.lookup id).isNone
+      -- 循环可能一次也不执行，回边和 break 都必须能回到原入口。
+      if frame.isLoop && !lost.isEmpty then
+        throw (t.error "SCOPE: 循环不能移交外层值")
+      unless (base.owners ++ c.owners).all (fun x =>
+          (out.env x).isSome == ((base.state.env x).isSome && (lost.lookup x).isNone)) do
         throw (t.error "SCOPE: 外层绑定未恢复")
-      return (out, chunks.foldr prependCleanup (.block []))
+      return (out, lost, chunks.foldr prependCleanup (.block []))
   unless dest == some .returned do
     throw (t.error "LOOP: break 和 continue 只能用于循环内")
   let ports := keep.map fun id => Op.port (.free id)
-  return (st, chunks.foldr prependCleanup (.block ports))
+  return (st, [], chunks.foldr prependCleanup (.block ports))
 
 -- 显式离开时先执行沿途的归还与清理。正常落空还要把状态交给外层。
 def exitCode (c : Context) (t : Token) (frames : List ScopeFrame)
     (dest : Exit) (keep : List Nat := []) : Check Code := do
-  let (_,cleanup) ← closeScopes c t frames (some dest) keep
+  let (_,_,cleanup) ← closeScopes c t frames (some dest) keep
   return .seq cleanup (.exit dest)
 
 def handback (c : Context) (t : Token) : Check (List Nat) := do

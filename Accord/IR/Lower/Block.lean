@@ -1,6 +1,6 @@
 import Accord.IR.Lower.Values
 
-/-! 块的资源入口、顺序、分支和出口。分支继承同一份入口状态，只向后传递已用的编号和数值布局。 -/
+/-! 块的资源入口、顺序、分支和出口。只有继续执行的路径参与移交汇合。 -/
 namespace Accord
 open SHITalgebra
 open Owner.Creation (Event)
@@ -11,9 +11,10 @@ structure Block where
   warnings : Array String
   nextId : Nat
   exitState : CheckedState
+  moves : Lower.Moves
   numbers : Std.HashSet Nat
 
-instance : Inhabited Block := ⟨⟨.block [],true,#[],1,.start,{}⟩⟩
+instance : Inhabited Block := ⟨⟨.block [],true,#[],1,.start,[],{}⟩⟩
 
 -- 编译时一起检查本地创建和跨调用接收，type_of 的独立快照不影响外层。
 private partial def needsHeapRoot (receives : Stmt → Bool) (stmts : Array Stmt) : Bool :=
@@ -88,6 +89,17 @@ private def matchPorts (base : Context) (xs : List Token) (resume : Bool) :
       c := {c with state := out, moved := (id,x) :: c.moved}
       ops := ops.push (.port (.free id))
   return (c,ops.toList)
+
+-- 同一外层绑定在各条继续路径上的去留必须一致。按编号比较，移交顺序可以不同。
+private def joinBranches (c : Context) (t : Token) (a b : Block) : Check Context := do
+  if a.falls && b.falls then
+    for (left,right) in [(a.moves,b.moves),(b.moves,a.moves)] do
+      if let some (id,_) := left.find? (fun (id,_) => (right.lookup id).isNone) then
+        throw (t.error s!"SCOPE: 继续执行的分支对 {c.label id} 的移交不一致")
+  let live := if a.falls then a else b
+  -- 与投影选择同一张代表表。纯值的移交只需传出标记，原有槽位布局保持不变。
+  let state := if live.moves.any (fun (id,_) => (c.state.env id).isSome) then live.exitState else c.state
+  return {c with state, moved := live.moves ++ c.moved, nextId := b.nextId, numbers := b.numbers}
 
 -- 退出点直接携带清理。没有正常出口的子块不再接入后段。
 partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token)
@@ -182,7 +194,7 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
         let a ← lowerBlock fs result c t yes frames false (some (x,ty,parent))
         let b ← lowerBlock fs result {c with nextId := a.nextId, numbers := a.numbers} t no frames
         warnings := warnings ++ a.warnings ++ b.warnings
-        c := {c with nextId := b.nextId, numbers := b.numbers}
+        c ← joinBranches c t a b
         falls := a.falls || b.falls
         pure (.seq (.block ops) (.branch a.code (.seq (.block [.drop]) b.code)))
       | .bind t ann expr => do
@@ -221,7 +233,8 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
         if t.text == "#exit" && b.falls then
           throw (t.error "RESULT: 失败分支必须 return、break 或 continue")
         warnings := warnings ++ b.warnings
-        c := {c with state := b.exitState, nextId := b.nextId, numbers := b.numbers}
+        c := {c with state := b.exitState, moved := b.moves ++ c.moved,
+                     nextId := b.nextId, numbers := b.numbers}
         falls := b.falls
         pure b.code
       | .branch t e yes no => do
@@ -232,7 +245,7 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
         if t.text == "#inBounds" && b.falls then
           throw (t.error "BOUNDS: 借用的 else 分支必须 return、break 或 continue")
         warnings := warnings ++ a.warnings ++ b.warnings
-        c := {c with nextId := b.nextId, numbers := b.numbers}
+        c ← joinBranches c t a b
         falls := a.falls || b.falls
         pure (.seq (.block test) (.branch a.code b.code))
       | .loop t e body => do
@@ -251,18 +264,18 @@ partial def lowerBlock (fs : Module) (result : Ty) (base : Context) (pos : Token
   if pos.text == "#type_of" then
     unless pieces.all (·.allOps (respects base.params base.readOnly)) do
       throw (pos.error "ACCESS: type_of 中的表达式超出形参权限")
-    return ⟨.block [],true,#[],base.nextId,base.state,base.numbers⟩
+    return ⟨.block [],true,#[],base.nextId,base.state,[],base.numbers⟩
   -- 内层块会回到外层继续执行。只有函数体的可达末尾隐含 return ()。
   if isRoot && falls && result == .unit then
     let (out,code) ← lowerReturn fs c pos .unit result frames
     c := out
     pieces := pieces.push code
     falls := false
-  let (exitState,tail) ← if falls then closeScopes c pos frames none
-    else pure (c.state, pieces.back!)
+  let (exitState,moves,tail) ← if falls then closeScopes c pos frames none
+    else pure (c.state, [], pieces.back!)
   if !falls then pieces := pieces.pop
   let code := pieces.foldr (fun op rest => .seq op rest) tail
-  return ⟨code,falls,warnings,c.nextId,exitState,c.numbers⟩
+  return ⟨code,falls,warnings,c.nextId,exitState,moves,c.numbers⟩
 
 end Lower
 

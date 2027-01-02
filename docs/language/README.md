@@ -569,7 +569,7 @@ impl Copy for Edge {}
 
 `Owned(T)` 表示对一个间接存储的 T 的唯一所有权。分配入口决定存储来源。旧源码中的 `Heap` 类型构造器已更名为 `Owned`，分配用 `heap.new` 或 `heap.try_new`，复制用 `clone`。公开 API 摘要也使用新拼写，迁移时需要重新导出。
 
-`let a = heap.new(7);` 创建 `Owned(i32)`，通过 `a.read()` 和 `a.write(expr);` 访问。`let b = a;` 移交堆对象。内层顺序块可改写外层对象的内容，也可以把新对象写回原绑定。
+`let a = heap.new(7);` 创建 `Owned(i32)`，通过 `a.read()` 和 `a.write(expr);` 访问。`let b = a;` 移交堆对象。内层顺序块可以改写、替换或移交外层对象。移交后，原绑定在块外仍不可用。
 
 ### 分配与初始化
 
@@ -752,7 +752,19 @@ fn normalize_left = (q: mut Pair, fail: Bool) -> Result(i32, i32) {
 | `break;` | 最近一层循环之后，跳过条件 |
 | `return expr;` | 先求值再清理到函数边界，交给调用者 |
 
-跨出作用域时，目标仍需使用的外层绑定必须可用。允许替换其堆对象，禁止用同名新声明顶替已移走的外层绑定。即使分支恒假或循环执行零轮，也检查内部跳转。循环外使用 `break` 或 `continue` 报 `LOOP`，同一块中无路径到达的后续语句报 `UNREACHABLE`。
+顺序块结束时先归还借用、清理局部对象，再接着使用剩余的外层绑定。下例中，`b` 在内层块结束时释放堆对象，函数退出时不会重复释放。如果把最后的 `42` 改成 `a.read()`，会在读取处报 `MOVED`。
+
+```accord
+fn main = () -> i32 {
+    let a = heap.new(7);
+    { let b = a; }
+    42
+}
+```
+
+`if`、`match` 和分配分支只比较能走到公共后段的路径。它们必须移交同一组外层绑定，顺序可以不同。一边移交、另一边保留会报 `SCOPE`，即使后面没有再读。某一臂提前返回时，只沿另一臂继续。见[借用后移交消息的示例](../../Tests/fixtures/scope-transfer.ac)，借用成功时消息交给 `deliver`，失败时 `route` 自己清理并返回。
+
+循环可能执行零轮，正常回边、`continue` 和 `break` 都必须保留循环入口的外层绑定。允许替换原绑定里的对象，同名新声明无法顶替原绑定。即使分支恒假也检查内部跳转。循环外使用 `break` 或 `continue` 报 `LOOP`，同一块中无路径到达的后续语句报 `UNREACHABLE`。
 
 ### 自动清理
 
@@ -1061,7 +1073,7 @@ lake env lean --run Main.lean --api-diff before.json after.json
 
 ## 检查和执行的边界
 
-[词元和语法树](../../Accord/Frontend/Surface.lean)保留行列位置。[解析器](../../Accord/Frontend/Parser.lean)用括号和逗号确定实参边界。[降级](../../Accord/IR/Lower.lean)在同一棵控制流树上安排值计算和整槽操作。创建和移交经过 `Owner.Creation.step`，`L1.Unwind.unwind` 清理替换出的旧对象和沿途各层的局部对象。[`closeScopes`](../../Accord/IR/Lower/Cleanup.lean) 在目标处核对外层绑定，无法交回时报 `SCOPE`。每个函数独立检查。跨帧传递堆资源时使用调用者的默认堆根，返回时保留该根。轨迹中的 `F heap` 结束建根帧的模型记录。解释器不会销毁系统分配器。
+[词元和语法树](../../Accord/Frontend/Surface.lean)保留行列位置。[解析器](../../Accord/Frontend/Parser.lean)用括号和逗号确定实参边界。[降级](../../Accord/IR/Lower.lean)在同一棵控制流树上安排值计算和整槽操作。创建和移交经过 `Owner.Creation.step`，`L1.Unwind.unwind` 清理替换出的旧对象和沿途各层的局部对象。[`closeScopes`](../../Accord/IR/Lower/Cleanup.lean) 在归还和清理后记录新移交的外层绑定，[`joinBranches`](../../Accord/IR/Lower/Block.lean) 按绑定编号核对继续执行的路径。每个函数独立检查。跨帧传递堆资源时使用调用者的默认堆根，返回时保留该根。轨迹中的 `F heap` 结束建根帧的模型记录。解释器不会销毁系统分配器。
 
 [降级器](../../Accord/IR/Lower.lean)用 [CheckedState](../../Accord/IR/CheckedState.lean) 记录创建、移交和作用域退出。执行检查时，选空槽和按槽查所有者使用已证明等价的实现。已验证且没有待交接字段的出口还可复用创建顺序，仍按原依赖检查清理后的父资源。通用出口保留完整检查。见[整槽清理证明](../../SHITalgebra/Derived/L1/L1Unwind.lean)。
 

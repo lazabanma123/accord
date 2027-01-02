@@ -52,6 +52,13 @@ private def aligned (target out : Frame) : Bool :=
   target.live.length == out.live.length &&
     target.live.all (fun x => (out.state.env x).isSome)
 
+-- 继续出口可以共同移走外层绑定，却不能把局部名字带出分支。
+-- 名字不减少时仍用入口作代表，保持原来的换槽和回边检查。
+private def branchTarget (entry : Frame) (next : List Frame) : Frame :=
+  let first := next.headD entry
+  if first.live.length < entry.live.length && first.live.all (fun x => (entry.state.env x).isSome)
+    then first else entry
+
 -- 能直接表示为严格 E.Program 的部分保留整棵投影；跨槽重命名或分流跳转
 -- 由各段的 E.build 和目标比较组合检查，不把跳过的语句接回跳转路径。
 private structure Checked where
@@ -82,12 +89,12 @@ private def verify (entry : Frame) (loopHead : Option Frame) : Projection → Op
     let l ← verify entry loopHead a
     let r ← verify entry loopHead b
     let next := l.fall.toList ++ r.fall.toList
-    guard (next.all (aligned entry))
-    -- aligned 已检查入口的每个名字仍在。按出口枚举，覆盖全部继续存活的绑定。
-    let sameSlots := next.all (fun f => E.same entry.state f.state f.live)
+    let target := branchTarget entry next
+    guard (next.all (aligned target))
+    let sameSlots := next.all (fun f => E.same target.state f.state f.live)
     let exactJoin := l.fall.isSome == r.fall.isSome && sameSlots
     let strict := if exactJoin then E.Program.branch <$> l.strict <*> r.strict else none
-    return ⟨if next.isEmpty then none else some entry, strict, .branch l.plan r.plan,
+    return ⟨if next.isEmpty then none else some target, strict, .branch l.plan r.plan,
       l.routed && r.routed && sameSlots⟩
   | .loop test body => do
     guard (test.all (fun i => i matches .read _ | .write ..))
@@ -352,16 +359,28 @@ private theorem verify_good {α : Type} (view : E.State → α) (strict : Prop)
     have ga := ia cov hc hl (fun h => (route h).1.1)
     have gb := ib cov hc hu (fun h => (route h).1.2)
     let next := l.fall.toList ++ u.fall.toList
-    change Good view _ _ _ (if next.isEmpty then none else some entry)
-    refine ⟨by split <;> simp [cov], fun g target => ?_⟩
-    have onward (f : Frame) (inNext : f ∈ next) (fc : Covers f.state.env f.live) :
-        view f.state = g := by
+    let dest := branchTarget entry next
+    have covered (f : Frame) (mem : f ∈ next) : Covers f.state.env f.live := by
+      simp [next] at mem
+      exact mem.elim (ga.1 f) (gb.1 f)
+    have valid : Covers dest.state.env dest.live := by
+      have first : Covers (next.headD entry).state.env (next.headD entry).live := by
+        cases h : next with
+        | nil => exact cov
+        | cons f fs => exact covered f (by simp [h])
+      simp only [dest,branchTarget]
+      split
+      · exact first
+      · exact cov
+    change Good view _ _ _ (if next.isEmpty then none else some dest)
+    refine ⟨by split <;> simp [valid], fun g target => ?_⟩
+    have onward (f : Frame) (inNext : f ∈ next) : view f.state = g := by
       have ne : next ≠ [] := by intro eq; simp [eq] at inNext
-      have ha : next.all (aligned entry) = true := guarded fits
-      rw [← join cov fc (List.all_eq_true.mp ha _ inNext) (fun h => (route h).2 _ inNext)]
-      exact target entry (by simp [ne])
-    exact .branch (ga.2 g fun f h => onward f (by simp [next,h]) (ga.1 f h))
-      (gb.2 g fun f h => onward f (by simp [next,h]) (gb.1 f h))
+      have ha : next.all (aligned dest) = true := guarded fits
+      rw [← join valid (covered f inNext) (List.all_eq_true.mp ha _ inNext) (fun h => (route h).2 _ inNext)]
+      exact target dest (by simp [ne])
+    exact .branch (ga.2 g fun f h => onward f (by simp [next,h]))
+      (gb.2 g fun f h => onward f (by simp [next,h]))
   | loop test body ih =>
     rw [verify] at pass
     obtain ⟨_,allowed,rest⟩ := Option.bind_eq_some_iff.mp pass

@@ -43,10 +43,12 @@ private def backedge := "
 def main (args : List String) : IO Unit := do
   let tool ← if args == ["--msvc"] then pure Native.Toolchain.msvc else Native.clang
   compare tool backedge 42 0
+  let route ← IO.FS.readFile "Tests/fixtures/scope-transfer.ac"
+  compare tool route 42 3
   let reborrow ← IO.FS.readFile "Tests/fixtures/reborrow.ac"
   compare tool reborrow 42 2
   let render ← IO.FS.readFile "Tests/fixtures/frames-render.ac"
   compare tool render 194 3
   -- 在相同的递归路径中提前返回 Err，仍须释放三份缓冲区。
   compare tool (render.replace "depth > 96" "depth > 95") (-2) 3
-  IO.println "Frames OK: loop writeback, nested shared arguments, 96 nested lists, early error and cleanup"
+  IO.println "Frames OK: scope transfer, loop writeback, nested shared arguments, 96 nested lists, early error and cleanup"

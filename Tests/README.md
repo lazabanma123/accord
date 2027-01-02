@@ -61,6 +61,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 分配额度 | `lake env lean --run Tests/Checks/CheckQuota.lean` 对照正常拆箱、预算恰好用满和差一份时的 OOM。手写 IR 把普通对象交给 0 号名字，绕开复核后漏退一份额度，复核时报 `RESOURCE_ROOT` |
 | 聚合交接 | `lake env lean --run Tests/Checks/CheckAggregateSafety.lean` 验证同槽借读、字段权限、嵌套对象、装箱标签和不同分配额度 |
 | 底层存储 | `lake env lean --run Tests/Checks/CheckStorageSafety.lean` 核对对齐、游标、配额、数组边界和有符号字段打包 |
+| 词法块与分支移交 | `lake exe accord Tests/fixtures/scope-transfer.ac` 返回 42。`lake env lean --run Tests/Checks/CheckFrames.lean` 对照借用成功和越界两条路径，Clang 分配和释放各三次。`lake build` 另验两次 `Release`、移交后访问、分支不一致和循环回边 |
 | 共享形参与写回 | `lake env lean --run Tests/Checks/CheckFrames.lean` 用 Clang 对照[二次转借](fixtures/reborrow.ac)，返回 42，分配和释放各两次。`lake build` 另测子帧除零和独占重叠拒绝 |
 | 闭包进入与清理 | `lake exe accord --trace Tests/fixtures/apply-frame.ac` 返回 42，分配并释放一次。`CheckProjection` 另验除零。[手写 IR](CallEntry.lean)区分捕获不足、目标缺失、错误出口和非函数值 |
 | 经过写回、分支和循环的标签 | `lake exe accord Tests/fixtures/active-control.ac` 返回 42。`CheckProjection` 篡改标量写回位置、循环条件和循环体，三者都会在解释器归还时报错，整表复核均在执行前拒绝 |

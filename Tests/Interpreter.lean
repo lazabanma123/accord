@@ -149,7 +149,10 @@ def early := mainFn "let a = heap.new(1);
 #guard rejects (mainFn "let a = heap.new(7); let b = a; a.read()") "MOVED"
 #guard rejects (mainFn "let a = heap.new(7); let b = a; let c = a; 0") "MOVED"
 #guard rejects (mainFn "let a = heap.new(7); let b = a; if false { a.write(2); } 0") "MOVED"
-#guard rejects (mainFn "let a = heap.new(7); { let b = a; } 0") "SCOPE"
+#guard (runSource (mainFn "let a = heap.new(7); { let b = a; } 0") true).toOption ==
+  some ⟨0,#["C heap","C a = 7","Move a -> b","F b","F heap"]⟩
+#guard rejects (mainFn "let a = heap.new(7); { { let b = a; } } a.read()") "MOVED"
+#guard result (mainFn "let a = heap.new(7); { let b = a; } let a = heap.new(42); a.read()") == some 42
 #guard rejects (mainFn "{ let a = heap.new(1); } a.read()") "UNBOUND"
 #guard rejects (mainFn "let a = heap.new(7); let a = 1; 0") "DUPLICATE"
 #guard rejects (mainFn "let a = 7; a.read()") "TYPE"
@@ -711,6 +714,14 @@ def checkExit : Option Bool := do
 
 #guard comparePlan (ControlFlow.jump "break;") (ControlFlow.jump "continue;") == some false
 #guard comparePlan (ControlFlow.churn 2) (ControlFlow.churn 3) == some true
+-- 两臂可以共同减少入口名字。只看数量会漏掉不同的移交，也不能让同名局部逃出。
+private def fork (a b rest : List Owner.Instr) : Projection :=
+  .seq (.block [.create 0 0 0,.create 1 1 0,.create 2 2 0])
+    (.seq (.branch (.block a) (.block b)) (.seq (.block rest) (.exit .returned)))
+#guard (fork [.free 1] [.free 1] [.read 2,.free 2,.free 0]).strict?.isSome
+#guard !(fork [.free 1] [.free 2] [.free 2,.free 0]).check
+#guard !(fork [.free 1] [.free 1] [.read 1,.free 2,.free 0]).check
+#guard !(fork [.free 2,.move 1 3] [.free 2,.move 1 3] [.free 3,.free 0]).check
 #guard !Projection.check (.exit .again)
 #guard !Projection.check (.seq (.block [.create 0 0 0]) (.exit .returned))
 #guard !Projection.check (.seq (.block [.create 0 0 0,.create 1 1 0,.create 2 1 0,
@@ -1458,6 +1469,75 @@ private def copyFields := include_str "fixtures/copy-fields.ac"
   fn main = () -> i32 { let s:Option(Row) = Some(Row(1)); writeRow(s); 0 }" "ACCESS:"
 
 end Aggregates
+
+namespace ScopeTransfer
+open Aggregates
+
+-- 条件先读即将移交的绑定。两臂顺序相反，公共尾部仍能复用释放的槽。
+private def pair := mainFn "let a = heap.new(7); let b = heap.new(35); let n = 0;
+    if a.read() == 7 {
+      let x = a; let y = b; n = x.read() + y.read();
+    } else {
+      let y = b; let x = a; n = y.read() - x.read();
+    }
+    let r = heap.new(n); r.read()"
+#guard runs pair 2 42 3
+#guard runs (pair.replace "==" "!=") 2 28 3
+#guard rejects (pair.replace "r.read()" "a.read()") "MOVED"
+#guard rejects (mainFn "let a = heap.new(7); if true { let x = a; }
+  else { let a = heap.new(7); let x = a; } 42") "SCOPE"
+
+-- 只有右臂继续。它移走 b，换掉 a 的槽，后续分配不能覆盖新的 a。
+private def rightOnly := mainFn "let a = heap.new(1); let b = heap.new(2);
+    if false { return b.read(); } else { { let x = b; } a = heap.new(40); }
+    let c = heap.new(2); a.read() + c.read()"
+#guard runs rightOnly 2 42 4
+#guard runs (rightOnly.replace "false" "true") 2 2 2
+#guard rejects (rightOnly.replace "a.read() + c.read()" "b.read()") "MOVED"
+
+-- 不带堆字段的 Move 也有绑定身份。
+private def plain := "struct P { n: i32 } fn use = p: P -> i32 { p.n } " ++
+  mainFn "let a = P(42); if true { use(a); } else { use(a); } 42"
+#guard result plain == some 42
+#guard rejects (plain.replace "} 42" "} a.n") "MOVED"
+#guard rejects (plain.replace "else { use(a); }" "") "SCOPE"
+
+-- 不改分配请求的值栈和枚举的活动标签。失败或提前返回的路径独立清理。
+private def request := "import std.memory.alloc;
+  fn main = () -> i32 {
+    let a = heap.new(40);
+    let n = 0;
+    match heap.try_allocate(8, 8) {
+      Ok(t) => { let yes = a; n = yes.read() + 2; }
+      Err(_) => { let no = a; n = no.read() - 2; }
+    }
+    n
+  }"
+#guard runs request 2 42 2
+#guard runs request 1 38 1
+#guard rejects (request.replace "let no = a; n = no.read()" "n = a.read()") "SCOPE"
+private def guarded := "import std.core.option;
+  fn take = v: Owned(i32) -> i32 { v.read() } " ++
+  mainFn "let v = heap.new(21); let o: Option(Owned(i32)) = None; let n = 0;
+    match o { Some(y) => { n = y.read() + take(v); } None => { return -1; } } n"
+#guard runs guarded 1 (-1) 1
+#guard runs (guarded.replace "= None;" "= Some(heap.new(21));") 2 42 2
+
+-- 借用成功和越界各一次。每条路径只调用一次 Message 的 Release。
+private def route := include_str "fixtures/scope-transfer.ac"
+#guard runs route 2 42 3
+#guard (runSource route true).toOption.any fun r =>
+  let release := "Call #impl[Release,Message].release"
+  let trace := r.events.filter fun e => [release,"Call deliver","Return deliver","Return route"].contains e
+  trace == #["Call deliver",release,"Return deliver","Return route",release,"Return route"]
+#guard rejects (route.replace "deliver(cell, message);" "deliver(cell, message); let n = message.body.read();") "MOVED"
+#guard rejects (mainFn "let a = heap.new(42); { let b: mut Owned(i32) = a; { let c = b; } } 0") "LOAN_MOVE"
+#guard rejects (mainFn "let a = heap.new(42); { let b: ref Owned(i32) = a; { let c = a; } } 0") "LOAN_READONLY"
+#guard rejects ("fn f = x: mut Owned(i32) -> () { { let t = x; } } " ++ mainFn "let a = heap.new(1); f(a); 0") "BALANCE"
+#guard ["","continue;","break;"].all fun jump =>
+  rejects (mainFn ("let a = heap.new(42); while false { { let b = a; } " ++ jump ++ " } 0")) "SCOPE"
+
+end ScopeTransfer
 
 def recursiveClosure := "fn plus = a: mut Owned(i32) -> x: i32 -> i32 { add(a.read(), x) }
 fn run = f: (i32 -> i32) -> n: i32 -> i32 {
@@ -3415,7 +3495,7 @@ private def captureBlock (body : String) := step ++ mainFn
 #guard runs (captureBlock "let a = 0; let u = f(35);") 1 42 1
 #guard rejects (captureBlock "let r = a.read();") "CAPTURE_BUSY"
 #guard rejects (captureBlock "let b = clone(f);") "CLONE"
-#guard rejects ((captureBlock "").replace "mut " "") "SCOPE"
+#guard rejects ((captureBlock "").replace "mut " "") "MOVED"
 #guard rejects (include_str "../examples/invalid/capture-ref.ac") "CAPTURE_REF"
 #guard rejects (step ++ "fn escape = x: mut Owned(i32) -> (i32 -> i32) { let f = step(x); f } " ++
   mainFn "0") "CAPTURE_ESCAPE"
@@ -3737,7 +3817,7 @@ private def fieldAndOwner := "struct Pair { a: i32, b: i32 }
 #guard Aggregates.runs fieldAndOwner 1 42 1
 #guard rejects (fieldAndOwner.replace "mut Pair" "Pair") "PARTIAL"
 
--- 直接匹配的临时结果在匹配后释放。实参的移交保留在原作用域内。
+-- 直接匹配的临时结果在匹配后释放。实参的移交穿过外面额外包裹的顺序块。
 private def matchCall := "import std.core.option;
   fn store = x: Owned(i32) -> Option(Owned(i32)) { Some(x) } " ++
   mainFn "let x = heap.new(1); let n = 0;
@@ -3745,7 +3825,9 @@ private def matchCall := "import std.core.option;
     let y = heap.new(41); n + y.read()"
 #guard Aggregates.runs matchCall 1 42 2
 #guard rejects (matchCall.replace "n + y.read()" "n + x.read()") "MOVED"
-#guard rejects (matchCall.replace "match store" "{ match store" |>.replace "let y =" "} let y =") "SCOPE"
+private def scopedMatch := matchCall.replace "match store" "{ match store" |>.replace "let y =" "} let y ="
+#guard Aggregates.runs scopedMatch 1 42 2
+#guard rejects (scopedMatch.replace "n + y.read()" "n + x.read()") "MOVED"
 
 -- 左操作数先失败，右侧临时对象不能先触发 OOM。
 private def fault := "struct Item { p: Owned(i32) }
