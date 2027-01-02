@@ -58,6 +58,28 @@ private def callback (v : Op) := OperandSafety.Calls.check <|
 #guard callback (.get 1)
 #guard !callback (.pack 0)
 
+-- main 经 relay 把 target 传给 apply。每轮按更新后的参数标记重新计算调用点的栈状态。
+-- 最终返回标量可以创建资源，返回同栈高的记录则必须拒绝。
+private def relayChain (value : Op) : Array Procedure :=
+  let send := fun name => Op.invoke {tk with text := name} [(.value,0)] none none []
+  let relay := {target 1 [.get 1,send "apply",.ret] with name := "relay"}
+  let applyFn := {target 1 [.get 1,.push 7,.apply tk 1,.ret] with name := "apply"}
+  program (.block [.function "target" 0,send "relay",create]) ++
+    #[relay,applyFn,target 1 [value,.ret]]
+
+#guard OperandSafety.Calls.check (relayChain (.get 1))
+#guard !OperandSafety.Calls.check (relayChain (.pack 0))
+
+-- 循环条件中的函数值和任务入口都必须计入间接调用目标。
+private def loopCallback (entry arg : Op) :=
+  let root := program (.loop [entry,arg,.apply tk 1] (.block []))
+  OperandSafety.Calls.check <| root.push (target 1 [.get 1,create,.push 0,.ret])
+
+#guard loopCallback (.function "target" 0) (.push 1)
+#guard !loopCallback (.function "target" 0) (.pack 0)
+#guard loopCallback (.worker tk "target") (.push 1)
+#guard !loopCallback (.worker tk "target") (.pack 0)
+
 -- 两个不同种类的实参。每次调用、分两次调用、建闭包时先捕获一项，都按同一顺序装入。
 private def pickArg (position : Nat) (xs : List Op) :=
   OperandSafety.Calls.check <| (program (.block (xs ++ [create]))).push

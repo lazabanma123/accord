@@ -153,6 +153,8 @@
 
 [整表复核](../../Accord/IR/ResourceCheck.lean)在普通编译和增量编译完成后，检查实参与返回行、未能排除的占位读写、整槽操作数和任务占用。分析入口也运行相同的复核。通过时 `Executable` 保存可擦除的证明，候选表不进入解释器或 C 产物。仅调用 `checkProcedures` 获得的过程表还不能直接使用[资源可靠性定理](../../Accord/Proof/Soundness.lean)。
 
+[跨过程操作数检查](../../Accord/IR/OperandSafetyCalls.lean)在推导前收集函数值和任务入口的目标名。回调可能经过多层转交，所以每轮按当轮的候选表为每个过程生成一份栈状态报告。形参只查报告中的 `invoke` 和 `apply`，并保留它们的先后顺序。字段、返回值和分支仍按完整报告检查。推导结束后，复核器按最终候选表重新生成报告。Lean 的 `revise_eq_fast`、`infer_eq_fast` 和 `valid_eq_fast` 分别证明单轮更新、完整推导和最终复核与原定义等价。
+
 [解释器跨帧证明](../theory/reference/Interpreter.md)从源码解释入口追到每个实际进入的过程。指令切分同时给出中间帧和同一条路径的资源回放前缀。每个活绑定和物理槽都处在扫描范围内。共享堆返回时，未交出的旧活槽保留载荷和世代。失败时单独记录没有完成的指令或控制流测试。每个空槽都没有残留子树。[直接调用的入口证明](../theory/reference/Interpreter.md#直接调用能否进入)从实际执行前缀取得实参、堆和物理别名条件，排除深度预算内的直接调用在装入前被拒绝。[归还证明](../theory/reference/Interpreter.md#子过程交回哪些值)给出普通返回列、写回值和只读绑定。[出口证明](../theory/reference/Interpreter.md#子过程归还哪些资源)进一步核对待交接名与实际帧，排除形参及复合结果交接循环中的错误，并证明共享堆直接调用到达 `resume` 时物理槽核账能成功。[单结果来源](../theory/reference/Interpreter.md#单个资源结果依赖哪些输入)另沿真实操作回查需要活跃的实参。[实参复核](../theory/reference/Interpreter.md#调用处如何排除空列)排除直接调用的归还错误。[动态应用](../theory/reference/Interpreter.md#闭包何时建立子帧)从实际函数值追到独立子帧，证明完整应用的主体完成后能清空该帧。[容器指令](../theory/reference/Interpreter.md#追踪一个容器元素)在真实执行位置对照 E 的名字变化、块内对象和清理义务。
 
 [名字对应](../theory/reference/Interpreter.md#名字何时与-e-对应)逐条统计实槽和非活动占位。两个共享名可共用实槽。`port` 只改变投影。调用和本地整槽操作执行前都需核对本次使用的名字是否已接回。移动同时检查源与目标。[端口核对](../theory/reference/Interpreter.md#怎样核对端口前提)沿分支和循环验证这一前提。`checkProcedures` 在普通编译和缓存命中后都核对最终指令树，解释器和生成的 C 无需维护计数表。[闭包来源证明](../theory/reference/Interpreter.md#闭包从哪里来)沿捕获环境、记录、堆和跨帧返回追踪函数值，为 L1 动态调用取得相同的端口保证。

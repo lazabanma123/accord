@@ -81,7 +81,7 @@ theorem indirect {tk ix} (raw : Raw ps t a) (fit : Matches ps t s a)
   have use := (good (Array.mem_of_find?_eq_some pick) member).2
   have actual : p.name = name := by simpa using Array.find?_some pick
   have listed : PortScan.usesEmpty ps name := (Origin.Sourced.loaded raw loaded).1.checked
-  simp only [supports,actual,listed,Bool.not_true,Bool.false_or] at use
+  simp only [supports,supportsAt,actual,listed,Bool.not_true,Bool.false_or] at use
   cases marker : target s n with
   | «opaque» | scalar => rw [marker] at use; contradiction
   | worker =>

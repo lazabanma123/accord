@@ -65,7 +65,7 @@ lake exe accord --check examples/invalid/moved.ac
 | 闭包进入与清理 | `lake exe accord --trace Tests/fixtures/apply-frame.ac` 返回 42，分配并释放一次。`CheckProjection` 另验除零。[手写 IR](CallEntry.lean)区分捕获不足、目标缺失、错误出口和非函数值 |
 | 经过写回、分支和循环的标签 | `lake exe accord Tests/fixtures/active-control.ac` 返回 42。`CheckProjection` 篡改标量写回位置、循环条件和循环体，三者都会在解释器归还时报错，整表复核均在执行前拒绝 |
 | 内层循环与外层向量换绑 | `lake exe accord Tests/fixtures/active-loop-rebind.ac` 返回 42。`CheckVecRecords` 对照提前返回、跳转与分配失败。`lake build Tests.CallEntry` 把内层换入的有效值改为空列，确认外层下一轮的读取被拒绝 |
-| 标量与固定槽 | `lake env lean --run Tests/Checks/CheckOperandSafety.lean` 对照同栈高的标量和记录，检查 `RESOURCE_INPUT`，篡改标签、字段与结果位置，核对捕获顺序、闭包返回、两臂合并及第二轮创建时的实际载荷 |
+| 标量与固定槽 | `lake env lean --run Tests/Checks/CheckOperandSafety.lean` 对照同栈高的标量和记录，检查 `RESOURCE_INPUT`，篡改标签、字段与结果位置，核对捕获顺序、多级回调转交、循环条件中的间接调用、闭包返回、两臂合并及第二轮创建时的实际载荷 |
 | 未等待的任务 | `lake env lean --run Tests/Checks/CheckTaskSafety.lean` 验证共享输入的双重借读、跨帧转交、三种伪造摘要和六种提前操作。六种提前操作都在整表复核时报 `RESOURCE_TASK` |
 | 整槽执行条件 | `lake build Tests.FrameSound` 覆盖同一任务表下移交句柄与移走输入、零配额复制占位与活对象、固定槽冲突与动态另选、缺少标量、清理子树的步数边界 |
 | 整槽载荷 | `lake build Tests.CallEntry` 验证直接空读写、反序实参写回及篡改摘要。只把第一个形参置空后，实参 2 的读写报错，实参 1 仍可用。提前返回和循环移动的反例仍分别定位到 1 和 2。`CheckProjection` 另计实际含整槽读写的过程（本仓至少 119 个），要求所有过程的未决清单均为空 |

@@ -17,7 +17,7 @@ theorem direct {caller child : Frame} {p : Procedure} {cross}
   obtain ⟨ne,ok⟩ := good (Array.mem_of_find?_eq_some pick) param
   have name := Array.find?_some pick
   simp only [beq_iff_eq] at name
-  have sent_eq : sent s args i = m := by simpa [supports,name] using ok
+  have sent_eq : sent s args i = m := by simpa [supports,supportsAt,name] using ok
   cases i with
   | zero => exact False.elim (ne sent_eq.symm)
   | succ j =>

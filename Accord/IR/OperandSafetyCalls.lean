@@ -1,3 +1,4 @@
+import Std.Data.HashSet.Lemmas
 import Accord.IR.OperandSafety
 
 /-! 对普通参数、回调和返回值的可执行过程摘要。先提出一组候选，再按真实调用点逐一复核。
@@ -95,12 +96,13 @@ def sent (s : Row) (args : List (Passing × Nat)) (i : Nat) : Mark :=
   | some (.value,_) => s.stack[(args.drop i).countP (·.1 == .value)]?.getD .opaque
   | _ => .opaque
 
-def supports (ps : Array Procedure) (p : Procedure) (param : Nat × Mark) (site : Site) : Bool :=
+-- 同一过程的全部形参、全部 apply 位置共用同一个空帧判定。
+def supportsAt (empty : Bool) (p : Procedure) (param : Nat × Mark) (site : Site) : Bool :=
   let s := site.1
   match site.2 with
   | .invoke tk args .. => tk.text != p.name || sent s args param.1 == param.2
   | .apply _ n =>
-    !PortScan.usesEmpty ps p.name ||
+    !empty ||
     match target s n with
     | .worker => n == 1 && s.top == .scalar
     | .closure name bound =>
@@ -109,6 +111,9 @@ def supports (ps : Array Procedure) (p : Procedure) (param : Nat × Mark) (site 
         (param.1 != 0 && (args[param.1-1]?.map CaptureMark.resume) == some param.2)
     | _ => false
   | _ => true
+
+def supports (ps : Array Procedure) (p : Procedure) (param : Nat × Mark) (site : Site) : Bool :=
+  supportsAt (PortScan.usesEmpty ps p.name) p param site
 
 structure Report where
   post : Option Row
@@ -186,14 +191,20 @@ def gives (t : Table) (site : Site) : Bool :=
   | .gather _ => true
   | op => site.1.fresh || (FrameInputs.touched op).isEmpty
 
+private def validSites (t : Table) (all : List Site) :=
+  all.all fun site => need site.1 site.2 && t.fields.all (fun i => protects i site)
+
+private def validClaim (t : Table) (calls : List Site) (empty : Bool)
+    (p : Procedure) (xs : List Site) : Bool :=
+  let c := claim t p.name
+  xs.all (delivers c.result) &&
+  (!c.branch || xs.all (gives t)) &&
+  c.params.all (fun param => param.2 != .opaque && calls.all (supportsAt empty p param))
+
 def valid (ps : Array Procedure) (t : Table) : Bool :=
   let all := ps.toList.flatMap (sites ps t)
-  all.all (fun site => need site.1 site.2 && t.fields.all (fun i => protects i site)) &&
-    ps.all fun p =>
-    let c := claim t p.name
-    (sites ps t p).all (delivers c.result) &&
-    (!c.branch || (sites ps t p).all (gives t)) &&
-    c.params.all (fun param => param.2 != .opaque && all.all (supports ps p param))
+  validSites t all && ps.all fun p =>
+    validClaim t all (PortScan.usesEmpty ps p.name) p (sites ps t p)
 
 private def seed (p : Procedure) : Claim :=
   let calls := !p.code.allOps (fun | .apply .. => false | _ => true)
@@ -214,27 +225,154 @@ private def proposal (xs : List Site) : Mark :=
     match op with | .ret => some s.top | _ => none).getD .opaque
   if xs.all (delivers value) then value else .opaque
 
-def revise (ps : Array Procedure) (t : Table) (propose : Bool := false) : Table :=
-  let all := ps.toList.flatMap (sites ps t)
-  let claims := ps.toList.map fun p =>
-    let xs := sites ps t p
-    let params := (seed p).params.filterMap fun (i,m) =>
-      let value := (all.findSome? (suggest p i)).getD m
-      if value != .opaque && (propose || all.all (supports ps p (i,value))) then some (i,value) else none
-    (p.name,{ result := proposal xs, branch := xs.all (gives t), params })
+private def reviseClaim (t : Table) (propose : Bool) (calls : List Site) (empty : Bool)
+    (p : Procedure) (xs : List Site) : String × Claim :=
+  let params := (seed p).params.filterMap fun (i,m) =>
+    let value := (calls.findSome? (suggest p i)).getD m
+    if value != .opaque && (propose || calls.all (supportsAt empty p (i,value))) then
+      some (i,value) else none
+  (p.name,{result := proposal xs, branch := xs.all (gives t), params})
+
+private def updateClaims (t : Table) (all : List Site) (claims : List (String × Claim)) : Table :=
   {t with claims,fields := t.fields.filter (fun i => all.all (protects i))}
 
-def infer (ps : Array Procedure) (tag : Int) : Table := Id.run do
+def revise (ps : Array Procedure) (t : Table) (propose : Bool := false) : Table :=
+  let all := ps.toList.flatMap (sites ps t)
+  updateClaims t all <| ps.toList.map fun p =>
+    reviseClaim t propose all (PortScan.usesEmpty ps p.name) p (sites ps t p)
+
+-- 过程表在一次检查内不变。函数值和任务目标只依赖指令本身，
+-- 不随当前候选表的标量、闭包和返回值标记改变。
+private def callbacks : Op → List String
+  | .function n _ | .worker _ n => [n]
+  | _ => []
+
+private def avoids (name : String) : Op → Bool
+  | .function n _ | .worker _ n => n != name
+  | _ => true
+
+private def emptyTargets (ps : Array Procedure) : Std.HashSet String :=
+  Std.HashSet.ofList (ps.toList.flatMap fun p => Active.collect callbacks p.code)
+
+private def usesEmptyIn (xs : Std.HashSet String) (name : String) :=
+  name == "main" || xs.contains name
+
+private theorem usesEmptyIn_eq (ps : Array Procedure) (name : String) :
+    usesEmptyIn (emptyTargets ps) name = PortScan.usesEmpty ps name := by
+  have single (op : Op) : (callbacks op).contains name = !(avoids name op) := by
+    cases op <;> simp only [callbacks, avoids, List.contains_cons, List.contains_nil,
+      Bool.or_false, Bool.not_true, bne, Bool.not_not, BEq.comm]
+  have deMorgan (a b : Bool) : (!(a && b)) = (!a || !b) := by cases a <;> cases b <;> rfl
+  have blk (ops : List Op) : (ops.flatMap callbacks).contains name = !(ops.all (avoids name)) := by
+    induction ops with
+    | nil => rfl
+    | cons op ops ih =>
+      simp only [List.flatMap_cons, List.contains_append, List.all_cons, deMorgan, single, ih]
+  have code (c : Code) : (Active.collect callbacks c).contains name = !(c.allOps (avoids name)) := by
+    induction c <;> simp only [Active.collect, Control.allOps, List.contains_append,
+      List.contains_nil, Bool.not_true, *]
+  have procs (xs : List Procedure) :
+      (xs.flatMap fun p => Active.collect callbacks p.code).contains name =
+        (xs.any fun p => !(p.code.allOps (avoids name))) := by
+    induction xs with
+    | nil => rfl
+    | cons p ps ih =>
+      simp only [List.flatMap_cons, List.contains_append, List.any_cons, code, ih]
+  unfold usesEmptyIn emptyTargets
+  rw [Std.HashSet.contains_ofList, procs, Array.any_toList]
+  rfl
+
+-- 只在查找和核对实参时缩小扫描范围。保持调用点的原顺序，
+-- 因为部分应用也能给出首个候选。字段、返回值和整槽操作仍需全部指令。
+private def isArgumentSite (s : Site) : Bool :=
+  match s.2 with
+  | .invoke .. | .apply .. => true
+  | _ => false
+
+private theorem supports_filter (empty : Bool) (p : Procedure)
+    (a : Nat × Mark) (xs : List Site) :
+    (xs.filter isArgumentSite).all (supportsAt empty p a) = xs.all (supportsAt empty p a) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases h : isArgumentSite x = true
+    · simp [h, ih]
+    · have yes : supportsAt empty p a x = true := by
+        rcases x with ⟨s, op⟩
+        cases op <;> first | rfl | exact False.elim (h rfl)
+      simp [h, yes, ih]
+
+private theorem suggest_filter (p : Procedure) (i : Nat) (xs : List Site) :
+    (xs.filter isArgumentSite).findSome? (suggest p i) = xs.findSome? (suggest p i) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases h : isArgumentSite x = true
+    · simp [List.findSome?_cons, h, ih]
+    · have no : suggest p i x = none := by
+        rcases x with ⟨s, op⟩
+        cases op <;> first | rfl | exact False.elim (h rfl)
+      simp [h, no, ih]
+
+-- 每个过程每轮只计算一遍指令前的栈状态。完整列表用于全局条件，
+-- 分过程列表用于返回值和分支，调用点列表用于形参。
+private def reports (ps : Array Procedure) (t : Table) :=
+  ps.toList.map fun p => (p, sites ps t p)
+
+def validFast (ps : Array Procedure) (t : Table) : Bool :=
+  let targets := emptyTargets ps
+  let rows := reports ps t
+  let all := rows.flatMap Prod.snd
+  let calls := all.filter isArgumentSite
+  validSites t all && rows.all fun (p,xs) =>
+    validClaim t calls (usesEmptyIn targets p.name) p xs
+
+private def reviseFrom (ps : Array Procedure) (targets : Std.HashSet String)
+    (t : Table) (propose : Bool) : Table :=
+  let rows := reports ps t
+  let all := rows.flatMap Prod.snd
+  let calls := all.filter isArgumentSite
+  updateClaims t all <| rows.map fun (p,xs) =>
+    reviseClaim t propose calls (usesEmptyIn targets p.name) p xs
+
+def reviseFast (ps : Array Procedure) : Table → Bool → Table :=
+  reviseFrom ps (emptyTargets ps)
+
+@[csimp] theorem valid_eq_fast : @valid = @validFast := by
+  funext ps t
+  simp only [valid, validFast, reports, List.flatMap_map, List.all_map, Array.all_toList,
+    Function.comp_def, validClaim, usesEmptyIn_eq, supports_filter]
+
+@[csimp] theorem revise_eq_fast : @revise = @reviseFast := by
+  funext ps t propose
+  simp only [revise, reviseFast, reviseFrom, reports, List.flatMap_map, List.map_map,
+    Function.comp_def, reviseClaim, usesEmptyIn_eq, suggest_filter, supports_filter]
+
+private def iterateClaims (ps : Array Procedure) (tag : Int)
+    (step : Table → Bool → Table) : Table := Id.run do
   let fields := ps.toList.flatMap fun p =>
     Active.collect (fun | .field i => [i] | _ => []) p.code
   let mut t : Table := ⟨ps.toList.map (fun p => (p.name,seed p)),fields.eraseDups,tag⟩
   -- 先填充形参中的函数名，否则未解析的间接调用会同时抹掉所有候选。
-  t := revise ps t true
+  t := step t true
   for _ in [:ps.size+1] do
-    let u := revise ps t
+    let u := step t false
     if u == t then break
     t := u
   return t
+
+def infer (ps : Array Procedure) (tag : Int) : Table :=
+  iterateClaims ps tag (@revise ps)
+
+-- 同一份过程表只有一组空帧入口。先建集合，再交给所有轮次共用。
+def inferFast (ps : Array Procedure) (tag : Int) : Table :=
+  let targets := emptyTargets ps
+  iterateClaims ps tag (reviseFrom ps targets)
+
+@[csimp] theorem infer_eq_fast : @infer = @inferFast := by
+  funext ps tag
+  rw [infer, revise_eq_fast]
+  rfl
 
 def guess (ps : Array Procedure) := infer ps 0
 
